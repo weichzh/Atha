@@ -85,13 +85,13 @@ XDG_DATA_HOME="$work/data" "${candidate:?set candidate}" "$work/selection.epub"
 - Review findings: 独立审查发现跨显式换行时 Range.toString 拼接两行；取消后重选同位置时，旧写入会清除新选区。
 - Repair: 复用已验证属于正文的 Selection 读取纯文本；清除前同时核对选区操作世代和实时端点。
 - Validation cases: 同一个 Chromium 专项先在第一轮候选上复现两项失败，修后通过；选区单测、Svelte 检查与 Vite 构建通过。
-- Remaining delta: 最终候选的 Linux、Android 原生粘贴与独立复核。
-- Evidence level: 定向浏览器与静态检查。
-- Stop reason: 进入最终候选验收。
+- Remaining delta: Android 原生点击复制并在另一个应用粘贴；模拟故障后的重试已验，Android 原生故障路径未执行。
+- Evidence level: 定向 Chromium、Linux WebKitGTK 原生鼠标/系统剪贴板；Android 已构建并安装 x86_64 Debug 候选，未验功能。
+- Stop reason: Android 16 模拟器在打开测试书后断连；按 T3 提示重开一次后，设备截图仍失败。恢复稳定 Android 目标后续验，不在设备不可达时重复构建或启动全量。
 
 ## Review
 
-Astra medium 对第一轮候选的两项阻塞已在第 2 轮修正；最终候选另做独立复核。
+Astra medium 对第一轮候选的两项阻塞已在第 2 轮修正；复核 2ab6d9f9 未发现新的代码阻塞，可以进入目标验收。
 
 ## Evidence And Residual Risks
 
@@ -100,4 +100,5 @@ Astra medium 对第一轮候选的两项阻塞已在第 2 轮修正；最终候�
 - Svelte check 与 Vite 生产构建通过；Android arm64 Rust `cargo check --offline --locked -p atha-reader-app --lib --target aarch64-linux-android` 约 27 秒，生成的 Gradle 文件包含锁定版 clipboard 模块。构建生成的 Android ACL 清单与启用列表核对为本地主窗仅 `write_text`，无默认、读取、图片、HTML 或清除权限。
 - Linux `cargo test --offline --locked -p atha-reader-app --lib browser_permissions_are_disabled_by_policy` 冷编译约 53 秒，通过 WebView 剪贴板读写禁用断言。
 - Android insets 无参场景在书架 `.nav-shell` 安全区断言停止，尚未进入阅读。未调整书架行为；新的复制专项独立于该旧断言。
-- Linux 原生系统复制粘贴、Android 系统 Clipboard 与 Kotlin/APK 构建、Windows WebView2 实操尚未验证。
+- 代码候选 2ab6d9f9：隔离 X11 的 Linux WebKitGTK 用真实鼠标拖选公开样本，右键后点击工具条「复制」；另一个 X11 进程从系统剪贴板读到同一串 `AthaClipboard`。收据与日志在 `artifacts/local/audits/reader-selection-copy/`。Android 16 x86_64 Debug 的 Kotlin/APK 构建、覆盖安装及文件选择器导入均通过；开书后设备断连，不把安装和导入计为 Android 复制通过。没有操作实体手机。Windows WebView2 未测。
+- 效率复盘：首轮审查前启动双平台构建，两个反例修正后需要重编原生候选。以后审查期间只准备测试资料，确认可验的代码再做 native build。此次最终前端只构建一次，Linux 与 Android 构建共用该产物。复用了 WebKitGTK 隔离进程与 Chromium `--selection-copy`；把验收脚本整合到下一片的显式场景入口，避免为本片再造一个 runner。
