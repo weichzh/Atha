@@ -81,9 +81,17 @@ XDG_DATA_HOME="$work/data" "${candidate:?set candidate}" "$work/selection.epub"
 - Evidence level: 本地源码、锁定版权限清单、Android 交叉编译检查和 Chromium。
 - Stop reason: 交父任务验证真实目标并发起独立审查。
 
+- Iteration: 2
+- Review findings: 独立审查发现跨显式换行时 Range.toString 拼接两行；取消后重选同位置时，旧写入会清除新选区。
+- Repair: 复用已验证属于正文的 Selection 读取纯文本；清除前同时核对选区操作世代和实时端点。
+- Validation cases: 同一个 Chromium 专项先在第一轮候选上复现两项失败，修后通过；选区单测、Svelte 检查与 Vite 构建通过。
+- Remaining delta: 最终候选的 Linux、Android 原生粘贴与独立复核。
+- Evidence level: 定向浏览器与静态检查。
+- Stop reason: 进入最终候选验收。
+
 ## Review
 
-由父任务发起独立审查。
+Astra medium 对第一轮候选的两项阻塞已在第 2 轮修正；最终候选另做独立复核。
 
 ## Evidence And Residual Risks
 

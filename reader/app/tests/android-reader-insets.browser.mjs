@@ -53,6 +53,7 @@ async function run() {
     contentType: "application/xhtml+xml",
     body: chapter.replace("<body>", `<body>
       <p id="body-line">${bodyText}<a id="note-ref" href="#note-text" role="doc-noteref">[1]</a></p>
+      ${selectionCopyOnly ? '<p id="copy-lines">甲<br/>乙</p>' : ""}
       <aside id="note-text">不换页的脚注正文</aside>`),
   }));
 
@@ -165,6 +166,32 @@ async function run() {
     assert.equal(await page.evaluate(() => window.getSelection().toString()), newText);
     assert.equal(await copy.isVisible(), true);
     assert.deepEqual(await calls(), [expectedCall, expectedCall, expectedCall]);
+
+    await selectBody();
+    await copy.tap();
+    await page.evaluate(() => window.getSelection().removeAllRanges());
+    await copy.waitFor({ state: "detached" });
+    await selectBody();
+    await copy.waitFor();
+    const reselected = await page.evaluate(async () => {
+      window.finishClipboard(true);
+      await new Promise(requestAnimationFrame);
+      return window.getSelection().toString();
+    });
+
+    await page.locator("#copy-lines").evaluate((line) => {
+      const range = document.createRange();
+      range.setStart(line.firstChild, 0);
+      range.setEnd(line.lastChild, line.lastChild.length);
+      const selection = window.getSelection();
+      selection.removeAllRanges();
+      selection.addRange(range);
+    });
+    await copy.tap();
+    const copiedLines = (await calls()).at(-1)?.args.text;
+    await page.evaluate(() => window.finishClipboard(true));
+    assert.deepEqual({ reselected, copiedLines }, { reselected: expected, copiedLines: "甲\n乙" },
+      "a new selection of the same text survives, and copied text retains explicit line breaks");
     assert.deepEqual(errors, []);
     console.log("Android touch copy, native IPC payload, failure/retry and later selection passed (Chromium mock).");
     return;

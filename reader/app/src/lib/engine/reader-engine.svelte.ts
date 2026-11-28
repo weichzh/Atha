@@ -268,6 +268,7 @@ export class ReaderEngine {
   footnotePending = $state(false);
 
   private footnoteRevision = 0;
+  private selectionRevision = 0;
 
   private disposed = false;
   private cleanups: (() => void)[] = [];
@@ -736,7 +737,9 @@ export class ReaderEngine {
     });
 
     // Selection + Lightbox tracking inside book content
-    const onBookPointerUp = () => {
+    const onSelectionChange = () => {
+      if (this.disposed) return;
+      this.selectionRevision += 1;
       requestAnimationFrame(() => this.refreshSelectionState());
     };
     const onBookClick = (event: MouseEvent) => {
@@ -765,16 +768,11 @@ export class ReaderEngine {
         }
       }
     };
-    const onSelectionChange = () => {
-      if (this.disposed) return;
-      requestAnimationFrame(() => this.refreshSelectionState());
-    };
-
-    this.content.book.addEventListener("pointerup", onBookPointerUp);
+    this.content.book.addEventListener("pointerup", onSelectionChange);
     this.content.book.addEventListener("click", onBookClick);
     document.addEventListener("selectionchange", onSelectionChange);
     this.cleanups.push(() => {
-      this.content.book.removeEventListener("pointerup", onBookPointerUp);
+      this.content.book.removeEventListener("pointerup", onSelectionChange);
       this.content.book.removeEventListener("click", onBookClick);
       document.removeEventListener("selectionchange", onSelectionChange);
     });
@@ -919,20 +917,24 @@ export class ReaderEngine {
   }
 
   clearSelection() {
+    this.selectionRevision += 1;
     this.selection = null;
     this.content?.clearSelection();
   }
 
   async copySelection(): Promise<boolean> {
     if (this.disposed || !this.selection || this.selection.existingRootId) return false;
-    const range = this.content.selectionRange() as Range | null;
-    const text = range?.toString();
-    if (!range || !text) return false;
+    const selected = this.content.selectionTextSnapshot();
+    if (!selected?.text) return false;
+    const { range, text } = selected;
+    const revision = this.selectionRevision;
     await copyAppText(text);
     if (this.disposed) return false;
-    // selectionchange is processed on the next frame; compare live boundaries.
+    // A new selection can revisit the same endpoints; events track its lifetime.
+    // Still compare live boundaries in case the change event is queued.
     const current = this.content.selectionRange();
-    if (current && current.startContainer === range.startContainer && current.startOffset === range.startOffset &&
+    if (revision === this.selectionRevision && current &&
+        current.startContainer === range.startContainer && current.startOffset === range.startOffset &&
         current.endContainer === range.endContainer && current.endOffset === range.endOffset) {
       this.clearSelection();
     }
