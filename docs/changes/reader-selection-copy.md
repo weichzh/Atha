@@ -2,7 +2,7 @@
 
 ## Status
 
-accepted
+implemented
 
 ## Problem
 
@@ -66,6 +66,7 @@ XDG_DATA_HOME="$work/data" "${candidate:?set candidate}" "$work/selection.epub"
 ## Approval
 
 用户以「开始设定 goal 实现吧」批准按完整方案逐片实施；本记录仅涵盖第 01 片「修复正文选区复制」。
+Android 模拟器断连后，用户另行批准在 PCT-AL10 同签名覆盖试用包，并用公开样本验收。
 
 ## Rollback
 
@@ -89,6 +90,14 @@ XDG_DATA_HOME="$work/data" "${candidate:?set candidate}" "$work/selection.epub"
 - Evidence level: 定向 Chromium、Linux WebKitGTK 原生鼠标/系统剪贴板；Android 已构建并安装 x86_64 Debug 候选，未验功能。
 - Stop reason: Android 16 模拟器在打开测试书后断连；按 T3 提示重开一次后，设备截图仍失败。恢复稳定 Android 目标后续验，不在设备不可达时重复构建或启动全量。
 
+- Iteration: 3
+- Review findings: 复核通过；仅待 Android 系统剪贴板实测。
+- Repair: 无代码改动。按批准使用同签名的 arm64 试用包覆盖安装。
+- Validation cases: 在 PCT-AL10 长按公开 Markdown 正文选中 `AthaClipboard`，Android 原生手柄可见。点 Atha 的「复制」后显示「已复制」并清除选区；在系统设置的搜索框用系统菜单粘贴，得到逐字相同的文本。
+- Remaining delta: 原生 IPC 故障未在真机注入；失败重试、首尾字符和慢写竞态由定向 Chromium 回归覆盖。
+- Evidence level: Linux WebKitGTK 和 PCT-AL10 Android 系统应用的剪贴板验证；非人工手指操作。
+- Stop reason: 复制专项验证通过，可提审。
+
 ## Review
 
 Astra medium 对第一轮候选的两项阻塞已在第 2 轮修正；复核 2ab6d9f9 未发现新的代码阻塞，可以进入目标验收。
@@ -100,5 +109,6 @@ Astra medium 对第一轮候选的两项阻塞已在第 2 轮修正；复核 2ab
 - Svelte check 与 Vite 生产构建通过；Android arm64 Rust `cargo check --offline --locked -p atha-reader-app --lib --target aarch64-linux-android` 约 27 秒，生成的 Gradle 文件包含锁定版 clipboard 模块。构建生成的 Android ACL 清单与启用列表核对为本地主窗仅 `write_text`，无默认、读取、图片、HTML 或清除权限。
 - Linux `cargo test --offline --locked -p atha-reader-app --lib browser_permissions_are_disabled_by_policy` 冷编译约 53 秒，通过 WebView 剪贴板读写禁用断言。
 - Android insets 无参场景在书架 `.nav-shell` 安全区断言停止，尚未进入阅读。未调整书架行为；新的复制专项独立于该旧断言。
-- 代码候选 2ab6d9f9：隔离 X11 的 Linux WebKitGTK 用真实鼠标拖选公开样本，右键后点击工具条「复制」；另一个 X11 进程从系统剪贴板读到同一串 `AthaClipboard`。收据与日志在 `artifacts/local/audits/reader-selection-copy/`。Android 16 x86_64 Debug 的 Kotlin/APK 构建、覆盖安装及文件选择器导入均通过；开书后设备断连，不把安装和导入计为 Android 复制通过。没有操作实体手机。Windows WebView2 未测。
-- 效率复盘：首轮审查前启动双平台构建，两个反例修正后需要重编原生候选。以后审查期间只准备测试资料，确认可验的代码再做 native build。此次最终前端只构建一次，Linux 与 Android 构建共用该产物。复用了 WebKitGTK 隔离进程与 Chromium `--selection-copy`；把验收脚本整合到下一片的显式场景入口，避免为本片再造一个 runner。
+- 代码候选 2ab6d9f9：隔离 X11 的 Linux WebKitGTK 用鼠标拖选公开样本，经右键打开工具条并点「复制」；另一个 X11 进程从系统剪贴板读到 `AthaClipboard`。收据：`artifacts/local/audits/reader-selection-copy/linux-clipboard-receipt.json`。
+- 同一代码候选的 Android arm64 试用包，版本 0.1.1（1001）：在 PCT-AL10 / Android 10 / Huawei WebView 114.0.5.302 同签名覆盖；实际 APK 匹配候选，首次安装时间不变。正文选区、复制成功画面和系统设置粘贴收据均在 `artifacts/local/audits/reader-selection-copy/`。Android 16 模拟器只验证了当时的安装与导入，Windows WebView2 未测。
+- 效率复盘：提前启动双平台构建，首轮审查后的代码修正导致重编。后续等独立审查关闭代码阻塞，再编译目标包；真机先比对已安装签名，可省去签名不匹配时的构建。复用现有 APK 构建/安装脚本、WebKitGTK 隔离进程及 Chromium `--selection-copy`，不另写剪贴板 runner；模拟器恢复后留给下一片，不重跑本次系统复制或全量测试。
