@@ -16,6 +16,7 @@ import type { ConversationView, RichTextInput, SourceAnchorInput, SourceSnapshot
 import bookReaderCssUrl from "../../styles/book-reader.css?url";
 import bookThemeCssUrl from "../../styles/book-theme.css?url";
 import type PageTurnStage from "../components/PageTurnStage.svelte";
+import { copyAppText } from "../data/desktop-clipboard.ts";
 import { uiPrefs } from "../data/ui-prefs.svelte.ts";
 import { docHasRichFormatting } from "../data/message-doc.ts";
 import { getMessageClient } from "../data/message-adapter.ts";
@@ -920,6 +921,22 @@ export class ReaderEngine {
   clearSelection() {
     this.selection = null;
     this.content?.clearSelection();
+  }
+
+  async copySelection(): Promise<boolean> {
+    if (this.disposed || !this.selection || this.selection.existingRootId) return false;
+    const range = this.content.selectionRange() as Range | null;
+    const text = range?.toString();
+    if (!range || !text) return false;
+    await copyAppText(text);
+    if (this.disposed) return false;
+    // selectionchange is processed on the next frame; compare live boundaries.
+    const current = this.content.selectionRange();
+    if (current && current.startContainer === range.startContainer && current.startOffset === range.startOffset &&
+        current.endContainer === range.endContainer && current.endOffset === range.endOffset) {
+      this.clearSelection();
+    }
+    return true;
   }
 
   async refreshMessages() {

@@ -165,7 +165,7 @@ fn try_run() -> Result<(), Box<dyn Error>> {
     let builder = tauri::Builder::default();
     #[cfg(any(windows, target_os = "linux"))]
     let (builder, endpoint_startup) = desktop_open::register_first(builder, &context)?;
-    #[cfg(any(windows, target_os = "linux"))]
+    #[cfg(any(windows, target_os = "linux", target_os = "android"))]
     let builder = builder.plugin(tauri_plugin_clipboard_manager::init());
     let app = builder
         .plugin(
@@ -616,6 +616,7 @@ mod tests {
         for feature in [
             "camera=()",
             "clipboard-read=()",
+            "clipboard-write=()",
             "display-capture=()",
             "geolocation=()",
             "local-fonts=()",

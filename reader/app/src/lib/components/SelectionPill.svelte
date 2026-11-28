@@ -101,7 +101,10 @@
       <span>查词</span>
     </button>
     <button type="button" class="cap-btn" onclick={onCopy}
-      onpointerdown={(event) => { if (event.pointerType === "mouse") event.preventDefault(); }}>
+      onpointerdown={(event) => {
+        // Default focus on press can collapse the selection before click.
+        if (event.isPrimary && event.button === 0) event.preventDefault();
+      }}>
       <Copy size={15} />
       <span>复制</span>
     </button>

@@ -20,7 +20,6 @@
   } from "@lucide/svelte";
   import { Dialog, Popover, Slider } from "bits-ui";
   import { onDestroy, onMount, tick, untrack } from "svelte";
-  import { copyAppText } from "../data/desktop-clipboard.ts";
   import { fade, scale } from "svelte/transition";
   import { prefersReducedMotion as reducedMotion } from "svelte/motion";
   import { cubicOut } from "svelte/easing";
@@ -398,13 +397,10 @@
   }
 
   async function handleCopySelection() {
-    const sel = engine.selection;
-    if (!sel || copyingSelection) return;
+    if (copyingSelection) return;
     copyingSelection = true;
     try {
-      await copyAppText(sel.text);
-      if (engine.selection === sel) engine.clearSelection();
-      engine.showToast("已复制");
+      if (await engine.copySelection()) engine.showToast("已复制");
     } catch {
       engine.showToast("未能复制，请重试");
     } finally {

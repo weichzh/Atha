@@ -10,7 +10,7 @@ export function readDesktopClipboard(): Promise<string> {
 }
 
 export function copyAppText(text: string): Promise<void> {
-  return usesDesktopAppMenu()
+  return isTauriRuntime()
     ? invoke<void>("plugin:clipboard-manager|write_text", { text })
     : navigator.clipboard.writeText(text);
 }

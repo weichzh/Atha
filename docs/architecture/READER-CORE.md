@@ -25,6 +25,8 @@ Tauri 复用后端书根、全部已支持格式导入、共享 CLI、窗口尺�
 
 Android 继续 edge-to-edge，但不依赖旧系统 WebView 尚未完整支持的 CSS `safe-area`。`MainActivity` 在 UI 线程观察 `systemBars | displayCutout`，只缓存四边物理像素并原样下传 insets；boolean-only bridge 负责阅读态状态栏显隐与图标明暗，Web 层把同一组值转换为 CSS 像素后只消费自有变量。书架与工具面板避开状态栏 / 导航栏，阅读态隐藏状态栏时左上章节标题仍在 cutout 安全区下方；工具打开时隐藏章节标题并把内容区放到顶部工具栏之下。native 不给 WebView 再加 padding，也不叠加 `env(safe-area-inset-*)`，避免新旧 WebView 双重避让。
 
+正文复制使用 Tauri 剪贴板插件。Android capability 仅允许本地 `main` 纯文本写入；Linux 与 Windows 保持桌面主窗的纯文本读写。应用 WebView 仍禁用浏览器剪贴板读写，不可信书籍继续留在隔离 DOM 中。Svelte 的浏览器 demo 继续使用浏览器的 Clipboard API。
+
 ## 样式层
 
 默认样式提供稳定、克制的阅读体验。`reader/theme.css` 是应用壳与阅读壳颜色 token 的唯一事实所有者，并随阅读样式进入书籍 Shadow DOM 与 Snapshot；功能 CSS 只声明布局和语义引用。Preferences 把系统/浅色/纸张/深色书页主题、亮度、16–40 逻辑 CSS px 字号、字体和三档行距作为全书阅读默认值，把左右翻页 / 上下滚动、书源样式开关、三档左右边距、段首缩进、段距和有序 CSS 模块作为本书覆盖。应用壳另用 `atha.app.appearance.v1` 保存跟随系统 / 浅色 / 深色界面主题；它只影响书架、阅读记忆和应用设置，不复用或改写阅读主题。旧的单段 `userStylesheet` 恢复时迁移为 `legacy-user-css` 模块；旧阅读默认记录中的四个自由边距字段和点击 / 滑动开关继续忽略。上下正文安全区固定为 144 设备像素，Android 只在顶部 / 底部安全区更大时扩大对应排版边距；左右边距按视觉 CSS px 解释，默认 32，可按书选择 24 / 32 / 48，再由 Preferences 换算为内部设备像素。亮度只过滤阅读页，不改变壳层控件。

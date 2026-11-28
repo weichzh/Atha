@@ -5,12 +5,14 @@ import { fileURLToPath } from "node:url";
 
 const require = createRequire(import.meta.url);
 const { chromium } = require("playwright");
-let url = process.argv[2];
+const args = process.argv.slice(2);
+const selectionCopyOnly = args.includes("--selection-copy");
+let url = args.find(arg => arg !== "--selection-copy");
 let preview;
 let browser;
 
 let page;
-try {
+async function run() {
   if (!url) {
     const { preview: startPreview } = await import("vite");
     preview = await startPreview({
@@ -23,6 +25,8 @@ try {
   page = await browser.newPage({
     viewport: { width: 390, height: 844 },
     deviceScaleFactor: 2,
+    hasTouch: selectionCopyOnly,
+    userAgent: selectionCopyOnly ? "Atha Android browser test" : undefined,
     reducedMotion: "reduce",
   });
   page.setDefaultTimeout(6000);
@@ -44,10 +48,11 @@ try {
     };
   });
   const chapter = await readFile(new URL("../public/demo/ch1.xhtml", import.meta.url), "utf8");
+  const bodyText = selectionCopyOnly ? "&#160;当前正文选区&#160;" : "当前正文选区 ";
   await page.route("**/demo/ch1.xhtml", (route) => route.fulfill({
     contentType: "application/xhtml+xml",
     body: chapter.replace("<body>", `<body>
-      <p id="body-line">当前正文选区 <a id="note-ref" href="#note-text" role="doc-noteref">[1]</a></p>
+      <p id="body-line">${bodyText}<a id="note-ref" href="#note-text" role="doc-noteref">[1]</a></p>
       <aside id="note-text">不换页的脚注正文</aside>`),
   }));
 
@@ -67,11 +72,103 @@ try {
     assert.ok(box && box.y >= 48 && box.x >= 12 &&
       box.x + box.width <= 390 - 18 && box.y + box.height <= 844 - 24, `${selector}: ${JSON.stringify(box)}`);
   };
+  const openBook = async () => {
+    const book = page.locator('[data-shelf-area="catalog"]').first();
+    await book.click();
+    await page.waitForFunction(() =>
+      document.querySelector(".reader-root")?.dataset.screenReady === "true" &&
+      !document.querySelector(".opening-back, .opening-cover"));
+    await waitForMode("bars:immersive");
+    return book;
+  };
+  const selectBody = (end) => page.locator("#body-line").evaluate((line, offset) => {
+    const node = line.firstChild;
+    const range = document.createRange();
+    range.setStart(node, 0);
+    range.setEnd(node, offset ?? node.length);
+    const selection = window.getSelection();
+    selection.removeAllRanges();
+    selection.addRange(range);
+    return range.toString();
+  }, end);
 
+  if (selectionCopyOnly) {
+    // Boot the real demo UI with the native Clipboard API denied, then mock only
+    // the application's IPC transport once the reader is open.
+    await page.route(url, async (route) => {
+      const response = await route.fetch();
+      await route.fulfill({
+        response,
+        headers: { ...response.headers(), "permissions-policy": "clipboard-read=(), clipboard-write=()" },
+      });
+    });
+  }
   await page.goto(url);
   await page.waitForFunction(() => window.systemBarsMessages.includes("subscribe"));
   await waitForMode("bars:visible");
   await send(safe);
+  if (selectionCopyOnly) {
+    await openBook();
+    await page.evaluate(() => {
+      window.clipboardCalls = [];
+      window.__TAURI_INTERNALS__ = {
+        invoke(command, args) {
+          window.clipboardCalls.push({ command, args });
+          return new Promise((resolve, reject) => {
+            window.finishClipboard = ok => ok ? resolve() : reject(new Error("Fixture denied clipboard"));
+          });
+        },
+      };
+      window.addEventListener("pointerdown", (event) => {
+        if (event.target.closest(".selection-capsule button")?.textContent.trim() === "复制") {
+          window.copyPress = [event.pointerType, event.defaultPrevented];
+        }
+      });
+    });
+    const copy = page.getByRole("toolbar", { name: "选区操作" }).getByRole("button", { name: "复制" });
+    const toast = page.locator(".reader-toast");
+    const expected = "\u00a0当前正文选区\u00a0";
+    assert.equal(await selectBody(), expected);
+    await copy.tap();
+    const calls = () => page.evaluate(() => window.clipboardCalls);
+    const expectedCall = { command: "plugin:clipboard-manager|write_text", args: { text: expected } };
+    assert.deepEqual(await calls(), [expectedCall], "Android must write the exact selected text through native IPC");
+    assert.deepEqual(await page.evaluate(() => window.copyPress), ["touch", true], "touch down must not collapse selection");
+    assert.equal(await toast.getByText("已复制", { exact: true }).count(), 0,
+      "a pending write must not report success");
+    await page.evaluate(() => window.finishClipboard(false));
+    await toast.getByText("未能复制，请重试").waitFor();
+    assert.equal(await copy.isVisible(), true);
+    assert.equal(await page.evaluate(() => window.getSelection().toString()), expected);
+
+    await copy.tap();
+    assert.deepEqual(await calls(), [expectedCall, expectedCall]);
+    await page.evaluate(() => window.finishClipboard(true));
+    await toast.getByText("已复制", { exact: true }).waitFor();
+    await waitForMode("selection:none");
+    await copy.waitFor({ state: "detached" });
+
+    await selectBody();
+    await copy.tap();
+    // Change the native selection and finish the original write in the same
+    // task, before selectionchange can refresh the Svelte state.
+    const newText = await page.locator("#body-line").evaluate((line) => {
+      const range = document.createRange();
+      range.setStart(line.firstChild, 1);
+      range.setEnd(line.firstChild, 3);
+      window.getSelection().removeAllRanges();
+      window.getSelection().addRange(range);
+      window.finishClipboard(true);
+      return range.toString();
+    });
+    assert.equal(newText, "当前");
+    assert.equal(await page.evaluate(() => window.getSelection().toString()), newText);
+    assert.equal(await copy.isVisible(), true);
+    assert.deepEqual(await calls(), [expectedCall, expectedCall, expectedCall]);
+    assert.deepEqual(errors, []);
+    console.log("Android touch copy, native IPC payload, failure/retry and later selection passed (Chromium mock).");
+    return;
+  }
   await send({ ...safe, left: -2 });
   await withinSafeArea(".search-pill");
   await withinSafeArea(".nav-shell");
@@ -98,12 +195,7 @@ try {
   await send(safe);
   assert.equal(await shelfSearch.evaluate((el) => el.matches(":focus")), true, "stable IME state must not blur");
 
-  const book = page.locator('[data-shelf-area="catalog"]').first();
-  await book.click();
-  await page.waitForFunction(() =>
-    document.querySelector(".reader-root")?.dataset.screenReady === "true" &&
-    !document.querySelector(".opening-back, .opening-cover"));
-  await waitForMode("bars:immersive");
+  const book = await openBook();
   const frame = await page.locator(".reader-frame").boundingBox();
   const initialHeight = frame.height * 2;
   assert.equal(await viewportHeight(), initialHeight, "pagination must fit the inset frame, not crop the page");
@@ -122,15 +214,7 @@ try {
   await page.waitForFunction((height) =>
     document.documentElement.style.getPropertyValue("--reader-height") === height + "px", initialHeight);
 
-  await page.locator("#body-line").evaluate((line) => {
-    const node = line.firstChild;
-    const range = document.createRange();
-    range.setStart(node, 0);
-    range.setEnd(node, 7);
-    const selection = window.getSelection();
-    selection.removeAllRanges();
-    selection.addRange(range);
-  });
+  await selectBody(7);
   await waitForMode("selection:body");
   await page.getByRole("toolbar", { name: "选区操作" }).waitFor();
   await page.waitForFunction(() => Boolean(document.querySelector(".selection-capsule")?.style.top));
@@ -193,6 +277,10 @@ try {
   await waitForMode("bars:visible");
   assert.deepEqual(errors, []);
   console.log("Android system bars bridge, IME, selection, footnote and same-document return passed (Chromium mock).");
+}
+
+try {
+  await run();
 } catch (error) {
   if (page) {
     console.error(await page.evaluate(() => ({
