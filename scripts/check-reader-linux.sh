@@ -36,6 +36,7 @@ usage() {
     '  settings       Initial library commands and application settings.' \
     '  dictionary     Private dictionary compatibility and native selection lookup.' \
     '  workspace      Native navigation, CSP, facing pages and reader chrome.' \
+    '  themes         Day/night defaults, manual switching, and reopen in the reader.' \
     '  memory         Seeded reading memory, history and return to search results.' \
     '  source-return  Author an EPUB note and resolve its exact visible source.' \
     '  clipboard      Trusted Linux X11 selection copy in a private Xvfb session.' \
@@ -80,7 +81,7 @@ select_scenario() {
 
 while (($#)); do
   case "$1" in
-    shelf|library|settings|dictionary|workspace|memory|source-return|clipboard|gestures|formula|association)
+    shelf|library|settings|dictionary|workspace|themes|memory|source-return|clipboard|gestures|formula|association)
       select_scenario "$1"; shift ;;
     --shelf) select_scenario shelf; shift ;;
     --association-launch) select_scenario association; shift ;;
@@ -1457,6 +1458,10 @@ case "$scenario" in
     verify_reader_redesign
     details=$(jq -cn --argjson navigation "$interface_navigation" --argjson workspace "$desktop_workspace_evidence" \
       '{interfaceNavigation:$navigation,desktopWorkspace:$workspace,readerOriginRejection:true,readerChrome:true}')
+    ;;
+  themes)
+    verify_reader_themes
+    details='{"readerThemes":{"dayDefault":"paper","nightDefault":"warm-dark","manualAndReopen":"pass"}}'
     ;;
   memory)
     for width in 360 1000; do

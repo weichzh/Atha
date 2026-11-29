@@ -4,6 +4,7 @@ import { mount } from "svelte";
 import App from "./App.svelte";
 import { hasReaderLaunchParams, installDemoFetchBridge, isTauriRuntime } from "./lib/data/runtime.ts";
 import { bindSystemBarsListeners, syncSystemBarsMode } from "./lib/data/system-bars.ts";
+import { readerPaletteTone, resolveReaderPalette } from "../../web/reader-themes.mjs";
 import { readAppTheme, readReaderAppearance } from "./library.ts";
 import { messageClient } from "./messages.ts";
 
@@ -62,21 +63,19 @@ const hasLibraryReturn = readerRoute && consumeLibraryReturn();
 if (!readerRoute) trackLibraryDeparture();
 
 const params = new URLSearchParams(location.search);
-const appearance = readerRoute
-  ? readReaderAppearance(params.has("verify") && !params.has("persist") ? null : undefined, params.has("state-probe"))
-  : { theme: readAppTheme(), brightness: 100 };
-const tone =
-  appearance.theme === "dark" ||
-  (appearance.theme === "system" && matchMedia("(prefers-color-scheme: dark)").matches)
-    ? "dark"
-    : "light";
-
+const systemDark = matchMedia("(prefers-color-scheme: dark)").matches;
+let tone: "light" | "dark";
 if (readerRoute) {
-  root.dataset.theme = appearance.theme;
-  root.dataset.themeTone = tone;
-  root.dataset.appTheme = tone;
+  const appearance = readReaderAppearance(
+    params.has("verify") && !params.has("persist") ? null : undefined, params.has("state-probe"),
+  );
+  const palette = resolveReaderPalette(appearance, systemDark);
+  tone = readerPaletteTone(palette);
+  root.dataset.openingTheme = palette;
   root.style.setProperty("--reader-brightness", String(appearance.brightness / 100));
 } else {
+  const appTheme = readAppTheme();
+  tone = appTheme === "system" ? systemDark ? "dark" : "light" : appTheme;
   root.dataset.appTheme = tone;
   root.dataset.appTone = tone;
 }

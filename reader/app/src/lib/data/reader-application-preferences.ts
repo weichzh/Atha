@@ -1,3 +1,4 @@
+import { READER_THEMES, validReaderThemeDefaults } from "../../../../web/reader-themes.mjs";
 import type { ReaderApplicationPreferences } from "../types.ts";
 
 export const DEFAULT_APPLICATION_PREFS: Readonly<ReaderApplicationPreferences> = Object.freeze({
@@ -8,7 +9,7 @@ export const DEFAULT_APPLICATION_PREFS: Readonly<ReaderApplicationPreferences> =
   density: "standard",
 });
 
-export type ReaderTypography = Omit<ReaderApplicationPreferences, "theme">;
+export type ReaderTypography = Pick<ReaderApplicationPreferences, "brightness" | "fontSize" | "fontFamily" | "density">;
 
 export const readerTypography = {
   fontSize: { min: 16, max: 40, step: 1 },
@@ -40,7 +41,8 @@ export function validateReaderApplicationPreferences(value: unknown): ReaderAppl
   const fontFamily = v.fontFamily ?? DEFAULT_APPLICATION_PREFS.fontFamily;
   const density = v.density ?? DEFAULT_APPLICATION_PREFS.density;
   if (
-    !["system", "light", "paper", "dark"].includes(String(theme)) ||
+    !READER_THEMES.some(candidate => candidate === theme) ||
+    !validReaderThemeDefaults(v) ||
     !Number.isInteger(brightness) ||
     Number(brightness) < readerTypography.brightness.min ||
     Number(brightness) > readerTypography.brightness.max ||
@@ -54,6 +56,8 @@ export function validateReaderApplicationPreferences(value: unknown): ReaderAppl
   }
   return {
     theme: theme as ReaderApplicationPreferences["theme"],
+    ...(Object.hasOwn(v, "dayTheme") ? { dayTheme: v.dayTheme as ReaderApplicationPreferences["dayTheme"] } : {}),
+    ...(Object.hasOwn(v, "nightTheme") ? { nightTheme: v.nightTheme as ReaderApplicationPreferences["nightTheme"] } : {}),
     brightness: Number(brightness),
     fontSize: Number(fontSize),
     fontFamily: fontFamily as ReaderApplicationPreferences["fontFamily"],

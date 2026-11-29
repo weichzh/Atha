@@ -34,7 +34,8 @@
   import { registerBackHandler, type BackSource } from "../data/back-stack.ts";
   import type { OpeningPaperMeasure } from "../data/open-transition.ts";
   import { readerWorkspaceLayout, usesFacingPages } from "../data/reader-layout.ts";
-  import { resolveEffectiveTheme } from "../engine/preferences.ts";
+  import { DEFAULT_DAY_THEME, DEFAULT_NIGHT_THEME, readerPaletteTone } from "../../../../web/reader-themes.mjs";
+  import type { ReaderPalette } from "../types.ts";
   import { setNativeSelectionSuppressed, syncSystemBarsMode, watchReaderBattery } from "../data/system-bars.ts";
   import { uiPrefs } from "../data/ui-prefs.svelte.ts";
   import { ReaderEngine } from "../engine/reader-engine.svelte.ts";
@@ -55,7 +56,7 @@
     initialJump?: ReadingMemoryTarget | null;
     onBackToShelf: () => void;
     entryBlocked: boolean;
-    openingTheme: "light" | "paper" | "dark";
+    openingTheme: ReaderPalette;
     onScreenState: (state: "ready" | "error") => void;
     onOpeningPaper?: (measure: OpeningPaperMeasure) => void;
   }
@@ -80,7 +81,6 @@
   let quickActionsTrigger = $state<HTMLButtonElement | null>(null);
   let classicSettingsTrigger = $state<HTMLButtonElement>();
   let chapterTrigger = $state<HTMLButtonElement>();
-  let lastDayTheme = $state<"light" | "paper">("paper");
   let changingTheme = $state(false);
   let runningChapter = $state<HTMLButtonElement>();
   let clockText = $state("");
@@ -159,19 +159,9 @@
     },
   });
 
-  const systemTheme = typeof window !== "undefined" ? window.matchMedia("(prefers-color-scheme: dark)") : null;
-  let systemDark = $state(systemTheme?.matches ?? false);
-  const resolvedTheme = $derived(!engine.firstScreenReady
-    ? openingTheme
-    : engine.preferences.effective.theme === "system"
-      ? systemDark ? "dark" : "light"
-      : resolveEffectiveTheme(engine.preferences.effective.theme));
-
-  $effect(() => {
-    if (engine.firstScreenReady && (resolvedTheme === "light" || resolvedTheme === "paper")) {
-      lastDayTheme = resolvedTheme;
-    }
-  });
+  const resolvedTheme = $derived(engine.firstScreenReady ? engine.preferences.palette : openingTheme);
+  const readerTone = $derived(readerPaletteTone(resolvedTheme));
+  const darkReading = $derived(readerTone === "dark");
 
   let readerShell: HTMLElement;
   let readerRoot = $state<HTMLDivElement>();
@@ -208,7 +198,7 @@
     const bodyReady = !entryBlocked && engine.firstScreenReady && !engine.error &&
       !settingsOpen && !directoryOpen && !dictOpen && !engine.activeFootnote && !lightboxPayload &&
       !pendingDeleteRootId;
-    syncSystemBarsMode(bodyReady && !chromeOpen && !notesVisible, resolvedTheme === "dark");
+    syncSystemBarsMode(bodyReady && !chromeOpen && !notesVisible, darkReading);
     // A stored highlight is an Atha affordance, not an active WebView text selection.
     setNativeSelectionSuppressed(
       bodyReady && !hideReaderA && !pendingDraft && Boolean(engine.selection && !engine.selection.existingRootId),
@@ -285,8 +275,6 @@
 
   onMount(() => {
     const unregisterBack = registerBackHandler(handleBackAction);
-    const onSystemThemeChange = (event: MediaQueryListEvent) => { systemDark = event.matches; };
-    systemTheme?.addEventListener("change", onSystemThemeChange);
     const onResize = () => {
       viewportWidth = window.innerWidth;
       viewportHeight = window.innerHeight;
@@ -331,7 +319,6 @@
 
     return () => {
       unregisterBack();
-      systemTheme?.removeEventListener("change", onSystemThemeChange);
       if (window.__athaFlushOnExit) {
         delete window.__athaFlushOnExit;
       }
@@ -524,7 +511,8 @@
 
   async function toggleDayNight() {
     if (changingTheme) return;
-    const theme = resolvedTheme === "dark" ? lastDayTheme : "dark";
+    const { dayTheme = DEFAULT_DAY_THEME, nightTheme = DEFAULT_NIGHT_THEME } = engine.preferences.application;
+    const theme = darkReading ? dayTheme : nightTheme;
     changingTheme = true;
     try {
       await engine.updatePreferences("application", { theme });
@@ -625,7 +613,8 @@
   class="reader-root"
   bind:this={readerRoot}
   data-reader-theme={resolvedTheme}
-  data-app-theme={resolvedTheme === "dark" ? "dark" : "light"}
+  data-reader-tone={readerTone}
+  data-app-theme={readerTone}
   data-opening-theme={resolvedTheme}
   data-screen-ready={engine.firstScreenReady}
 >
@@ -703,7 +692,7 @@
       </div>
 
       {#snippet themeIcon(size: number)}
-        {#if resolvedTheme === "dark"}<Sun {size} />{:else}<Moon {size} />{/if}
+        {#if darkReading}<Sun {size} />{:else}<Moon {size} />{/if}
       {/snippet}
 
       {#snippet progressControls(byChapter: boolean)}
@@ -813,9 +802,9 @@
                     {#if engine.roots.length > 0}<span class="notes-badge tabular">{engine.roots.length}</span>{/if}
                   </button>
                   <Popover.Trigger class="dock-action" aria-label="进度"><Gauge size={21} /><span>进度</span></Popover.Trigger>
-                  <button type="button" class="dock-action" aria-label={resolvedTheme === "dark" ? "切换日间模式" : "切换夜间模式"}
+                  <button type="button" class="dock-action" aria-label={darkReading ? "切换日间模式" : "切换夜间模式"}
                     disabled={changingTheme} onclick={() => void toggleDayNight()}>
-                    {@render themeIcon(21)}<span>{resolvedTheme === "dark" ? "日间" : "夜间"}</span>
+                    {@render themeIcon(21)}<span>{darkReading ? "日间" : "夜间"}</span>
                   </button>
                   <button type="button" class="dock-action" bind:this={classicSettingsTrigger}
                     aria-label="排版与主题设置" onclick={openReaderSettings}>
@@ -907,7 +896,7 @@
   <!-- Lightbox for SVG/Tables/Code/Images -->
   <StructuredLightbox
     payload={lightboxPayload}
-    colorScheme={resolvedTheme === "dark" ? "dark" : "light"}
+    colorScheme={readerTone}
     onClose={() => (lightboxPayload = null)}
   />
 
@@ -1136,12 +1125,13 @@
     height: 100vh;
     height: 100dvh;
     overflow: hidden;
+    --reader-canvas: var(--opening-canvas);
     background: var(--opening-canvas);
     color: var(--ink-primary);
   }
 
-  .reader-root[data-reader-theme="dark"] {
-    --bg-canvas: #141413;
+  .reader-root[data-reader-tone="dark"] {
+    --bg-canvas: var(--opening-canvas);
     --bg-surface: #1d1c19;
     --bg-elevated: #25231f;
     --bg-well: rgba(255, 252, 246, 0.07);
@@ -1162,6 +1152,15 @@
     --quote-tint: #23201b;
     --shadow-island: 0 8px 24px rgba(0, 0, 0, 0.36);
     --shadow-popover: 0 12px 36px rgba(0, 0, 0, 0.48);
+  }
+
+  .reader-root[data-reader-theme="warm-dark"] {
+    --bg-surface: var(--reader-warm-surface);
+    --bg-elevated: var(--reader-warm-raised);
+    --bg-glass: var(--reader-warm-glass);
+    --bg-glass-strong: var(--reader-warm-glass-strong);
+    --ink-primary: var(--opening-ink);
+    --quote-tint: var(--reader-warm-quote);
   }
 
   .reader-workspace-layout {

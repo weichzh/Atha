@@ -869,7 +869,7 @@ return {paged: document.querySelector(".reader")?.dataset.readingMode === "paged
     wait_for_script '
 return {size: JSON.parse(localStorage.getItem("atha.reader.application.v1") || "null")?.preferences?.fontSize};' \
       ".size == $((size + 1))" 'font-size change did not save' >/dev/null
-    click_label '.reader-settings-dialog [role=radio]' '夜间'
+    webdriver_click_element '[aria-label="当前书页色调"] [role=radio][aria-label="深色"]' || die 'could not select the current dark theme'
     wait_for_script '
 return {tone: document.querySelector(".reader-root")?.dataset.readerTheme,
   saved: JSON.parse(localStorage.getItem("atha.reader.application.v1") || "null")?.preferences?.theme};' \
@@ -890,6 +890,47 @@ return true;' "$(jq -cn --argjson value "$saved" '[$value]')" >/dev/null
     [[ $after == "$saved" ]] || die 'failed to restore the original reader preferences'
   done
   say 'current reader chrome, navigation, bookmark, and theme persistence passed'
+}
+
+verify_reader_themes() {
+  set_window_size 360 760
+  open_book public
+  reader_chrome keyboard
+  webdriver_click_element 'button[aria-label="排版与主题设置"]' || die 'could not open reading settings'
+  webdriver_click_element '[aria-label="当前书页色调"] [role=radio][aria-label="浅白"]' || die 'could not set explicit light theme'
+  wait_for_script '
+return {theme: JSON.parse(localStorage.getItem("atha.reader.application.v1"))?.preferences?.theme};
+' '.theme == "light"' 'explicit light theme did not save' >/dev/null
+  webdriver_click_element '[aria-label="日间默认"] [role=radio][aria-label="暖纸"]' || die 'could not set day default'
+  webdriver_click_element '[aria-label="夜间默认"] [role=radio][aria-label="暖暗"]' || die 'could not set night default'
+  wait_for_script '
+const p = JSON.parse(localStorage.getItem("atha.reader.application.v1"))?.preferences;
+return {day: p?.dayTheme, night: p?.nightTheme, current: document.querySelector(".reader-root")?.dataset.readerTheme};
+' '.day == "paper" and .night == "warm-dark" and .current == "light"' 'defaults changed the current explicit theme' >/dev/null
+  capture_public_ui reader-theme-defaults
+  webdriver_click_element '.reader-settings-dialog :is([aria-label="关闭设置"], [aria-label="收起排版设置"])' ||
+    die 'could not close reading settings'
+  wait_for_script 'return {closed: !document.querySelector(".reader-settings-dialog")};' \
+    '.closed' 'reader settings did not close' >/dev/null
+  local palette_probe='
+const reader = document.querySelector(".reader-root"), frame = reader?.querySelector(".reader-frame");
+const p = JSON.parse(localStorage.getItem("atha.reader.application.v1"))?.preferences;
+return {palette: reader?.dataset.readerTheme, tone: reader?.dataset.readerTone,
+  background: frame && getComputedStyle(frame).backgroundColor, saved: p?.theme,
+  day: p?.dayTheme, night: p?.nightTheme};'
+  local warm='.palette == "warm-dark" and .tone == "dark" and .saved == "warm-dark" and .background == "rgb(43, 34, 28)"'
+  webdriver_click_element 'button[aria-label="切换夜间模式"]' || die 'could not toggle to night'
+  wait_for_script "$palette_probe" "$warm" 'night shortcut did not apply the saved warm palette' >/dev/null
+  capture_public_ui reader-theme-warm
+  webdriver_value POST "/session/$session_id/refresh" '{}' >/dev/null
+  reader_ready
+  wait_for_script "$palette_probe" "$warm"' and .day == "paper" and .night == "warm-dark"' \
+    'warm palette or defaults did not survive reload' >/dev/null
+  reader_chrome keyboard
+  webdriver_click_element 'button[aria-label="切换日间模式"]' || die 'could not toggle to day'
+  wait_for_script "$palette_probe" \
+    '.palette == "paper" and .tone == "light" and .saved == "paper" and .background == "rgb(244, 239, 228)"' \
+    'day shortcut did not apply the saved paper palette' >/dev/null
 }
 
 verify_original_image_preview() {

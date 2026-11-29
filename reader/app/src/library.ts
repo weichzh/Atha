@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import { READER_THEMES, validReaderThemeDefaults } from "../../web/reader-themes.mjs";
 import { parseStoredReadingFact } from "../../web/reader-state.mjs";
 import { validateUserStylesheet } from "../../web/user-stylesheet.mjs";
 import {
@@ -160,17 +161,23 @@ export function writeAppTheme(theme: AppTheme, storage?: StorageWriter | null): 
   target.setItem(APP_APPEARANCE_KEY, JSON.stringify({ schema: 1, theme }));
 }
 
+type ReaderAppearance = Pick<ReaderApplicationPreferences, "theme" | "dayTheme" | "nightTheme" | "brightness">;
+
 export function readReaderAppearance(
   storage?: StorageReader | null,
   probe = false,
-): { theme: string; brightness: number } {
-  const fallback = { theme: "system", brightness: 100 };
+): ReaderAppearance {
+  const fallback: ReaderAppearance = { theme: "system", brightness: 100 };
   try {
     const target = storage === undefined ? globalThis.localStorage : storage;
     const raw = target?.getItem(`atha.reader.${probe ? "probe." : ""}application.v1`);
     if (!raw || !validStorageRecord(READER_APPLICATION_KEY, raw)) return fallback;
-    const { theme, brightness = 100 } = JSON.parse(raw).preferences;
-    return { theme, brightness };
+    const { theme, dayTheme, nightTheme, brightness = 100 } = JSON.parse(raw).preferences as ReaderAppearance;
+    return {
+      theme, brightness,
+      ...(dayTheme === undefined ? {} : { dayTheme }),
+      ...(nightTheme === undefined ? {} : { nightTheme }),
+    };
   } catch {
     return fallback;
   }
@@ -816,8 +823,12 @@ function validApplicationPreferences(value: unknown): boolean {
     "marginLeftPx",
   ]) delete normalized[key];
   return (
-    exactKeys(normalized, ["brightness", "density", "fontFamily", "fontSize", "theme"]) &&
-    ["system", "light", "paper", "dark"].includes(normalized.theme as string) &&
+    exactKeys(normalized, [
+      "brightness", "density", "fontFamily", "fontSize", "theme",
+      ...["dayTheme", "nightTheme"].filter(key => Object.hasOwn(normalized, key)),
+    ]) &&
+    READER_THEMES.some(theme => theme === normalized.theme) &&
+    validReaderThemeDefaults(normalized) &&
     Number.isInteger(normalized.brightness) &&
     (normalized.brightness as number) >= 70 &&
     (normalized.brightness as number) <= 120 &&

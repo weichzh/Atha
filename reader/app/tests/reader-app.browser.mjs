@@ -1175,7 +1175,7 @@ async function run() {
     // Open C2 Reader Settings Dialog + verify Paper theme + CSS Modules lazy CodeMirror
     await page.getByRole("button", { name: "排版与主题设置" }).click();
     await page.waitForSelector(".reader-settings-dialog");
-    await page.getByRole("radio", { name: "暖纸" }).click();
+    await page.getByRole("radiogroup", { name: "当前书页色调" }).getByRole("radio", { name: "暖纸" }).click();
     await page.waitForTimeout(200);
 
     // Inspect CSS Modules tab (lazy CodeMirror 6)
@@ -1334,7 +1334,7 @@ async function run() {
     await page.waitForSelector(".top-island");
     await page.getByRole("button", { name: "排版与主题设置" }).click();
     await page.waitForSelector(".reader-settings-dialog");
-    await page.getByRole("radio", { name: "夜间" }).click();
+    await page.getByRole("radiogroup", { name: "当前书页色调" }).getByRole("radio", { name: "深色" }).click();
     await page.keyboard.press("Escape");
     await page.waitForTimeout(200);
     await page.mouse.click(340, 460); // hide chrome again so ABC workspace shines cleanly
@@ -1511,7 +1511,7 @@ async function run() {
     await page.keyboard.press("h");
     await page.waitForSelector(".top-island");
     await page.getByRole("button", { name: "排版与主题设置" }).click();
-    await page.getByRole("radio", { name: "暖纸" }).click();
+    await page.getByRole("radiogroup", { name: "当前书页色调" }).getByRole("radio", { name: "暖纸" }).click();
     await page.keyboard.press("Escape");
     await page.keyboard.press("Escape");
     await page.waitForTimeout(200);

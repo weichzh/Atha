@@ -1,3 +1,28 @@
+// Both hosts project only values that can affect the live book. Metadata and
+// brightness never enter this comparison.
+export function readerBodyInputs(preferences, palette, theme, dpr) {
+  return {
+    palette, theme, dpr,
+    fontFamily: preferences.fontFamily,
+    density: preferences.density,
+    readingMode: preferences.readingMode,
+    pageMargin: preferences.pageMargin,
+    paragraphIndent: preferences.paragraphIndent,
+    paragraphSpacing: preferences.paragraphSpacing,
+  };
+}
+
+/** @param {object | null} previous @param {object} next */
+export function sameReaderInputs(previous, next) {
+  return previous !== null && Object.keys(next).every(key => previous[key] === next[key]);
+}
+
+function sameLayoutInputs(previous, next) {
+  return previous.fontSize === next.fontSize &&
+    sameReaderInputs(previous.body, next.body) &&
+    sameReaderInputs(previous.styles, next.styles);
+}
+
 function findTocIndex(
   description,
   sectionIndex,
@@ -330,20 +355,48 @@ export function createNavigation({
 
   async function commitPreferences(scope, change) {
     const anchor = current();
+    const scrollTop = pagination.isScrolled() ? pagination.scrollPosition() : null;
+    const point = retainedLayoutPoint(anchor) ?? anchor.start;
     const previous = preferences.snapshot();
+    const before = preferences.layoutInputs();
     try {
       const state = change();
-      await pagination.setFontSize(state.effective.fontSize, anchor.start.offset);
-      syncControls();
+      if (!sameLayoutInputs(before, preferences.layoutInputs())) {
+        await pagination.setFontSize(state.effective.fontSize, point.offset);
+        rememberLayoutPoint(point);
+        syncControls();
+      }
       if (onPreferences(scope) === false) throw new Error("state-write");
       return anchor;
     } catch (error) {
+      const changed = !sameLayoutInputs(before, preferences.layoutInputs());
       const restored = preferences.restore(previous);
-      await pagination.setFontSize(restored.effective.fontSize, anchor.start.offset);
-      preferences.restore(previous);
-      syncControls();
+      if (changed) {
+        // The original text offset selects the page; in scroll mode keep the
+        // intra-line pixel position too, which can straddle a folio boundary.
+        await pagination.setFontSize(restored.effective.fontSize, anchor.start.offset, scrollTop);
+        rememberLayoutPoint(point);
+        syncControls();
+      }
       throw error;
     }
+  }
+
+  async function refreshSystemTheme() {
+    // In a note-only workspace the theme still follows the system. The
+    // existing viewport observer reflows the body when it returns.
+    if (!canResizeViewport()) {
+      preferences.refreshSystemTheme();
+      return;
+    }
+    const anchor = current();
+    const point = retainedLayoutPoint(anchor) ?? anchor.start;
+    const before = preferences.layoutInputs();
+    const state = preferences.refreshSystemTheme();
+    if (!state || sameLayoutInputs(before, preferences.layoutInputs())) return;
+    await pagination.setFontSize(state.effective.fontSize, point.offset);
+    rememberLayoutPoint(point);
+    syncControls();
   }
 
   async function setPreferences(scope, patch) {
@@ -356,6 +409,14 @@ export function createNavigation({
 
   function rememberLayoutPoint(point) {
     layoutPoint = { point, scrollTop: pagination.isScrolled() ? pagination.scrollPosition() : null };
+  }
+
+  function retainedLayoutPoint(anchor) {
+    if (layoutPoint && (layoutPoint.point.section !== anchor.start.section ||
+      (layoutPoint.scrollTop !== null && Math.abs(pagination.scrollPosition() - layoutPoint.scrollTop) > 1))) {
+      layoutPoint = null;
+    }
+    return layoutPoint?.point;
   }
 
   async function resizeViewport(
@@ -374,11 +435,7 @@ export function createNavigation({
     const scrollChanged =
       expectedScrollTop !== null &&
       Math.abs(pagination.scrollPosition() - expectedScrollTop) > 1;
-    if (layoutPoint && (layoutPoint.point.section !== anchor.start.section ||
-      (layoutPoint.scrollTop !== null && Math.abs(pagination.scrollPosition() - layoutPoint.scrollTop) > 1))) {
-      layoutPoint = null;
-    }
-    const point = layoutPoint?.point ?? {
+    const point = retainedLayoutPoint(anchor) ?? {
       section: anchor.start.section,
       offset: pageChanged || scrollChanged ? anchor.start.offset : (offset ?? anchor.start.offset),
     };
@@ -419,6 +476,7 @@ export function createNavigation({
     preferences.bind({
       onUpdate: (scope, patch) => run(() => setPreferences(scope, patch)),
       onReset: (scope) => run(() => resetPreferences(scope)),
+      onRefreshSystemTheme: () => run(refreshSystemTheme, null, () => preferences.snapshot().application.theme === "system"),
     });
     toc.addEventListener("change", () => {
       if (toc.selectedOptions[0]?.dataset.bookmarkId) return;
@@ -508,6 +566,7 @@ export function createNavigation({
     idle: () => pending,
     next: () => run(nextPage, "forward"),
     previous: () => run(previousPage, "navigate"),
+    refreshSystemTheme: () => run(refreshSystemTheme, null, () => preferences.snapshot().application.theme === "system"),
     resetPreferences: (scope) => run(() => resetPreferences(scope)),
     resize: (offset, expectedSectionIndex, expectedPageIndex, expectedScrollTop) =>
       run(() =>

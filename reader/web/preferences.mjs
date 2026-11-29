@@ -35,6 +35,8 @@ export function createPreferences({ root, reader, content, controls, assert }) {
   let application = { ...APPLICATION_DEFAULTS };
   let book = { ...BOOK_DEFAULTS };
   let selectedModuleId = null;
+  let body = null;
+  let styles = null;
   const modulePackages = createStyleModulePackageCodec((css) => content.validateStylesheet(css));
   const { validateModules } = modulePackages;
   const darkScheme = globalThis.matchMedia?.("(prefers-color-scheme: dark)");
@@ -83,28 +85,17 @@ export function createPreferences({ root, reader, content, controls, assert }) {
   globalThis.addEventListener?.("resize", syncSafeAreaInsets);
   document.addEventListener?.("visibilitychange", syncSafeAreaInsets);
 
-  function syncSystemBars() {
-    systemBars?.setReadingMode?.(true, isDarkTheme());
-  }
-
-  function isDarkTheme() {
-    return (
-      application.theme === "dark" || (application.theme === "system" && darkScheme?.matches)
-    );
-  }
-
-  function syncThemeTone() {
-    const tone = isDarkTheme() ? "dark" : "light";
-    root.dataset.themeTone = tone;
-    content.book.dataset.themeTone = tone;
-  }
-
-  darkScheme?.addEventListener?.("change", () => {
-    if (application.theme === "system") {
-      syncThemeTone();
-      syncSystemBars();
+  function syncThemeTone(palette, theme) {
+    const tone = readerPaletteTone(palette);
+    for (const element of [root, content.book]) {
+      element.dataset.themeTone = tone;
+      if (theme) element.dataset.theme = theme;
+      else delete element.dataset.theme;
+      if (palette === "warm-dark") element.dataset.themePalette = palette;
+      else delete element.dataset.themePalette;
     }
-  });
+    systemBars?.setReadingMode?.(true, tone === "dark");
+  }
 
   function ensure(condition, code = "invalid-preference") {
     if (!condition) throw new Error(code);
@@ -130,8 +121,12 @@ export function createPreferences({ root, reader, content, controls, assert }) {
     delete normalized.swipeToPaginate;
     for (const key of LEGACY_MARGIN_KEYS) delete normalized[key];
     ensure(
-      exact(normalized, Object.keys(APPLICATION_DEFAULTS).sort()) &&
-        ["system", "light", "paper", "dark"].includes(normalized.theme) &&
+      exact(normalized, [
+        ...Object.keys(APPLICATION_DEFAULTS),
+        ...["dayTheme", "nightTheme"].filter(key => Object.hasOwn(normalized, key)),
+      ].sort()) &&
+        READER_THEMES.includes(normalized.theme) &&
+        validReaderThemeDefaults(normalized) &&
         Number.isInteger(normalized.brightness) &&
         normalized.brightness >= 70 &&
         normalized.brightness <= 120 &&
@@ -204,7 +199,7 @@ export function createPreferences({ root, reader, content, controls, assert }) {
 
   function composedStylesheet(value) {
     const modules = value.userStylesEnabled
-      ? value.styleModules.filter((module) => module.enabled).map((module) => module.css)
+      ? value.styleModules.filter((module) => module.enabled && module.css.trim()).map((module) => module.css)
       : [];
     const css = [visualStylesheet(value), ...modules].filter(Boolean).join("\n");
     ensure(UTF8.encode(css).length <= MAX_COMBINED_STYLE_BYTES);
@@ -354,10 +349,13 @@ export function createPreferences({ root, reader, content, controls, assert }) {
     }
   }
 
-  function syncControls() {
-    controls.theme.value = application.theme;
+  function syncBrightnessControl() {
     controls.brightness.value = String(application.brightness);
     controls.brightness.dispatchEvent(new Event("atha-range-sync"));
+  }
+
+  function syncControls() {
+    controls.theme.value = application.theme;
     controls.fontSize.value = String(application.fontSize);
     controls.fontSize.dispatchEvent(new Event("atha-range-sync"));
     if (controls.fontSizeValue) controls.fontSizeValue.textContent = String(application.fontSize);
@@ -386,36 +384,54 @@ export function createPreferences({ root, reader, content, controls, assert }) {
   }
 
   function apply(nextApplication = application, nextBook = book) {
-    content.setStyles(effectiveBook(nextBook));
+    const palette = resolveReaderPalette(nextApplication, darkScheme?.matches ?? false);
+    const tone = readerPaletteTone(palette);
+    // The standalone host's implicit system-light default is its original paper.
+    const theme = nextApplication.theme === "system" && !nextApplication[tone === "dark" ? "nightTheme" : "dayTheme"]
+      ? null : tone === "dark" ? "dark" : palette;
+    const nextBody = readerBodyInputs({ ...nextApplication, ...nextBook }, palette, theme, devicePixelRatio);
+    const nextStyles = effectiveBook(nextBook);
+    if (!sameReaderInputs(styles, nextStyles)) {
+      content.setStyles(nextStyles);
+      styles = nextStyles;
+    }
+
+    const brightness = String(nextApplication.brightness / 100);
+    if (root.style.getPropertyValue("--reader-brightness") !== brightness) {
+      root.style.setProperty("--reader-brightness", brightness);
+    }
+    const needsBody = !sameReaderInputs(body, nextBody);
+    const syncAllControls = needsBody || nextBook !== book ||
+      nextApplication.theme !== application.theme || nextApplication.fontSize !== application.fontSize;
     application = nextApplication;
     book = nextBook;
-    if (application.theme === "system") {
-      delete root.dataset.theme;
-      delete content.book.dataset.theme;
-    } else {
-      root.dataset.theme = application.theme;
-      content.book.dataset.theme = application.theme;
+    if (needsBody) {
+      if (body?.palette !== palette || body.theme !== theme) syncThemeTone(palette, theme);
+      reader.dataset.readingMode = book.readingMode;
+      content.book.dataset.readingMode = book.readingMode;
+      if (application.fontFamily === "book") delete content.book.dataset.fontFamily;
+      else content.book.dataset.fontFamily = application.fontFamily;
+      reader.style.setProperty("--reader-line-height", String(LINE_HEIGHT_RATIOS[application.density]));
+      syncPageMargins();
+      body = nextBody;
     }
-    syncThemeTone();
-    syncSystemBars();
-    root.style.setProperty("--reader-brightness", String(application.brightness / 100));
-    reader.dataset.readingMode = nextBook.readingMode;
-    content.book.dataset.readingMode = nextBook.readingMode;
-    if (application.fontFamily === "book") delete content.book.dataset.fontFamily;
-    else content.book.dataset.fontFamily = application.fontFamily;
-    reader.style.setProperty(
-      "--reader-line-height",
-      String(LINE_HEIGHT_RATIOS[application.density]),
-    );
-    syncPageMargins();
-    syncControls();
+    syncBrightnessControl();
+    if (syncAllControls) syncControls();
     return snapshot();
+  }
+
+  function layoutInputs() {
+    return { fontSize: application.fontSize, body, styles: content.styleInputs() };
+  }
+
+  function refreshSystemTheme() {
+    return apply();
   }
 
   function update(scope, patch) {
     ensure(patch && typeof patch === "object" && !Array.isArray(patch));
     if (scope === "application") {
-      ensure(Object.keys(patch).every((key) => Object.hasOwn(APPLICATION_DEFAULTS, key)));
+      ensure(Object.keys(patch).every((key) => Object.hasOwn(APPLICATION_DEFAULTS, key) || key === "dayTheme" || key === "nightTheme"));
       return apply(validateApplication({ ...application, ...patch }), book);
     }
     ensure(scope === "book");
@@ -432,7 +448,13 @@ export function createPreferences({ root, reader, content, controls, assert }) {
 
   function restore(value) {
     ensure(value && typeof value === "object" && !Array.isArray(value));
-    return apply(validateApplication(value.application), validateBook(value.book));
+    const nextApplication = validateApplication(value.application);
+    const nextBook = validateBook(value.book);
+    // In particular, rolling back brightness must not replace an open CSS draft.
+    const sameBook = sameReaderInputs(book, { ...nextBook, styleModules: book.styleModules }) &&
+      book.styleModules.length === nextBook.styleModules.length &&
+      nextBook.styleModules.every((module, index) => sameReaderInputs(book.styleModules[index], module));
+    return apply(nextApplication, sameBook ? book : nextBook);
   }
 
   function snapshot() {
@@ -445,7 +467,7 @@ export function createPreferences({ root, reader, content, controls, assert }) {
     });
   }
 
-  function bind({ onUpdate, onReset }) {
+  function bind({ onUpdate, onReset, onRefreshSystemTheme }) {
     let statusTimer = null;
     const report = (message, error = false) => {
       clearTimeout(statusTimer);
@@ -483,6 +505,12 @@ export function createPreferences({ root, reader, content, controls, assert }) {
         .then(action)
         .then(() => report(message))
         .catch((error) => report(readableError(error), true));
+
+    darkScheme?.addEventListener?.("change", () => {
+      if (application.theme === "system") {
+        void onRefreshSystemTheme().catch((error) => report(readableError(error), true));
+      }
+    });
 
     root.addEventListener("click", (event) => {
       const button = event.target.closest("button[data-preference-for]");
@@ -739,7 +767,7 @@ export function createPreferences({ root, reader, content, controls, assert }) {
         durations.push(performance.now() - started);
       }
     } finally {
-      apply(application, saved);
+      content.setStyles(effectiveBook(saved));
     }
     durations.sort((left, right) => left - right);
     return Object.freeze({
@@ -812,5 +840,5 @@ export function createPreferences({ root, reader, content, controls, assert }) {
     assert(rejected, "sample-boundary");
   }
   apply();
-  return Object.freeze({ benchmarkStyleModules, bind, reset, restore, snapshot, update });
+  return Object.freeze({ benchmarkStyleModules, bind, layoutInputs, refreshSystemTheme, reset, restore, snapshot, update });
 }

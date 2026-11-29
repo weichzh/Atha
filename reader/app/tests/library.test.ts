@@ -51,6 +51,29 @@ test("startup appearance validates reader records without writing or using app a
   assert.deepEqual(readReaderAppearance({ getItem: () => { throw new Error("denied"); } }), { theme: "system", brightness: 100 });
 });
 
+test("day and night themes round-trip while old appearance records stay byte-for-byte intact", () => {
+  const key = "atha.reader.application.v1";
+  const destination = new TestStorage([]);
+  for (const theme of ["system", "light", "paper", "dark", "warm-dark"]) {
+    const parsed = JSON.parse(application(theme));
+    const encoded = theme === "warm-dark"
+      ? JSON.stringify({ ...parsed, preferences: { ...parsed.preferences, dayTheme: "paper", nightTheme: "warm-dark" } })
+      : application(theme);
+    const source = new TestStorage([[key, encoded]]);
+    replaceLocalDataState(captureLocalDataState(source), destination);
+    assert.equal(destination.getItem(key), encoded);
+    assert.deepEqual(readReaderAppearance(destination), {
+      theme, brightness: 100, ...(theme === "warm-dark" ? { dayTheme: "paper", nightTheme: "warm-dark" } : {}),
+    });
+  }
+  for (const patch of [{ dayTheme: "dark" }, { nightTheme: "paper" }, { nightTheme: null }, { other: true }]) {
+    const record = JSON.parse(application());
+    Object.assign(record.preferences, patch);
+    const storage = new TestStorage([[key, JSON.stringify(record)]]);
+    assert.throws(() => captureLocalDataState(storage), /invalid-browser-state/);
+  }
+});
+
 test("feature styles consume the shared theme palette", () => {
   const featureStyles = [
     new URL("../src/styles/app.css", import.meta.url),
