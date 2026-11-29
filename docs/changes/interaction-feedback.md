@@ -2,7 +2,7 @@
 
 ## Status
 
-accepted
+implemented
 
 ## Problem
 
@@ -49,14 +49,15 @@ none
 
 - Review findings: 基底选中的封面存在 2 px inset 描边，键盘切换到相邻书卡显示 2 px outline。
 - Repair: 共用按下色和独立的键盘聚焦色；封面以实色箭头提示键盘焦点、以实色对勾提示选择。替换输入、编辑器、工具、选择和弹层各自绘制的状态框线，保留选中语义与内容分隔。
-- Validation cases: Chromium 通过主题实图和计算样式验证书架、设置、记忆、阅读控件、对话编辑与桌面菜单；强制色仍区分书籍选择和焦点。
-- Remaining delta: 合成候选待独立审查及原生验收。
-- Evidence level: Chrome 本地浏览器；桌面菜单使用 Tauri IPC 夹具。
+- Validation cases: Chromium 通过主题实图和计算样式验证书架、设置、记忆、阅读控件、对话编辑与桌面菜单；强制色仍区分书籍选择和焦点。Astra 发现强制色下「经典／极简」选中颜色被系统合并；两项改用等宽占位的对勾标示所选，独立于焦点填色。新版专项同时看到经典选中、极简聚焦，并验证键盘切换后标记对调。
+- Validation cases: 隔离 WebKitGTK 复核选中书卡不画框、键盘进组及往返回焦；PCT-AL10 以两册公开样书长按进入选择，实图确认只叠实色对勾，没有选中边框。
+- Remaining delta: 原生只按代表状态签收；强制色采用 Chromium 定向核对。
+- Evidence level: Chromium、本机 WebKitGTK、PCT-AL10 实机；桌面菜单使用 Tauri IPC 夹具。
 - Stop reason: 只取代表状态，不重跑设备矩阵或重做阅读布局。
 
 ## Review
 
-待独立审查。
+Astra 对 `f9db08bc` 提出的强制色选中回归已关闭；取色和标记实图见 `artifacts/local/manual-book-groups/folders/feedback-reader-choice-forced.png`。
 
 ## Evidence And Residual Risks
 

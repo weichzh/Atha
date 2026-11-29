@@ -39,6 +39,7 @@
     type ShelfGroup,
     type ShelfGroupChange,
     type ShelfGrouping,
+    type ShelfRegistration,
   } from "../../library.ts";
   import { registerBackHandler } from "../data/back-stack.ts";
   import type { DesktopMenuItem } from "../data/desktop-edit-menu.ts";
@@ -100,6 +101,9 @@
   let groupDialogOpen = $state(false);
   let groupDeleteOpen = $state(false);
   let groupDialogTrigger: HTMLElement | undefined;
+  let groupCancelButton = $state<HTMLButtonElement>();
+  let groupBatch = $state.raw<ShelfRegistration[]>([]);
+  let groupBatchInvalid = $state(false);
   let groupName = $state("");
   let groupError = $state("");
   let groupRevision = 0;
@@ -143,6 +147,7 @@
   const searchOpen = $derived(!selecting || selectionSearchOpen);
   let selection = $state<ReadonlyMap<string, string>>(new Map());
   let batchBusy = $state(false);
+  const canMoveGroupBatch = $derived(!batchBusy && !groupBatchInvalid && groupBatch.length > 0);
   let selectionToggle = $state<HTMLButtonElement>();
   let selectionOrigin: HTMLElement | undefined;
   let press: { id: number; x: number; y: number; target: HTMLElement } | undefined;
@@ -785,9 +790,11 @@
     }
   }
 
-  function openGroupDialog(kind: typeof groupDialog, event: MouseEvent) {
+  function openGroupDialog(kind: "manage" | "move", event: MouseEvent) {
     groupDialogTrigger = event.currentTarget as HTMLElement;
     groupDialog = kind;
+    groupBatch = kind === "move" ? selectedBooks.map(shelfRegistration) : [];
+    groupBatchInvalid = false;
     groupName = kind === "manage" ? (activeGroup?.name ?? "") : "";
     groupError = "";
     groupDialogOpen = true;
@@ -795,10 +802,15 @@
 
   function closeGroupDialog(restoreFocus = true) {
     groupDialogOpen = false;
-    if (restoreFocus) void tick().then(() => groupDialogTrigger?.focus({ preventScroll: true }));
+    const invalid = groupBatchInvalid;
+    groupBatch = [];
+    groupBatchInvalid = false;
+    if (invalid) exitSelection(restoreFocus);
+    else if (restoreFocus) void tick().then(() => groupDialogTrigger?.focus({ preventScroll: true }));
   }
 
   async function createFromMove() {
+    if (!canMoveGroupBatch) return;
     groupDialog = "create";
     groupName = "";
     groupError = "";
@@ -807,16 +819,16 @@
   }
 
   function moveToGroup(groupId: string | null) {
-    if (!selectedBooks.length) return;
-    void applyGroupChange({ kind: "move", groupId, books: selectedBooks.map(shelfRegistration) });
+    if (!canMoveGroupBatch) return;
+    void applyGroupChange({ kind: "move", groupId, books: groupBatch });
   }
 
   function saveGroupDialog(event: SubmitEvent) {
     event.preventDefault();
     if (groupDialog === "manage" && activeGroup) {
       void applyGroupChange({ kind: "rename", id: activeGroup.id, name: groupName });
-    } else if (groupDialog === "create" && selectedBooks.length) {
-      void applyGroupChange({ kind: "createAndMove", name: groupName, books: selectedBooks.map(shelfRegistration) });
+    } else if (groupDialog === "create" && canMoveGroupBatch) {
+      void applyGroupChange({ kind: "createAndMove", name: groupName, books: groupBatch });
     }
   }
 
@@ -843,12 +855,17 @@
         ? change.kind === "move" ? "分组或选择已失效，请重新选择。" : "请使用未重复的组名（1–60 字）。"
         : error === "stale-shelf-registration" ? "书架登记有变化，请取消后重新选择。"
         : "未能保存分组，请重试。";
-      if (error === "stale-shelf-registration") void refreshSilent();
+      if ((change.kind === "move" || change.kind === "createAndMove") && error === "stale-shelf-registration") {
+        groupBatchInvalid = true;
+        void refreshSilent();
+      }
     } finally {
       batchBusy = false;
-      if (groupError && focused instanceof HTMLElement) {
+      if (groupError) {
         void tick().then(() => {
-          if (groupDialogOpen && focused.isConnected) focused.focus({ preventScroll: true });
+          if (!groupDialogOpen) return;
+          const target = groupBatchInvalid ? groupCancelButton : focused;
+          if (target instanceof HTMLElement && target.isConnected) target.focus({ preventScroll: true });
         });
       }
     }
@@ -1256,6 +1273,11 @@
   </button>
 {/snippet}
 
+{#snippet cancelGroupDialog()}
+  <button type="button" class="pill-btn" bind:this={groupCancelButton} disabled={batchBusy}
+    onclick={() => closeGroupDialog()}>取消</button>
+{/snippet}
+
 <Dialog.Root bind:open={groupDialogOpen}>
   <Dialog.Portal>
     <Dialog.Overlay class="atha-dialog-overlay" />
@@ -1267,33 +1289,33 @@
         {groupDialog === "create" ? "新建分组" : groupDialog === "manage" ? "管理分组" : "书籍分组"}
       </Dialog.Title>
       {#if groupDialog === "move"}
-        <Dialog.Description class="dialog-sub">已选 {selectedBooks.length} 册</Dialog.Description>
+        <Dialog.Description class="dialog-sub">已选 {groupBatch.length} 册</Dialog.Description>
         <div class="group-destinations">
-          <button type="button" class="group-destination new-group" disabled={batchBusy || !selectedBooks.length}
+          <button type="button" class="group-destination new-group" disabled={!canMoveGroupBatch}
             onclick={createFromMove}><Plus size={18} /> 新建分组</button>
           {#each grouping.groups as group (group.id)}
             <button type="button" class="group-destination"
-              disabled={batchBusy || !selectedBooks.length || selectedBooks.every((book) => members.get(book.id) === group.id)}
+              disabled={!canMoveGroupBatch || groupBatch.every(({ id }) => members.get(id) === group.id)}
               onclick={() => moveToGroup(group.id)}>
               <Folder size={18} /><span>{group.name}</span><ChevronRight size={16} />
             </button>
           {/each}
-          {#if selectedBooks.some((book) => members.has(book.id))}
-            <button type="button" class="group-destination" disabled={batchBusy} onclick={() => moveToGroup(null)}>
+          {#if groupBatch.some(({ id }) => members.has(id))}
+            <button type="button" class="group-destination" disabled={!canMoveGroupBatch} onclick={() => moveToGroup(null)}>
               <X size={18} /> 移出分组
             </button>
           {/if}
         </div>
         {#if groupError}<p class="group-error" role="alert">{groupError}</p>{/if}
         <div class="edit-actions group-dialog-actions">
-          <button type="button" class="pill-btn" disabled={batchBusy} onclick={() => closeGroupDialog()}>取消</button>
+          {@render cancelGroupDialog()}
         </div>
       {:else}
         <form class="edit-form" onsubmit={saveGroupDialog}>
           <label class="field-block">
             <span>分组名称</span>
             <input id={`${componentId}-group-name`} type="text" bind:value={groupName}
-              maxlength="120" disabled={batchBusy} />
+              maxlength="120" disabled={batchBusy || groupBatchInvalid} />
           </label>
           {#if groupError}<p class="group-error" role="alert">{groupError}</p>{/if}
           <div class="edit-actions group-dialog-actions">
@@ -1302,9 +1324,9 @@
                 删除分组
               </button>
             {/if}
-            <button type="button" class="pill-btn" disabled={batchBusy} onclick={() => closeGroupDialog()}>取消</button>
+            {@render cancelGroupDialog()}
             <button type="submit" class="accent-btn"
-              disabled={batchBusy || !groupName.trim() || (groupDialog === "create" && !selectedBooks.length)}>
+              disabled={batchBusy || !groupName.trim() || (groupDialog === "create" && !canMoveGroupBatch)}>
               {groupDialog === "create" ? "新建并移入" : "保存"}
             </button>
           </div>

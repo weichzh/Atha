@@ -155,6 +155,30 @@ async function feedback(browser, url, captures, theme) {
   } finally { await page.close(); }
 }
 
+async function forcedReaderChoice(page, captures) {
+  await button(page, "对话试读 1 册").click();
+  await page.locator(".shelf-catalog [data-shelf-open]").first().click();
+  await page.locator(".reader-content-host").waitFor();
+  const settings = button(page, "排版与主题设置");
+  if (!await settings.isVisible()) await page.locator(".reader-content-host").click();
+  await settings.click();
+  const controls = page.getByRole("group", { name: "阅读控件" });
+  const classic = button(controls, "经典");
+  const minimal = button(controls, "极简");
+  const mark = (choice) => choice.locator(".chrome-choice-mark");
+  const rest = await visual(minimal);
+  await focus(page, minimal);
+  const focused = await visual(minimal);
+  noFrame(rest, focused);
+  assert.notEqual(rest.fill, focused.fill);
+  assert.ok(await mark(classic).isVisible(), "classic must remain visibly selected with focus elsewhere");
+  assert.equal(await mark(minimal).isVisible(), false);
+  await page.screenshot({ path: join(captures, "feedback-reader-choice-forced.png") });
+  await page.keyboard.press("Enter");
+  assert.equal(await mark(classic).isVisible(), false);
+  assert.ok(await mark(minimal).isVisible());
+}
+
 async function desktopMenu(browser, url, captures) {
   const page = await browser.newPage({ viewport: { width: 1280, height: 800 }, colorScheme: "dark", reducedMotion: "reduce" });
   page.setDefaultTimeout(6000);
@@ -206,9 +230,12 @@ try {
   for (const theme of ["light", "dark"]) await feedback(browser, url, captures, theme);
   await desktopMenu(browser, url, captures);
   const forced = await launch(browser, url, "light", "active");
-  try { await covers(forced, captures, "forced"); }
+  try {
+    await covers(forced, captures, "forced");
+    await forcedReaderChoice(forced, captures);
+  }
   finally { await forced.close(); }
-  console.log("forced colors preserve separate selection check and focus glyph");
+  console.log("forced colors preserve independent shelf and reader selection and focus");
 } finally {
   await browser?.close();
   await new Promise((resolve, reject) => server.httpServer.close((error) => error ? reject(error) : resolve()));

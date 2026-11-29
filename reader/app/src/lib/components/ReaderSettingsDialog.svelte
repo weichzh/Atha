@@ -154,10 +154,14 @@
                   <div class="pill-group" role="group" aria-label="阅读控件">
                     <button type="button" class="pill-btn chrome-choice" class:active={uiPrefs.state.readerChromeStyle === "classic"}
                       aria-pressed={uiPrefs.state.readerChromeStyle === "classic"}
-                      onclick={() => uiPrefs.update({ readerChromeStyle: "classic" })}>经典</button>
+                      onclick={() => uiPrefs.update({ readerChromeStyle: "classic" })}>
+                      <span class="chrome-choice-mark" aria-hidden="true"><Check size={14} /></span>经典
+                    </button>
                     <button type="button" class="pill-btn chrome-choice" class:active={uiPrefs.state.readerChromeStyle === "minimal"}
                       aria-pressed={uiPrefs.state.readerChromeStyle === "minimal"}
-                      onclick={() => uiPrefs.update({ readerChromeStyle: "minimal" })}>极简</button>
+                      onclick={() => uiPrefs.update({ readerChromeStyle: "minimal" })}>
+                      <span class="chrome-choice-mark" aria-hidden="true"><Check size={14} /></span>极简
+                    </button>
                   </div>
                 </div>
                 <div class="setting-block">
@@ -407,6 +411,18 @@
 
   .chrome-choice {
     min-height: 44px;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+  }
+
+  .chrome-choice-mark {
+    display: flex;
+    visibility: hidden;
+  }
+
+  .chrome-choice[aria-pressed="true"] .chrome-choice-mark {
+    visibility: visible;
   }
 
   .chrome-choice.active {

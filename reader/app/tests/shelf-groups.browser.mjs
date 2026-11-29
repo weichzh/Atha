@@ -54,6 +54,35 @@ async function leave(page, focus) {
   await focused(focus);
 }
 
+async function staleBatch(page, create) {
+  const before = await writes(page);
+  await search(page).fill("Alpha");
+  await button(page, "选择").click();
+  await button(page, "全选").click();
+  if (create) await nameGroup(page, "失效批次");
+  else await button(page, "分组到").click();
+  const submit = button(dialog(page), create ? "新建并移入" : "稍后");
+  await page.evaluate(() => {
+    const key = "atha.demo.books.v1";
+    const rows = JSON.parse(localStorage.getItem(key));
+    const row = rows.find(({ id }) => id === "1".repeat(64));
+    row.importedAt += 10;
+    localStorage.setItem(key, JSON.stringify(rows));
+  });
+  await submit.click();
+  await page.getByRole("alert").filter({ hasText: "书架登记有变化" }).waitFor();
+  await page.waitForFunction(() => document.querySelector(
+    `[data-book-id="${"1".repeat(64)}"]`,
+  )?.getAttribute("aria-pressed") === "false");
+  assert.ok(await submit.isDisabled(), "the same dialog must not submit the remaining book");
+  const cancel = button(dialog(page), "取消");
+  await focused(cancel);
+  await cancel.click();
+  await focused(button(page, "选择"));
+  assert.equal(await writes(page), before);
+  await button(page, "清空搜索").click();
+}
+
 async function exercise(browser, url, width, captures) {
   const page = await browser.newPage({
     viewport: { width, height: width === 320 ? 640 : 800 },
@@ -213,6 +242,11 @@ async function exercise(browser, url, width, captures) {
     await focused(heading(page, "书架"));
     assert.deepEqual(await order(page), [a, b, c, d, e, "周末读", "稍后"]);
     assert.ok(await book(page, 1).locator(".list-percent").isVisible());
+
+    if (width === 390) {
+      await staleBatch(page, true);
+      await staleBatch(page, false);
+    }
 
     if (width === 1280) {
       await search(page).fill(shelfSortSeries);
