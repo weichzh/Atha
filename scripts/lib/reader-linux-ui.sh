@@ -321,13 +321,33 @@ return {theme: document.documentElement.dataset.appTheme,
     'application theme did not save independently of book appearance' >/dev/null
   capture_public_ui settings
   click_label '.settings-shell [role=radio]' '跟随系统'
-  settings_section typography
   execute_sync '
 globalThis.__appearanceBeforeReset = localStorage.getItem("atha.app.appearance.v1");
 localStorage.setItem("atha.reader.application.v1", JSON.stringify({
   schema: 1, preferences: {theme: "paper", brightness: 90, fontSize: 24, fontFamily: "serif", density: "compact"}
 }));
 return true;' >/dev/null
+  settings_section typography
+  wait_for_script '
+const detail = document.querySelector(".settings-detail");
+return {ranges: [...detail.querySelectorAll("input[type=range]")].map(el => el.value),
+  choices: [...detail.querySelectorAll("input[type=radio]:checked")].map(el => el.value)};' \
+    '.ranges == ["24","90"] and .choices == ["serif","compact"]' 'reading defaults did not load into settings' >/dev/null
+  [[ $(execute_sync 'const input = document.querySelector("#app-typography-fontSize"); input.focus(); return document.activeElement === input;') == true ]] ||
+    die 'could not focus the application font-size slider'
+  webdriver_key $'\uE014' || die 'could not increase the application font size'
+  click_label '.settings-detail label' '现代无衬线'
+  click_label '.settings-detail label' '舒展'
+  [[ $(execute_sync 'const input = document.querySelector("#app-typography-brightness"); input.focus(); return document.activeElement === input;') == true ]] ||
+    die 'could not focus the application brightness slider'
+  webdriver_key $'\uE012' || die 'could not decrease the application brightness'
+  wait_for_script '
+const { theme, fontSize, fontFamily, density, brightness } =
+  JSON.parse(localStorage.getItem("atha.reader.application.v1") || "null")?.preferences ?? {};
+return { theme, fontSize, fontFamily, density, brightness };' \
+    '.theme == "paper" and .fontSize == 25 and .fontFamily == "sans" and .density == "comfortable" and .brightness == 85' \
+    'application settings did not save the four reading defaults independently of book theme' >/dev/null
+  capture_public_ui settings-typography
   click_label '.settings-detail button' '恢复默认'
   click_label '.confirm-dialog button' '确认恢复'
   wait_for_script '

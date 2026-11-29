@@ -1,5 +1,6 @@
 import { createStyleModulePackageCodec } from "../../../../web/style-module-package.mjs";
 import { validateUserStylesheet } from "../../../../web/user-stylesheet.mjs";
+import { DEFAULT_APPLICATION_PREFS, validateReaderApplicationPreferences } from "../data/reader-application-preferences.ts";
 import type {
   PreferencesSnapshot,
   ReaderApplicationPreferences,
@@ -7,14 +8,6 @@ import type {
   ReaderEffectivePreferences,
   StyleModule,
 } from "../types.ts";
-
-export const DEFAULT_APPLICATION_PREFS: ReaderApplicationPreferences = Object.freeze({
-  theme: "system",
-  brightness: 100,
-  fontSize: 19,
-  fontFamily: "book",
-  density: "standard",
-});
 
 export const DEFAULT_BOOK_PREFS: ReaderBookPreferences = Object.freeze({
   sourceStyles: true,
@@ -33,38 +26,6 @@ const MARGIN_PX: Record<ReaderBookPreferences["pageMargin"], number> = {
 };
 
 export const stylePackageCodec = createStyleModulePackageCodec(validateUserStylesheet);
-
-function validateApp(value: unknown): ReaderApplicationPreferences {
-  if (!value || typeof value !== "object" || Array.isArray(value)) {
-    throw new Error("invalid-application-preferences");
-  }
-  const v = value as Record<string, unknown>;
-  const theme = v.theme ?? "system";
-  const brightness = v.brightness ?? 100;
-  const fontSize = v.fontSize ?? 19;
-  const fontFamily = v.fontFamily ?? "book";
-  const density = v.density ?? "standard";
-  if (
-    !["system", "light", "paper", "dark"].includes(String(theme)) ||
-    !Number.isInteger(brightness) ||
-    Number(brightness) < 70 ||
-    Number(brightness) > 120 ||
-    !Number.isInteger(fontSize) ||
-    Number(fontSize) < 16 ||
-    Number(fontSize) > 40 ||
-    !["book", "serif", "sans"].includes(String(fontFamily)) ||
-    !["compact", "standard", "comfortable"].includes(String(density))
-  ) {
-    throw new Error("invalid-application-preferences");
-  }
-  return {
-    theme: theme as ReaderApplicationPreferences["theme"],
-    brightness: Number(brightness),
-    fontSize: Number(fontSize),
-    fontFamily: fontFamily as ReaderApplicationPreferences["fontFamily"],
-    density: density as ReaderApplicationPreferences["density"],
-  };
-}
 
 function validateBook(value: unknown): ReaderBookPreferences {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
@@ -212,14 +173,14 @@ export function createReaderPreferences({
   }
 
   function restore(next: { application: unknown; book: unknown }): PreferencesSnapshot {
-    application = validateApp(next.application);
+    application = validateReaderApplicationPreferences(next.application);
     book = validateBook(next.book);
     return applyVisualPresentation(computeEffective());
   }
 
   function update(scope: "application" | "book", patch: Record<string, unknown>): PreferencesSnapshot {
     if (scope === "application") {
-      application = validateApp({ ...application, ...patch });
+      application = validateReaderApplicationPreferences({ ...application, ...patch });
     } else {
       book = validateBook({ ...book, ...patch });
     }

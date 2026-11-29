@@ -16,7 +16,7 @@ description: 现代极简书房无框线前端的代码位置、结构、尺寸�
 | `reader/app/src/lib/components/LibraryView.svelte`、`BookCover.svelte`                                      | 无框线书架、双向排序与搜索、网格/清单、崩溃恢复、拖放导入与桌面单书菜单                                 |
 | `reader/app/src/lib/components/RecentReadingDrawer.svelte`                                                  | 最近在读浮动按钮、原生模态抽屉、把手手势与开书时原位保留封面                                            |
 | `reader/app/src/lib/components/MemoryView.svelte`、`SnapshotPreview.svelte`                                 | 记忆：全文检索、密度切换、筛选排序、选择复制、最近翻阅与原文／快照                                      |
-| `reader/app/src/lib/components/AppSettingsView.svelte`、`ConfirmDialog.svelte`                              | 分组设置、应用外观、全书阅读默认重置、离线词典与完整 `.atha-data` 备份/恢复/存储分类统计                |
+| `reader/app/src/lib/components/AppSettingsView.svelte`、`ConfirmDialog.svelte`                              | 分组设置、应用外观、全书默认排版与恢复默认、离线词典与完整 `.atha-data` 备份/恢复/存储分类统计          |
 | `reader/app/src/lib/components/ReaderView.svelte`                                                           | 经典与极简阅读控件、独立进度浮层、`directory` 目录/书签/搜索工作区与快捷键响应                          |
 | `reader/app/src/lib/components/NotesWorkspace.svelte`、`MessageComposer.svelte`、`MessageActionMenu.svelte` | 竖屏两页/横屏 `A+B` / `A+B+C` 笔记对话工作区、按需 Tiptap/Markdown 输入器与 `@floating-ui/dom` 消息菜单 |
 | `reader/app/src/lib/components/ReaderSettingsDialog.svelte`、`CssModulesPanel.svelte`                       | 全书默认、本书覆盖与 32 模块 CSS 管理/CodeMirror 实时编辑弹窗                                           |
@@ -64,7 +64,7 @@ tauri://localhost/index.html?manifest=...&state=...（或打开书籍后切换�
 - **深色应用壳**：「黑曜石暗色」在书架、记忆和设置使用石墨表面、暖铜强调和不透明导航；导航尺寸和阅读正文配色不随应用壳色板改变。
 - **应用壳与阅读外围 UI**：`reader/app/src/styles/app.css` 及对应组件 scoped `<style>`；
 - **书内正文排版**：`reader/app/src/styles/book-reader.css`（及静态模板回退 `reader/atha-reader.css`）；
-- **交互原语**：统一使用 `bits-ui@2.22.0`（Dialog / AlertDialog / Popover / Select / Slider / Switch）与 `@floating-ui/dom@1.8.0`、按需加载 Tiptap 与 CodeMirror 6，不引入 Tailwind CSS。
+- **交互原语**：弹窗、浮层与书内设置使用 `bits-ui@2.22.0`（Dialog / AlertDialog / Popover / Select / Slider / Switch）与 `@floating-ui/dom@1.8.0`。应用设置的全书默认排版使用带可见值的原生滑杆和单选组，沿用无框焦点底色；范围、选项与默认值在 `lib/data/reader-application-preferences.ts`。Tiptap 与 CodeMirror 6 按需加载，不引入 Tailwind CSS。
 
 ## 交互连接与当前状态
 

@@ -48,7 +48,13 @@ none
 
 ## Result
 
-待实现。
+- `iteration: 1`
+- `review findings`：基线的公开夹具找不到「页面字号」；第一版窄屏实图中字体换行，触摸选择出现系统方形高亮。
+- `repair`：接入原生滑杆和单选组；写入成功才更新显示，失败将控件恢复到已保存值。收紧字体选项间距、复用无框触摸反馈；桌面控制组与恢复区对齐。
+- `validation cases`：公开书架夹具通过字号键盘调整、字体单选方向键、行距点按和亮度触摸／键盘调整；重载读回，正文实际应用四值，书内改行距后设置读到新值。取消、确认、读写失败与重试按目标专项核对；应用外观、书内主题（逐项改动时）、单书偏好和位置记录保持不变。
+- `remaining_delta`：独立审查、Linux WebKitGTK 和 PCT-AL10 交互。
+- `evidence level`：本地 Linux Chromium、360 × 800 / 1280 × 900 实图、相关 Node 单测、前端类型检查与 Vite 构建。
+- `stop reason`：本地候选就绪，原生验收移交父任务。
 
 ## Review
 
@@ -56,4 +62,5 @@ none
 
 ## Evidence And Residual Risks
 
-保留旧记录、回写与恢复的差异证据；Windows 不纳入本轮目标。验收收据写入 Git 忽略的本机目录。
+- 本机证据：`artifacts/local/reader-default-typography/`。用 `pnpm --dir reader/app build` 构建，再运行 `node reader/app/tests/windows-library-shelf.browser.mjs settings artifacts/local/reader-default-typography`，复用公开夹具、应用设置断言与独立 Chromium，不运行书架矩阵。
+- Linux 用保留候选运行 `mise run reader:verify -- settings --application "$app"`；该专项加入四项写入、主题保留和确认恢复检查。再用同候选的公开书做书内往返；PCT-AL10 用签名匹配的候选和公开书确认四项触摸、重开、生效及恢复取消。Windows 不纳入本轮目标。

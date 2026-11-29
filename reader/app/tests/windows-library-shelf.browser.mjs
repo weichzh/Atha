@@ -320,14 +320,13 @@ async function verifyResponsive(page, screenshots) {
   }
 }
 
-async function verifySettings(page) {
+async function verifySettings(page, screenshots) {
   await page.setViewportSize({ width: 360, height: 800 });
   await page.getByRole("tab", { name: "设置", exact: true }).click();
   const settings = page.locator(".settings-shell");
   const settingsBack = () => button(settings, "返回设置").click();
   const section = (id) => settings.locator(`button[data-setting="${id}"]`).click();
   const appearanceKey = "atha.app.appearance.v1";
-  const defaultsKey = "atha.reader.application.v1";
   await section("appearance");
   const color = () => page.evaluate(() => getComputedStyle(document.body).backgroundColor);
   const mode = (name) => settings.getByRole("radio", { name, exact: true });
@@ -340,23 +339,7 @@ async function verifySettings(page) {
   assert.equal(await page.evaluate((key) => JSON.parse(localStorage.getItem(key)).theme, appearanceKey), "light");
   await settingsBack();
 
-  await section("typography");
-  await page.evaluate((key) => localStorage.setItem(key, JSON.stringify({
-    schema: 1,
-    preferences: { theme: "paper", brightness: 90, fontSize: 24, fontFamily: "serif", density: "compact" },
-  })), defaultsKey);
-  await button(settings, "恢复默认").click();
-  const restore = page.getByRole("alertdialog", { name: "恢复全书阅读默认？" });
-  await button(restore, "确认恢复").click();
-  await restore.waitFor({ state: "hidden" });
-  const prefs = await page.evaluate(([appKey, readerKey]) => ({
-    app: JSON.parse(localStorage.getItem(appKey)).theme,
-    reader: JSON.parse(localStorage.getItem(readerKey)).preferences,
-  }), [appearanceKey, defaultsKey]);
-  assert.deepEqual(prefs, {
-    app: "light",
-    reader: { theme: "system", brightness: 100, fontSize: 19, fontFamily: "book", density: "standard" },
-  });
+  await verifyReaderDefaults(page, settings, screenshots);
   await settingsBack();
 
   await section("dictionary");
@@ -377,8 +360,170 @@ async function verifySettings(page) {
   }));
 }
 
-async function withFixturePage(browser, setup, work) {
-  const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, reducedMotion: "reduce" });
+async function verifyReaderDefaults(page, settings, screenshots) {
+  const primary = "a1b2c3d4e5f60718293a4b5c6d7e8f9011223344556677889900aabbccddeeff";
+  const key = "atha.reader.application.v1";
+  const bookKey = `atha.reader.book.${primary.slice(0, 16)}.v1`;
+  const progressKey = `atha.reader.progress.${primary.slice(0, 16)}.v1`;
+  const initial = { theme: "paper", brightness: 90, fontSize: 24, fontFamily: "serif", density: "compact" };
+  const adjusted = { theme: "paper", brightness: 115, fontSize: 25, fontFamily: "sans", density: "comfortable" };
+  const defaultPrefs = { theme: "system", brightness: 100, fontSize: 19, fontFamily: "book", density: "standard" };
+  const bookPrefs = { sourceStyles: true, userStylesEnabled: true, readingMode: "paged",
+    pageMargin: "wide", paragraphIndent: "two", paragraphSpacing: "book", styleModules: [] };
+  const record = (name) => page.evaluate((name) => localStorage.getItem(name), name);
+  const prefs = async () => JSON.parse(await record(key)).preferences;
+  const openTypography = () => settings.locator('[data-setting="typography"]').tap();
+  const size = settings.getByRole("slider", { name: "页面字号" });
+  const light = settings.getByRole("slider", { name: "画面亮度" });
+  const choice = (name) => settings.getByRole("radio", { name, exact: true });
+  const section = settings.locator(".settings-detail");
+  const displayed = async ({ fontSize, brightness, fontFamily, density }) => {
+    assert.equal(await size.inputValue(), String(fontSize));
+    assert.equal(await size.getAttribute("aria-valuetext"), `${fontSize} px`);
+    assert.equal(await light.inputValue(), String(brightness));
+    assert.equal(await light.getAttribute("aria-valuetext"), `${brightness}%`);
+    assert.ok(await section.locator(`input[value="${fontFamily}"]`).isChecked());
+    assert.ok(await section.locator(`input[value="${density}"]`).isChecked());
+  };
+  const checkFit = () => section.evaluate((node) =>
+    node.scrollWidth <= node.clientWidth + 1 && document.documentElement.scrollWidth <= innerWidth + 1);
+  const checkFocus = (input) => input.evaluate((node) => {
+    const target = node.closest(".app-field-focus");
+    const css = getComputedStyle(target);
+    return node.matches(":focus-visible") && css.outlineStyle === "none" &&
+      css.backgroundColor !== "rgba(0, 0, 0, 0)";
+  });
+  await page.evaluate(({ key, bookKey, initial, bookPrefs }) => {
+    localStorage.setItem(key, JSON.stringify({ schema: 1, preferences: initial }));
+    localStorage.setItem(bookKey, JSON.stringify({ schema: 1, preferences: bookPrefs, bookmarks: [] }));
+  }, { key, bookKey, initial, bookPrefs });
+  const savedBook = await record(bookKey);
+  const appearanceKey = "atha.app.appearance.v1";
+  const appearance = await record(appearanceKey);
+
+  await button(settings, "搜索设置项").tap();
+  await settings.getByRole("searchbox").fill("字体");
+  await openTypography();
+  await size.waitFor();
+  await displayed(initial);
+  for (const target of [size, light, settings.getByText("舒展", { exact: true }), button(settings, "恢复默认")]) {
+    const hit = await target.boundingBox();
+    assert.ok(hit.width >= 44 && hit.height >= 44);
+  }
+  await size.press("ArrowRight");
+  assert.ok(await checkFocus(size));
+  assert.deepEqual(await prefs(), { ...initial, fontSize: 25 });
+  await choice("人文衬线").press("ArrowRight");
+  assert.ok(await choice("现代无衬线").isChecked());
+  assert.ok(await checkFocus(choice("现代无衬线")));
+  await settings.getByText("舒展", { exact: true }).tap();
+  const box = await light.boundingBox();
+  await light.tap({ position: { x: box.width - 4, y: box.height / 2 } });
+  assert.equal(await light.inputValue(), "120");
+  await light.press("ArrowLeft");
+  await displayed(adjusted);
+  assert.deepEqual(await prefs(), adjusted);
+  assert.equal(await record(appearanceKey), appearance);
+  assert.equal(await record(bookKey), savedBook);
+  assert.ok(await checkFit());
+  await page.screenshot({ path: path.join(screenshots, "reader-default-typography-360.png") });
+
+  await page.reload();
+  await page.getByRole("tab", { name: "设置", exact: true }).tap();
+  await openTypography();
+  await displayed(adjusted);
+  await page.getByRole("tab", { name: "书架", exact: true }).tap();
+  await card(page, primary).tap();
+  await page.waitForFunction(() => document.querySelector(".reader-root")?.dataset.screenReady === "true" &&
+    !document.querySelector(".opening-cover, .opening-back"));
+  const book = page.locator(".reader-content-host .book");
+  await book.waitFor();
+  const reader = page.locator(".reader-frame .reader");
+  const render = await book.evaluate((node) => {
+    const css = getComputedStyle(node);
+    return { fontSize: css.fontSize, font: css.fontFamily, lineHeight: parseFloat(css.lineHeight),
+      density: node.dataset.density, theme: node.dataset.theme, indent: node.dataset.paragraphIndent };
+  });
+  assert.equal(render.fontSize, "25px");
+  assert.match(render.font, /Noto Sans SC/);
+  assert.equal(render.lineHeight, 49.5);
+  assert.equal(render.density, "comfortable");
+  assert.equal(render.theme, "paper");
+  assert.equal(render.indent, "two");
+  assert.equal(await reader.evaluate((node) => getComputedStyle(node).filter), "brightness(1.15)");
+
+  await page.keyboard.press("h");
+  await button(page, "排版与主题设置").tap();
+  const dialog = page.getByRole("dialog", { name: "阅读排版设置" });
+  await button(dialog, "标准").tap();
+  await page.waitForFunction((key) => JSON.parse(localStorage.getItem(key)).preferences.density === "standard", key);
+  await button(dialog, "关闭设置").tap();
+  await button(page, "返回书架").tap();
+  await page.getByRole("tab", { name: "设置", exact: true }).tap();
+  await openTypography();
+  const readerChange = { ...adjusted, density: "standard" };
+  await displayed(readerChange);
+  const savedProgress = await record(progressKey);
+  assert.ok(savedProgress, "opening the public book should save its reading position");
+
+  await page.evaluate((key) => {
+    const write = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (name, data) {
+      if (name === key && window.__blockReaderDefaults) throw new DOMException("Fixture write denied", "QuotaExceededError");
+      return write.call(this, name, data);
+    };
+    window.__blockReaderDefaults = true;
+  }, key);
+  const error = settings.getByRole("status").filter({ hasText: "排版未保存，请重试。" });
+  await size.press("ArrowRight");
+  await error.waitFor();
+  await displayed(readerChange);
+  await settings.getByText("书籍原设", { exact: true }).tap();
+  await displayed(readerChange);
+  assert.deepEqual(await prefs(), readerChange);
+  assert.equal(await settings.getByText(/^已恢复全书/).count(), 0);
+  await page.evaluate(() => { window.__blockReaderDefaults = false; });
+  await size.press("ArrowRight");
+  await settings.getByText("书籍原设", { exact: true }).tap();
+  const retried = { ...readerChange, fontSize: 26, fontFamily: "book" };
+  await displayed(retried);
+  await error.waitFor({ state: "hidden" });
+  assert.deepEqual(await prefs(), retried);
+
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await displayed(retried);
+  assert.ok(await checkFit());
+  await page.screenshot({ path: path.join(screenshots, "reader-default-typography-1280.png") });
+  const reset = button(settings, "恢复默认");
+  const confirm = page.getByRole("alertdialog", { name: "恢复全书阅读默认？" });
+  const resetWith = async (action) => {
+    await reset.tap();
+    await button(confirm, action).tap();
+    await confirm.waitFor({ state: "hidden" });
+  };
+  await resetWith("取消");
+  await displayed(retried);
+  assert.deepEqual(await prefs(), retried);
+  await page.evaluate(() => { window.__blockReaderDefaults = true; });
+  await resetWith("确认恢复");
+  await settings.getByText("恢复默认失败，请重试。", { exact: true }).waitFor();
+  assert.equal(await settings.getByText(/^已恢复全书/).count(), 0);
+  await displayed(retried);
+  assert.deepEqual(await prefs(), retried);
+  await page.evaluate(() => { window.__blockReaderDefaults = false; });
+
+  await resetWith("确认恢复");
+  await settings.getByText("已恢复全书阅读默认排版", { exact: true }).waitFor();
+  await displayed(defaultPrefs);
+  assert.deepEqual(await prefs(), defaultPrefs);
+  assert.equal(await record(bookKey), savedBook);
+  assert.equal(await record(progressKey), savedProgress);
+  assert.equal(await record(appearanceKey), appearance);
+  await page.setViewportSize({ width: 360, height: 800 });
+}
+
+async function withFixturePage(browser, setup, work, { hasTouch = false } = {}) {
+  const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, reducedMotion: "reduce", hasTouch });
   try {
     const page = await context.newPage();
     configurePage(page);
@@ -391,16 +536,29 @@ async function withFixturePage(browser, setup, work) {
   }
 }
 
-export async function runBrowser(browser, screenshots) {
+export async function runBrowser(browser, screenshots, { settingsOnly = false } = {}) {
   const server = await preview({ root: appRoot, preview: { host: "127.0.0.1", port: 0, strictPort: true } });
   const url = `http://127.0.0.1:${server.httpServer.address().port}/`;
   try {
     await fs.mkdir(screenshots, { recursive: true });
-    await withFixturePage(browser, null, async (page) => {
+    if (!settingsOnly) {
+      await withFixturePage(browser, null, async (page) => {
+        await page.goto(url);
+        await stage("four-viewport grid and action geometry", () => verifyResponsive(page, screenshots));
+      });
+    }
+    await withFixturePage(browser, (page) => page.addInitScript(() => {
+      // Inspect the rendered book in this public fixture without changing production shadow access.
+      const attach = Element.prototype.attachShadow;
+      Element.prototype.attachShadow = function (options) {
+        return attach.call(this, this.classList.contains("reader-content-host")
+          ? { ...options, mode: "open" } : options);
+      };
+    }), async (page) => {
       await page.goto(url);
-      await stage("four-viewport grid and action geometry", () => verifyResponsive(page, screenshots));
-      await stage("settings surfaces and independent defaults", () => verifySettings(page));
-    });
+      await stage("settings surfaces and independent defaults", () => verifySettings(page, screenshots));
+    }, { hasTouch: true });
+    if (settingsOnly) return;
     await withFixturePage(browser, async (page) => {
       await page.addInitScript(() => {
         if (localStorage.getItem("atha.demo.books.v1") === null) {
@@ -427,15 +585,23 @@ export async function runBrowser(browser, screenshots) {
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const [mode, cdp, ...args] = process.argv.slice(2);
+  const [mode, target, ...args] = process.argv.slice(2);
   try {
-    if (mode === "native" && args.length === 3) {
+    if (mode === "settings" && target && args.length === 0) {
+      const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH });
+      try {
+        await runBrowser(browser, target, { settingsOnly: true });
+        console.log("Chromium application settings fixture passed.");
+      } finally {
+        await browser.close();
+      }
+    } else if (mode === "native" && args.length === 3) {
       const [processId, controlPath, powershell] = args;
       const bookPath = process.env.ATHA_SHELF_GATE_EPUB;
       delete process.env.ATHA_SHELF_GATE_EPUB;
-      await runNative(cdp, processId, bookPath, controlPath, powershell);
+      await runNative(target, processId, bookPath, controlPath, powershell);
     } else if (mode === "browser" && args.length === 1) {
-      const browser = await chromium.connectOverCDP(cdp, { timeout });
+      const browser = await chromium.connectOverCDP(target, { timeout });
       try {
         await runBrowser(browser, args[0]);
         console.log("Chromium production shelf fixture passed (not WebView2).");

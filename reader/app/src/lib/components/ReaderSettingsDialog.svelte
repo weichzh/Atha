@@ -4,14 +4,13 @@
   import { fade, scale } from "svelte/transition";
   import { prefersReducedMotion as reducedMotion } from "svelte/motion";
   import { cubicOut } from "svelte/easing";
+  import { readerTypography } from "../data/reader-application-preferences.ts";
   import { uiPrefs, type PageTurnStyle } from "../data/ui-prefs.svelte.ts";
   import type { ReaderEngine } from "../engine/reader-engine.svelte.ts";
   import type {
     PageMargin,
     ParagraphIndent,
     ParagraphSpacing,
-    ReaderDensity,
-    ReaderFontFamily,
     ReaderTheme,
   } from "../types.ts";
   import ConfirmDialog from "./ConfirmDialog.svelte";
@@ -194,9 +193,7 @@
                   </div>
                   <Slider.Root
                     type="single"
-                    min={16}
-                    max={40}
-                    step={1}
+                    {...readerTypography.fontSize}
                     value={appPrefs.fontSize}
                     onValueCommit={(val) => void setGlobal({ fontSize: val })}
                     class="atha-slider"
@@ -216,9 +213,7 @@
                   </div>
                   <Slider.Root
                     type="single"
-                    min={70}
-                    max={120}
-                    step={5}
+                    {...readerTypography.brightness}
                     value={appPrefs.brightness}
                     onValueCommit={(val) => void setGlobal({ brightness: val })}
                     class="atha-slider"
@@ -234,16 +229,12 @@
                 <div class="setting-block">
                   <div class="setting-label">正文字体</div>
                   <div class="pill-group">
-                    {#each [
-                      { value: "book", label: "书籍原设" },
-                      { value: "serif", label: "人文衬线" },
-                      { value: "sans", label: "现代无衬线" },
-                    ] as f (f.value)}
+                    {#each readerTypography.fontFamily as f (f.value)}
                       <button
                         type="button"
                         class="pill-btn"
                         class:active={appPrefs.fontFamily === f.value}
-                        onclick={() => void setGlobal({ fontFamily: f.value as ReaderFontFamily })}
+                        onclick={() => void setGlobal({ fontFamily: f.value })}
                       >
                         {f.label}
                       </button>
@@ -254,16 +245,12 @@
                 <div class="setting-block">
                   <div class="setting-label">行间密度</div>
                   <div class="pill-group">
-                    {#each [
-                      { value: "compact", label: "紧凑" },
-                      { value: "standard", label: "标准" },
-                      { value: "comfortable", label: "舒展" },
-                    ] as d (d.value)}
+                    {#each readerTypography.density as d (d.value)}
                       <button
                         type="button"
                         class="pill-btn"
                         class:active={appPrefs.density === d.value}
-                        onclick={() => void setGlobal({ density: d.value as ReaderDensity })}
+                        onclick={() => void setGlobal({ density: d.value })}
                       >
                         {d.label}
                       </button>
