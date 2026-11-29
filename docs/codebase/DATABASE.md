@@ -40,7 +40,7 @@
 
 `MessageStore` 直接提供根消息、对话、搜索、关系、修订、历史捕获与资源查询，以及创建根消息、回复、修订、删除、重选、重锚、旧标注导入、自包含交换导出和完整备份 / 恢复。它是唯一 SQLite 实现，不存在 repository trait 或 UI 数据副本。
 
-`reading_memory_search` 直接复用 `message_search`，连接当前 `message_revision`、Conversation、Edition 与未删除根 Message 的当前 Anchor，返回跨 Edition 的只读 DTO。三字符以上使用精确短语 FTS，短查询使用 escaped `LIKE`；可选的 `filter`（`all`／`annotation`／`conversation`）和 `sort`（`relevance`／`recent`）在 200 条上限前生效；省略保留原查询规则。筛选以当前修订和根消息身份为准，排除命中 Message 和根 Message 的墓碑，不新增 schema 或索引。资料库路由另有只读的 SourceCapture / SnapshotResource command，仍复用同一资源验证边界。
+`reading_memory_search` 直接复用 `message_search`，连接当前 `message_revision`、Conversation、Edition 与未删除根 Message 的当前 Anchor，返回只读 DTO。三字符以上使用精确短语 FTS，短查询使用 escaped `LIKE`；可选的 `filter`（`all`／`annotation`／`conversation`）、`sort`（`relevance`／`recent`）和 `editionId` 在 200 条上限前生效。省略 `editionId` 时仍跨 Edition 查询；指定时将 64 位十六进制内容身份解码为 SQLite 的 Edition 键，不比较书名和作者。Rust 现有入口保留原语义，可用 `reading_memory_search_scoped` 显式限定 Edition。筛选以当前修订和根消息身份为准，排除命中 Message 和根 Message 的墓碑，不新增 schema 或索引。资料库路由另有只读的 SourceCapture / SnapshotResource command，仍复用同一资源验证边界。
 
 schema 1 `.atha-backup` 是严格单文件 ZIP，只允许 `manifest.json`、`Messages.sqlite3` 与 `assets/<sha256>`。备份通过 SQLite Online Backup API 取得 WAL 活动库的一致快照，写同目录临时 ZIP，`sync_all` 并重开自检后以 hard link 原子且不覆盖地发布。恢复在正式写入前检查唯一 entry、重叠、manifest、数据库 / 资产哈希与长度、当前 schema 精确签名、`integrity_check`、外键、领域关系、Edition / 修订 / Locator / Snapshot 内容、Outbox 事件、旧迁移凭据、FTS NULL-safe 精确投影和数据库引用的资产集合；资产原子发布后再以 Online Backup API 写入活动库，未完成 copy 保留原数据库事实，完成后清理新数据库未引用的旧资产。
 

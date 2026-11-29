@@ -1313,9 +1313,12 @@ public_boundary_entry=$(jq -er '.sections[1].href' "$public_manifest") ||
 if [[ $scenario == memory || $scenario == workspace ]]; then
   memory_section=$(jq -er '.sections[2].id' "$public_manifest") ||
     die 'public FB2 manifest has no reading memory section'
+  memory_picker=0
+  if [[ $scenario == memory ]]; then memory_picker=1; fi
   ATHA_READING_MEMORY_GATE_ROOT=$library_root \
   ATHA_READING_MEMORY_GATE_EDITION=$public_id \
   ATHA_READING_MEMORY_GATE_SECTION=$memory_section \
+  ATHA_READING_MEMORY_GATE_PICKER=$memory_picker \
     "$fixture_tools/message_reading" seeds_reading_memory_gui_fixture --ignored --exact >&2
 fi
 printf '%s\n' "$public_fixture" 'fb2-gate.fb2' >>"$privacy_file"
@@ -1323,7 +1326,7 @@ printf '%s\n' \
   '公共记忆中的可跳转笔记' '公共记忆中的缺书笔记' \
   '这条最近回应应出现在笔记索引中' '这条回复用于验证消息之间的回应关系' \
   '正文重点' '第二节正文' '缺失原书引用' \
-  '已移出的公共书籍' '公共作者' >>"$privacy_file"
+  'Zebra Shelf Sample' 'Untouched shelf sample for the memory picker.' '公共作者' >>"$privacy_file"
 add_record_privacy_tokens "$public_record"
 
 expected_books=1
@@ -1434,7 +1437,7 @@ case "$scenario" in
       set_window_size "$width" 760
       verify_reading_memory
     done
-    details='{"readingMemory":"pass","history":"pass","returnToResults":"pass"}'
+    details='{"readingMemory":"pass","bookPicker":"pass","sameTitleEditionScope":"pass","history":"pass","returnToResults":"pass"}'
     ;;
   source-return)
     verify_authoring_cycle

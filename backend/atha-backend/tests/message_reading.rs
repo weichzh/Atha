@@ -845,7 +845,21 @@ fn reading_memory_recent_limits_and_orders_only_visible_messages_with_a_root_anc
     let visible = create_root();
     let older = reply_to(&visible);
     let mut tied_ids: Vec<_> = (0..200).map(|_| reply_to(&visible).message_id).collect();
-    let older_annotation = create_root();
+    let scoped_edition = EditionInput {
+        content_version: "22".repeat(32),
+        ..edition() // Same title and author, different content identity.
+    };
+    let mut scoped_source = source.clone();
+    set_anchor_for_edition(&mut scoped_source, &scoped_edition, &source.selected_text);
+    let older_annotation = store
+        .create_root(RootMessageDraft {
+            edition: scoped_edition.clone(),
+            anchor: scoped_source,
+            snapshot: snapshot(),
+            text: None,
+        })
+        .expect("create the same-title edition");
+    let scoped_reply = reply_to(&older_annotation);
     let deleted_reply = reply_to(&visible);
     store
         .delete(&deleted_reply.message_id, &deleted_reply.revision_id)
@@ -869,6 +883,7 @@ fn reading_memory_recent_limits_and_orders_only_visible_messages_with_a_root_anc
     connection
         .execute(
             "UPDATE message SET updated_at_ms = ?1 + CASE
+                WHEN lower(hex(id)) = ?6 THEN -3
                 WHEN lower(hex(id)) = ?5 THEN -2
                 WHEN deleted_at_ms IS NOT NULL OR lower(hex(conversation_id)) <> ?2 THEN 3
                 WHEN lower(hex(id)) = ?3 THEN 2
@@ -881,6 +896,7 @@ fn reading_memory_recent_limits_and_orders_only_visible_messages_with_a_root_anc
                 visible.message_id,
                 older.message_id,
                 older_annotation.message_id,
+                scoped_reply.message_id,
             ],
         )
         .expect("set deterministic fixture times");
@@ -930,7 +946,71 @@ fn reading_memory_recent_limits_and_orders_only_visible_messages_with_a_root_anc
                 older_annotation.message_id.clone()
             ]
         );
+        let cross_book = store
+            .reading_memory_search_with(query, ReadingMemoryFilter::All, ReadingMemorySort::Recent)
+            .expect("old entry point keeps its unscoped order");
+        assert_eq!(cross_book.len(), 200);
+        assert!(
+            cross_book
+                .iter()
+                .all(|hit| hit.edition_id != scoped_edition.content_version)
+        );
+        assert_eq!(
+            cross_book,
+            store
+                .reading_memory_search_scoped(
+                    query,
+                    ReadingMemoryFilter::All,
+                    ReadingMemorySort::Recent,
+                    None
+                )
+                .expect("omitted scope is equivalent")
+        );
+        let scoped = |filter, sort| {
+            store
+                .reading_memory_search_scoped(
+                    query,
+                    filter,
+                    sort,
+                    Some(&scoped_edition.content_version),
+                )
+                .expect("select the older edition before applying the limit")
+                .into_iter()
+                .map(|hit| hit.message_id)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            scoped(ReadingMemoryFilter::All, ReadingMemorySort::Recent),
+            [
+                older_annotation.message_id.clone(),
+                scoped_reply.message_id.clone()
+            ],
+        );
+        assert_eq!(
+            scoped(
+                ReadingMemoryFilter::Conversation,
+                ReadingMemorySort::Relevance
+            ),
+            [scoped_reply.message_id.clone()],
+        );
     }
+    let search_edition = |edition_id: &str| {
+        store.reading_memory_search_scoped(
+            "",
+            ReadingMemoryFilter::All,
+            ReadingMemorySort::Recent,
+            Some(edition_id),
+        )
+    };
+    assert!(
+        search_edition(&"ff".repeat(32))
+            .expect("valid but unknown edition")
+            .is_empty()
+    );
+    assert_eq!(
+        search_edition(&scoped_edition.title),
+        Err(atha_backend::messages::MessageError::InvalidInput)
+    );
     let conversation_hits = store
         .reading_memory_search_with(
             "",
@@ -1118,6 +1198,15 @@ fn seeds_reading_memory_gui_fixture() {
     );
     let section = std::env::var("ATHA_READING_MEMORY_GATE_SECTION").expect("memory gate section");
     assert!(!section.is_empty() && section.len() <= 256);
+    if std::env::var("ATHA_READING_MEMORY_GATE_PICKER").as_deref() == Ok("1") {
+        let library = atha_backend::reader::library::LocalLibrary::open(&data_root)
+            .expect("open isolated library");
+        let source = resolved.join("Zebra Shelf Sample.txt");
+        fs::write(&source, "Untouched shelf sample for the memory picker.\n")
+            .expect("write public picker sample");
+        let book = library.import(&source).expect("import unread sample");
+        assert_eq!(book.title, "Zebra Shelf Sample");
+    }
     let store = MessageStore::open(data_root).expect("open memory gate store");
     let present_edition = EditionInput {
         content_version,
@@ -1177,7 +1266,7 @@ fn seeds_reading_memory_gui_fixture() {
 
     let missing_edition = EditionInput {
         content_version: "33".repeat(32),
-        title: "已移出的公共书籍".into(),
+        title: present_edition.title.clone(),
         authors: vec!["公共作者".into()],
     };
     let mut missing_anchor = anchor();

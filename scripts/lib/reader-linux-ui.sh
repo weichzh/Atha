@@ -362,6 +362,56 @@ return {usage: [...scope?.querySelectorAll(".legend-name") ?? []].map(el => el.t
   webdriver_click_element 'button[aria-label="退出选择"]' || die 'could not exit long-press selection'
 }
 
+verify_memory_book_picker() {
+  local picker='.memory-picker-trigger' panel='.memory-book-picker'
+  local books_state='
+const panel = document.querySelector(".memory-book-picker");
+return {
+  ids: [...panel?.querySelectorAll("input[type=radio]") ?? []].map(el => el.value),
+  titles: [...panel?.querySelectorAll(".picker-book strong") ?? []].map(el => el.textContent),
+  sort: panel?.querySelector("[aria-label=挑书排序]")?.value,
+  fits: Boolean(panel && panel.getBoundingClientRect().right <= innerWidth),
+};'
+  local both='.titles == ["全部书籍","Atha FB2 Gate","Zebra Shelf Sample"]'
+  webdriver_click_element "$picker" || die 'could not open the memory book picker'
+  wait_for_script "$books_state" "$both and .sort == \"lastRead\" and .fits" \
+    'book picker did not default to recent reading with the unread sample last' >/dev/null
+  # A native select opens system UI; dispatch its value change and verify the rendered order.
+  execute_sync '
+const select = document.querySelector(".memory-book-picker select");
+select.value = "title";
+select.dispatchEvent(new Event("change", {bubbles:true}));
+return true;' >/dev/null
+  wait_for_script "$books_state" "$both and .sort == \"title\"" 'book picker did not apply title order' >/dev/null
+  webdriver_click_element "$panel .direction" || die 'could not reverse title order'
+  wait_for_script "$books_state" '.titles == ["全部书籍","Zebra Shelf Sample","Atha FB2 Gate"]' \
+    'reversing title order did not reorder the books' >/dev/null
+  set_text_input "$panel input[type=search]" 'Ada Lin'
+  wait_for_script "$books_state" \
+    ".ids == [\"\",\"$public_id\"] and .titles == [\"全部书籍\",\"Atha FB2 Gate\"]" \
+    'author search did not resolve to the registered Edition' >/dev/null
+  webdriver_click_element "$panel label.picker-row:has(input[value=\"$public_id\"])" ||
+    die 'could not draft a book scope'
+  click_label "$panel button" '取消'
+  wait_for_script '
+return {focus: document.activeElement?.matches(".memory-picker-trigger"),
+  query: document.querySelector(".memory-shell input[type=search]")?.value,
+  hits: document.querySelectorAll(".hit-row").length};' \
+    '.focus and .query == "公共记忆" and .hits == 2' 'picker cancel lost the search or trigger focus' >/dev/null
+  webdriver_click_element "$picker" || die 'could not reopen the memory book picker'
+  webdriver_click_element "$panel label.picker-row:has(input[value=\"$public_id\"])" ||
+    die 'could not choose the registered Edition'
+  click_label "$panel button" '确认'
+  wait_for_script '
+const results = document.querySelector(".memory-hits");
+return {query: document.querySelector(".memory-shell input[type=search]")?.value,
+  ready: results?.getAttribute("aria-busy") === "false",
+  note: results?.querySelector(".hit-row .hit-note")?.textContent.trim(),
+  hits: results?.querySelectorAll(".hit-row").length};' \
+    '.query == "公共记忆" and .ready and .hits == 1 and .note == "公共记忆中的可跳转笔记"' \
+    'choosing a book did not exclude its same-title missing Edition' >/dev/null
+}
+
 verify_reading_memory() {
   # A restarted automation session may use fresh site storage. Seed the
   # public recent-reading record after setting the requested viewport.
@@ -377,9 +427,9 @@ return {heading: results?.querySelector("h2")?.textContent,
   ready: results?.getAttribute("aria-busy") === "false",
   failed: Boolean(results?.querySelector(".empty-memory button")),
   hits: results?.querySelectorAll(".hit-row").length,
-  recent: [...document.querySelectorAll(".recent-chip .chip-title")].map(el => el.textContent),
+  picker: Boolean(document.querySelector(".memory-picker-trigger")),
   overflow: document.documentElement.scrollWidth > innerWidth};'
-  recent_predicate='.heading == "最近记忆片段" and .ready and (.failed | not) and .hits == 4 and .recent == ["Atha FB2 Gate"] and (.overflow | not)'
+  recent_predicate='.heading == "最近记忆片段" and .ready and (.failed | not) and .hits == 4 and .picker and (.overflow | not)'
   nav_tab '记忆'
   wait_for_script "$recent_state" "$recent_predicate" \
     'opening native reading memory did not show the four recent fragments' >/dev/null
@@ -387,18 +437,20 @@ return {heading: results?.querySelector("h2")?.textContent,
   wait_for_script '
 const rows = [...document.querySelectorAll(".hit-row")];
 return {count: rows.length, jump: document.querySelectorAll(".hit-row .jump-btn").length,
+  sameTitle: rows.every(row => row.querySelector(".hit-book")?.textContent === "Atha FB2 Gate"),
   snapshots: rows.filter(row => row.querySelector(".hit-actions button")).length,
   missing: document.querySelectorAll(".missing-edition-note").length,
   overflow: document.documentElement.scrollWidth > innerWidth};' \
-    '.count == 2 and .jump == 1 and .snapshots == 2 and .missing == 1 and (.overflow | not)' \
+    '.count == 2 and .sameTitle and .jump == 1 and .snapshots == 2 and .missing == 1 and (.overflow | not)' \
     'seeded memory did not distinguish available from missing source editions' >/dev/null
   webdriver_click_element '.memory-shell button[aria-label="清空搜索"]' || die 'could not clear the native memory search'
   wait_for_script "$recent_state" "$recent_predicate" \
-    'clearing a native search did not restore recent memory and the recent book' >/dev/null
+    'clearing a native search did not restore recent memory' >/dev/null
   say 'native reading memory showed four recent fragments on entry and after clearing search'
   set_text_input '.memory-shell input[type=search]' '公共记忆'
   wait_for_script 'return {hits: document.querySelectorAll(".hit-row").length};' \
     '.hits == 2' 'restored memory query did not produce the two seeded hits' >/dev/null
+  verify_memory_book_picker
   local snapshot_button
   snapshot_button=$(execute_sync '
 const row = [...document.querySelectorAll(".hit-row")].find(el => el.querySelector(".jump-btn"));
@@ -426,8 +478,18 @@ return {edition: new URL(location.href).searchParams.get("version")?.length,
   reader_back
   wait_for_script '
 return {query: document.querySelector(".memory-shell input[type=search]")?.value,
+  scope: document.querySelector(".memory-picker-trigger")?.getAttribute("aria-label"),
   hits: document.querySelectorAll(".hit-row").length};' \
-    '.query == "公共记忆" and .hits == 2' 'reader return did not preserve memory search' >/dev/null
+    '.query == "公共记忆" and .scope == "挑书：Atha FB2 Gate" and .hits == 1' \
+    'reader return did not preserve memory search and Edition scope' >/dev/null
+  webdriver_click_element '.memory-picker-trigger' || die 'could not reopen the picker after source return'
+  webdriver_click_element '.memory-book-picker label.picker-row:has(input[value=""])' ||
+    die 'could not choose all books after source return'
+  click_label '.memory-book-picker button' '确认'
+  wait_for_script '
+return {query: document.querySelector(".memory-shell input[type=search]")?.value,
+  hits: document.querySelectorAll(".hit-row").length};' \
+    '.query == "公共记忆" and .hits == 2' 'restoring all books did not restore the same-title historical result' >/dev/null
   nav_tab '书架'
 }
 

@@ -448,12 +448,13 @@ const demoMessageClient: MessageClient = {
 };
 
 const demoReadingMemoryClient: ReadingMemoryClient = {
-  async search(query: string, filter?: ReadingMemoryFilter, sort?: ReadingMemorySort): Promise<ReadingMemoryHit[]> {
+  async search(query: string, filter?: ReadingMemoryFilter, sort?: ReadingMemorySort, editionId?: string): Promise<ReadingMemoryHit[]> {
     const store = loadStore();
     const recentQuery = isReadingMemoryRecentQuery(query);
     const q = recentQuery ? "" : query.trim().toLocaleLowerCase();
     const hits: ReadingMemoryHit[] = [];
     for (const conv of store.conversations) {
+      if (editionId !== undefined && conv.editionId !== editionId) continue;
       const root = conv.messages[0];
       if (!root || root.deleted || !root.source) continue;
       const edition = store.editions[conv.editionId] ?? {

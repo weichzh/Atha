@@ -57,6 +57,15 @@ test("进度按对应百分比，零值有效；同百分比和未知项不随�
   assert.deepEqual(order("added", true), ["1", "2", "7", "3", "4", "5", "6"]);
 });
 
+test("挑书的最近阅读不限册数，两向未读在后，检索只匹配书名和作者", () => {
+  const lastRead = (reversed: boolean, query = "") =>
+    ids(browseShelf(entries, query, { field: "lastRead", reversed }, true));
+  assert.deepEqual(lastRead(false), ["2", "1", "7", "5", "3", "4", "6"]);
+  assert.deepEqual(lastRead(true), ["1", "2", "7", "5", "3", "4", "6"]);
+  assert.deepEqual(lastRead(false, "卡夫卡 村上"), ["1"]);
+  assert.deepEqual(lastRead(false, "小说"), []);
+});
+
 test("收藏双向保留全架，只用布尔值；搜索跨元数据，续读仍保留日期精度", () => {
   assert.deepEqual(order("favorite"), ["3", "1", "2", "7", "5", "4", "6"]);
   assert.deepEqual(order("favorite", true), ["2", "7", "5", "4", "6", "3", "1"]);

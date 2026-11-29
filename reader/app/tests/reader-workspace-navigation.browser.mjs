@@ -55,7 +55,7 @@ async function verifyAtWidth(browser, url, width, height, threePanes, verifyRetu
     await page.goto(url);
     await page.getByRole("tab", { name: "记忆" }).click();
     await page.getByRole("heading", { name: "最近记忆片段" }).waitFor();
-    const sourceLocator = await page.evaluate(({ quote, note, offset, progressKey }) => {
+    const { sourceLocator, editionId } = await page.evaluate(({ quote, note, offset, progressKey, verifyReturnRefresh }) => {
       const key = "atha.demo.messages.v1";
       const store = JSON.parse(localStorage.getItem(key));
       const { messages } = store.conversations[0];
@@ -67,12 +67,32 @@ async function verifyAtWidth(browser, url, width, height, threePanes, verifyRetu
       root.source.selectedText = quote;
       root.source.prefixText = root.source.suffixText = "";
       messages[1].text = note;
+      if (verifyReturnRefresh) {
+        const { editionId } = store.conversations[0];
+        const missingEdition = "9a".repeat(32);
+        store.editions[missingEdition] = { ...store.editions[editionId], contentVersion: missingEdition };
+        store.conversations.push({
+          id: "9b".repeat(16),
+          editionId: missingEdition,
+          messages: [{ ...root, id: "9c".repeat(16), text: `${note}（已移出的同名版本）`, kind: "text" }],
+        });
+      }
       localStorage.setItem(key, JSON.stringify(store));
       localStorage.removeItem(progressKey);
-      return root.source.canonicalLocator;
-    }, { quote, note, offset, progressKey });
+      return { sourceLocator: root.source.canonicalLocator, editionId: store.conversations[0].editionId };
+    }, { quote, note, offset, progressKey, verifyReturnRefresh });
 
     await page.getByRole("searchbox", { name: "搜索笔记与回复" }).fill(note);
+    const missing = page.locator(".hit-row").getByText(`${note}（已移出的同名版本）`, { exact: true });
+    if (verifyReturnRefresh) {
+      await missing.waitFor();
+      await page.getByRole("button", { name: "挑书", exact: true }).click();
+      const dialog = page.getByRole("dialog", { name: "挑书", exact: true });
+      await dialog.locator(`label:has(input[value="${editionId}"])`).click();
+      await dialog.getByRole("button", { name: "确认" }).click();
+      await dialog.waitFor({ state: "hidden" });
+      await missing.waitFor({ state: "hidden" });
+    }
     await page.locator(".hit-row").filter({ hasText: note }).getByRole("button", { name: "跳回原书" }).click();
     await page.waitForSelector(".reader-root[data-screen-ready=true] .pane-c");
     await thread.getByText(quote, { exact: true }).waitFor();
@@ -175,6 +195,8 @@ async function verifyAtWidth(browser, url, width, height, threePanes, verifyRetu
     if (verifyReturnRefresh) {
       await page.locator(".memory-shell").getByText(newReply, { exact: true }).waitFor();
       assert.equal(await page.locator(".memory-shell").getByRole("searchbox").inputValue(), note);
+      assert.ok(await page.getByRole("button", { name: /^挑书：潮汐与纸页/ }).isVisible());
+      assert.equal(await missing.count(), 0);
     }
   } finally {
     await page.close();

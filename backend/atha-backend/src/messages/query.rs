@@ -283,6 +283,17 @@ impl MessageStore {
         filter: ReadingMemoryFilter,
         sort: ReadingMemorySort,
     ) -> Result<Vec<ReadingMemoryHit>, MessageError> {
+        self.reading_memory_search_scoped(query, filter, sort, None)
+    }
+
+    pub fn reading_memory_search_scoped(
+        &self,
+        query: &str,
+        filter: ReadingMemoryFilter,
+        sort: ReadingMemorySort,
+        edition_id: Option<&str>,
+    ) -> Result<Vec<ReadingMemoryHit>, MessageError> {
+        let edition = edition_id.map(decode_hex::<32>).transpose()?;
         let (source, predicate, term, relevance_available) = if query.trim().is_empty() {
             ("message m", "", None, false)
         } else {
@@ -333,6 +344,7 @@ impl MessageStore {
              JOIN source_anchor anchor
                ON anchor.id = root.current_source_anchor_id AND anchor.message_id = root.id
              WHERE m.deleted_at_ms IS NULL AND root.deleted_at_ms IS NULL {predicate} {kind}
+               AND (?2 IS NULL OR c.edition_id = ?2)
              ORDER BY {rank}m.updated_at_ms DESC, m.id
              LIMIT 200"
         );
@@ -341,7 +353,7 @@ impl MessageStore {
             .prepare(&sql)
             .map_err(|_| MessageError::Database)?;
         let rows = statement
-            .query_map(rusqlite::params_from_iter(term), |row| {
+            .query_map(params![term, edition], |row| {
                 Ok((
                     row.get::<_, String>(0)?,
                     row.get::<_, String>(1)?,

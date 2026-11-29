@@ -22,12 +22,18 @@ pub(crate) async fn reading_memory_search(
     query: String,
     filter: Option<ReadingMemoryFilter>,
     sort: Option<ReadingMemorySort>,
+    edition_id: Option<String>,
 ) -> Result<Vec<ReadingMemoryHit>, String> {
     require_library_window(&window)?;
     let _operation = begin_local_data_operation(&runtime)?;
     runtime
         .messages
-        .reading_memory_search_with(&query, filter.unwrap_or_default(), sort.unwrap_or_default())
+        .reading_memory_search_scoped(
+            &query,
+            filter.unwrap_or_default(),
+            sort.unwrap_or_default(),
+            edition_id.as_deref(),
+        )
         .map_err(message_error("reading-memory-search"))
 }
 

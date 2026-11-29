@@ -8,7 +8,7 @@ const rootId = "1".repeat(32);
 const replyId = "2".repeat(32);
 const missingId = "3".repeat(32);
 const title = "潮间带观测手记";
-const missingTitle = "旧版航海手记";
+const missingTitle = title; // Same metadata cannot stand in for the missing Edition.
 const query = "潮汐线";
 const selectedText = "涨潮时，北岸的石阶仍然露出水面。";
 const replyText = "北岸的风向与湿度观察。".repeat(18) + "潮汐线每日让水位一日两次越过台阶，需再测一次。";
@@ -43,12 +43,24 @@ async function verifyAndroidMemory(browser, url, evidenceDir) {
       ...sampleCapture, current, source: { ...sampleCapture.source, id: hit.messageId + String(current) },
       snapshot: { ...sampleCapture.snapshot, fragmentHtml: `<p>${text}</p>`, resources: [] },
     });
-    const calls = { queries: [], copies: [], pending: {}, failCopy: false, failSearch: true };
+    const extraBooks = Array.from({ length: 14 }, (_, i) => ({
+      id: (48 + i).toString(16).repeat(32),
+      title: i === 13 ? "未读的远洋手册" : `公共书目 ${i + 1}`,
+      authors: [i === 13 ? "远洋作者" : "样本作者"],
+      tags: ["不能用标签挑书"],
+      prepared: true, hasCover: false, hasCustomCover: false, importedAt: i + 1,
+    }));
+    const calls = { queries: [], copies: [], pending: {}, failCopy: false, failSearch: true, registration: "first" };
     window.memoryFixture = calls;
     window.AthaSystemBars = { onmessage: null, postMessage() {} };
     localStorage.setItem("atha.reader.statistics.v1", JSON.stringify({
       schema: 1, days: [{ date: "2026-08-13", durationMs: 90000 }],
-      books: [{ contentVersion: editionId, durationMs: 90000, lastReadDate: "2026-08-13" }],
+      books: [
+        { contentVersion: editionId, durationMs: 90000, lastReadDate: "2026-08-13" },
+        ...extraBooks.slice(0, 13).map(({ id }, i) => ({
+          contentVersion: id, durationMs: 1, lastReadDate: `2026-08-${String(i + 1).padStart(2, "0")}`,
+        })),
+      ],
     }));
     window.__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener() {} };
     window.__TAURI_INTERNALS__ = {
@@ -62,19 +74,24 @@ async function verifyAndroidMemory(browser, url, evidenceDir) {
             return { books, grouping: { groups: [], members: [] } };
           }
           case "list_library_books": return [{
-            id: editionId, title, authors: [], prepared: true, hasCover: false, hasCustomCover: false, importedAt: 0,
-          }];
+            id: editionId, title, authors: ["实录作者"], prepared: true, hasCover: false, hasCustomCover: false,
+            importedAt: 0, registration: calls.registration,
+          }, ...extraBooks];
           case "pending_library_book_deletions": return [];
           case "plugin:event|listen": return 1;
           case "reading_memory_search": {
             calls.queries.push(args);
+            const scoped = (hits) => args.editionId ? hits.filter(hit => hit.editionId === args.editionId) : hits;
+            if (calls.holdScope && args.editionId) {
+              return new Promise(resolve => { calls.pending.scope = () => resolve(scoped([reply])); });
+            }
             if (args.query === "迟到请求") {
               return new Promise(resolve => { calls.pending.search = () => resolve([root]); });
             }
             if (args.query === "" || args.query === " ") {
-              if (args.filter === "annotation") return [root];
-              if (args.filter === "conversation") return [missing, reply];
-              return [missing, reply, root];
+              if (args.filter === "annotation") return scoped([root]);
+              if (args.filter === "conversation") return scoped([missing, reply]);
+              return scoped([missing, reply, root]);
             }
             if (args.query === query) {
               if (calls.failSearch) {
@@ -82,7 +99,7 @@ async function verifyAndroidMemory(browser, url, evidenceDir) {
                 throw "fixture-search-failed";
               }
               if (args.filter === "annotation") return [];
-              return args.sort === "recent" ? [missing, reply] : [reply, missing];
+              return scoped(args.sort === "recent" ? [missing, reply] : [reply, missing]);
             }
             return [];
           }
@@ -121,6 +138,17 @@ async function verifyAndroidMemory(browser, url, evidenceDir) {
   const select = () => memory.getByRole("button", { name: "选择记忆" }).click();
   const finish = () => memory.getByRole("button", { name: "退出选择" }).click();
   const copy = memory.getByRole("button", { name: "复制所选" });
+  const picker = memory.getByRole("button", { name: /^挑书/ });
+  const pickerPanel = page.getByRole("dialog", { name: "挑书", exact: true });
+  const bookSearch = pickerPanel.getByRole("searchbox", { name: "查找书名或作者" });
+  const bookSort = pickerPanel.getByRole("combobox", { name: "挑书排序" });
+  const draft = (name) => pickerPanel.getByRole("radio", { name }).locator("..").click();
+  const confirm = () => pickerPanel.getByRole("button", { name: "确认", exact: true }).click();
+  const cancel = () => pickerPanel.getByRole("button", { name: "取消" }).click();
+  const pickerClosed = async () => {
+    await pickerPanel.waitFor({ state: "hidden" });
+    await page.waitForFunction(() => document.activeElement?.classList.contains("memory-picker-trigger"));
+  };
   try {
     await page.goto(url);
     for (const width of [320, 360, 390, 1440]) {
@@ -153,6 +181,40 @@ async function verifyAndroidMemory(browser, url, evidenceDir) {
       }), "collapsed search is inert");
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
       await finish();
+      if (width !== 360) {
+        assert.equal(await memory.getByRole("heading", { name: "最近翻阅" }).count(), 0);
+        const trigger = await picker.boundingBox();
+        assert.ok(trigger.width >= 44 && trigger.height >= 44 && trigger.x + trigger.width <= width);
+        const queryCount = await page.evaluate(() => window.memoryFixture.queries.length);
+        if (width === 1440) {
+          await picker.focus();
+          await page.keyboard.press("Enter");
+          await pickerPanel.waitFor();
+          await page.keyboard.press("Tab");
+          assert.ok(await bookSearch.evaluate(el => el === document.activeElement));
+        } else {
+          await picker.tap();
+          await pickerPanel.waitFor();
+        }
+        const panel = await pickerPanel.boundingBox();
+        assert.ok(panel.x >= 0 && panel.y >= 0 && panel.x + panel.width <= width && panel.height > 0);
+        if (width < 500) assert.equal(panel.y, 0, "on phones the sheet drops from the top");
+        assert.equal(await bookSort.inputValue(), "lastRead");
+        const radios = pickerPanel.getByRole("radio");
+        assert.equal(await radios.count(), 16, "includes older history and unread books, without the recent shelf cap");
+        assert.match(await radios.nth(1).locator("..").textContent(), new RegExp(title));
+        assert.match(await radios.nth(15).locator("..").textContent(), /未读的远洋手册/);
+        await take(`${width}-book-picker`);
+        await bookSearch.fill("远洋作者");
+        assert.equal(await radios.count(), 2);
+        await draft(/未读的远洋手册/);
+        if (width === 1440) await page.keyboard.press("Escape");
+        else if (width === 390) assert.equal(await page.evaluate(() => window.__athaHandleBack()), true);
+        else await cancel();
+        await pickerClosed();
+        assert.equal(await search.inputValue(), "");
+        assert.equal(await page.evaluate(() => window.memoryFixture.queries.length), queryCount);
+      }
       await tab("书架").click();
     }
 
@@ -160,7 +222,6 @@ async function verifyAndroidMemory(browser, url, evidenceDir) {
     await ready();
     assert.equal(await sort.inputValue(), "recent");
     assert.deepEqual(await ids(), [missingId, replyId, rootId]);
-    assert.ok(await memory.getByRole("region", { name: "最近阅读" }).getByRole("button", { name: new RegExp(title) }).isVisible());
     const detailed = memory.getByRole("button", { name: "切换到简约视图" });
     assert.equal(await detailed.getAttribute("data-view"), "detailed");
     await take("1440-detailed");
@@ -195,6 +256,50 @@ async function verifyAndroidMemory(browser, url, evidenceDir) {
     await sort.selectOption("recent");
     await ready();
     assert.deepEqual(await ids(), [missingId, replyId]);
+    await filter("对话").click();
+    await ready();
+    await picker.click();
+    await bookSort.selectOption("added");
+    assert.match(await pickerPanel.getByRole("radio").nth(1).locator("..").textContent(), /未读的远洋手册/);
+    await pickerPanel.getByRole("button", { name: /^反转挑书排序/ }).click();
+    assert.match(await pickerPanel.getByRole("radio").nth(1).locator("..").textContent(), new RegExp(title));
+    assert.deepEqual(await bookSort.locator("option").allTextContents(), ["最近阅读", "书名", "作者", "进度", "最近添加"]);
+    await bookSearch.fill("不能用标签挑书");
+    await pickerPanel.getByText("没有找到符合条件的书。").waitFor();
+    await bookSearch.fill("实录作者");
+    await draft(/潮间带观测手记/);
+    await page.evaluate(() => { window.memoryFixture.registration = "replaced"; });
+    await confirm();
+    await pickerPanel.getByRole("alert").getByText("这本书已从书架变更，请重新选择。").waitFor();
+    assert.ok(await pickerPanel.getByRole("button", { name: "确认", exact: true }).isDisabled());
+    assert.deepEqual(await ids(), [missingId, replyId]);
+    await draft(/潮间带观测手记/);
+    await confirm();
+    await pickerClosed();
+    await ready();
+    assert.deepEqual(await ids(), [replyId], "choose the live Edition, not the missing same-title hit");
+    assert.equal(await search.inputValue(), query);
+    assert.equal(await sort.inputValue(), "recent");
+    assert.equal(await filter("对话").getAttribute("aria-pressed"), "true");
+    assert.deepEqual(await page.evaluate(() => window.memoryFixture.queries.at(-1)),
+      { query, filter: "conversation", sort: "recent", editionId });
+    await select();
+    await memory.getByRole("button", { name: "全选", exact: true }).click();
+    await memory.getByText("已选 1 条", { exact: true }).waitFor();
+    await page.evaluate(() => { window.memoryFixture.holdScope = true; });
+    await sort.selectOption("relevance");
+    await page.waitForFunction(() => window.memoryFixture.pending.scope);
+    await picker.click();
+    await draft("全部书籍");
+    await confirm();
+    await pickerClosed();
+    await ready();
+    await page.evaluate(() => window.memoryFixture.pending.scope());
+    assert.deepEqual(await ids(), [replyId, missingId], "a pending Edition search cannot replace the current scope");
+    assert.equal(await row(missingId).getByRole("checkbox").isChecked(), false);
+    await finish();
+    await sort.selectOption("recent");
+    await ready();
     await filter("标注").click();
     await memory.getByText("没有符合条件的记忆。").waitFor();
     await memory.getByRole("button", { name: "清空搜索" }).click();
@@ -291,7 +396,7 @@ async function verifyAndroidMemory(browser, url, evidenceDir) {
   }
 }
 
-async function verifyBrowserClipboardAndRecent(browser, url, evidenceDir) {
+async function verifyBrowserClipboardAndReturn(browser, url, evidenceDir) {
   const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
   await context.grantPermissions(["clipboard-read", "clipboard-write"], { origin: new URL(url).origin });
   const page = await context.newPage();
@@ -301,12 +406,13 @@ async function verifyBrowserClipboardAndRecent(browser, url, evidenceDir) {
     await page.getByRole("tab", { name: "记忆" }).click();
     const memory = page.getByRole("main", { name: "记忆" });
     await memory.locator(".hit-row").first().waitFor();
-    const recent = memory.getByRole("region", { name: "最近阅读" }).getByRole("button").first();
     await page.screenshot({ path: join(evidenceDir, "390-demo-detailed.png"), animations: "disabled" });
-    await recent.click();
+    const jump = memory.getByRole("button", { name: "跳回原书" }).first();
+    await jump.click();
     await page.locator(".reader-root[data-screen-ready=true]").waitFor();
+    await page.locator(".pane-c").getByRole("button", { name: "关闭笔记工作区" }).click();
     assert.equal(await page.evaluate(() => window.__athaHandleBack()), true);
-    await recent.waitFor();
+    await jump.waitFor();
     const first = memory.locator(".hit-row").first();
     const expected = (await first.locator(".hit-book, .hit-quote, .hit-note").allTextContents()).join("\n");
     await memory.getByRole("button", { name: "选择记忆" }).click();
@@ -322,5 +428,5 @@ async function verifyBrowserClipboardAndRecent(browser, url, evidenceDir) {
 export async function verifyMemoryPage(browser, url, evidenceDir) {
   await mkdir(evidenceDir, { recursive: true });
   await verifyAndroidMemory(browser, url, evidenceDir);
-  await verifyBrowserClipboardAndRecent(browser, url, evidenceDir);
+  await verifyBrowserClipboardAndReturn(browser, url, evidenceDir);
 }

@@ -7,13 +7,11 @@
   import { openFailureMessage, type LibraryBook, type ReadingMemoryJump } from "../../library.ts";
   import { isReadingMemoryRecentQuery, type ReadingMemoryFilter, type ReadingMemoryHit,
     type ReadingMemorySort, type SourceCaptureView } from "../../messages.ts";
-  import { readShelfReading } from "../../shelf-reading.ts";
-  import { indexShelf, recentShelf } from "../../shelf-browse.ts";
   import { registerBackHandler } from "../data/back-stack.ts";
   import { copyAppText } from "../data/desktop-clipboard.ts";
   import { listLibraryBooks } from "../data/library-adapter.ts";
   import { getReadingMemoryClient } from "../data/message-adapter.ts";
-  import BookCover from "./BookCover.svelte";
+  import MemoryBookPicker from "./MemoryBookPicker.svelte";
   import SnapshotPreview from "./SnapshotPreview.svelte";
 
   interface Props {
@@ -33,6 +31,8 @@
   let query = $state("");
   let filter = $state<ReadingMemoryFilter>("all");
   let searchSort = $state<ReadingMemorySort>("relevance");
+  let scopedBook = $state.raw<LibraryBook | null>(null);
+  let bookPickerOpen = $state(false);
   let compact = $state(false);
   let result = $state.raw<{ key: string; hits: ReadingMemoryHit[] } | null>(null);
   let books = $state<LibraryBook[]>([]);
@@ -64,22 +64,20 @@
   // Match MessageStore: blank queries and the short escaped-LIKE branch have no FTS rank.
   const relevanceAvailable = $derived(Array.from(query.replace(/^\p{White_Space}+|\p{White_Space}+$/gu, "")).length >= 3);
   const sort = $derived(relevanceAvailable ? searchSort : "recent");
-  const requestKey = $derived(JSON.stringify([query, filter, sort]));
+  const requestKey = $derived(JSON.stringify([query, filter, sort, scopedBook?.id]));
   const hits = $derived(result?.key === requestKey ? result.hits : []);
   const selectedHits = $derived(hits.filter(hit => selectedIds.has(hit.messageId)));
   const allSelected = $derived(hits.length > 0 && hits.length === selectedHits.length);
-  const readingMap = $derived(readShelfReading(books));
-  const recentBooks = $derived(recentShelf(indexShelf(books, readingMap)));
   const bookMap = $derived(new Map(books.map((b) => [b.id, b])));
 
   let searchTimer: ReturnType<typeof setTimeout> | undefined;
   let requestRevision = 0;
   let shelfRequest: Promise<LibraryBook[]> | null = null;
 
-  async function refresh(term: string, mode: ReadingMemoryFilter, order: ReadingMemorySort, key: string, revision: number) {
+  async function refresh(term: string, mode: ReadingMemoryFilter, order: ReadingMemorySort, editionId: string | undefined, key: string, revision: number) {
     const shelf = shelfRequest ??= listLibraryBooks();
     try {
-      const [nextBooks, nextHits] = await Promise.all([shelf, getReadingMemoryClient().search(term, mode, order)]);
+      const [nextBooks, nextHits] = await Promise.all([shelf, getReadingMemoryClient().search(term, mode, order, editionId)]);
       if (revision !== requestRevision) return;
       books = nextBooks;
       result = { key, hits: nextHits };
@@ -99,8 +97,9 @@
     const term = query;
     const mode = filter;
     const order = sort;
+    const editionId = scopedBook?.id;
     const key = requestKey;
-    const run = () => void refresh(term, mode, order, key, revision);
+    const run = () => void refresh(term, mode, order, editionId, key, revision);
     loadError = false;
     loading = true;
     copyStatus = "";
@@ -128,12 +127,18 @@
       window.removeEventListener("pagehide", invalidate);
       window.removeEventListener("pageshow", onPageShow);
       invalidate();
+      bookPickerOpen = false;
       closeSnapshot();
     };
   });
 
   onMount(() => registerBackHandler((source) => {
     if (!active || launchBlocked) return false;
+    if (bookPickerOpen) {
+      if (source === "escape") return false; // The dialog handles Escape.
+      bookPickerOpen = false;
+      return true;
+    }
     if (snapshotModalOpen) {
       if (source === "escape") return false; // The dialog handles Escape.
       closeSnapshot();
@@ -154,6 +159,12 @@
     }
     return false;
   }));
+
+  function setBookScope(book: LibraryBook | null) {
+    const changed = book?.id !== scopedBook?.id || book?.registration !== scopedBook?.registration;
+    scopedBook = book;
+    if (changed) reload();
+  }
 
   function handleSearchInput(value: string) {
     query = value;
@@ -338,15 +349,18 @@
     </div>
 
     <div class="refine-bar">
-      <div class="filters" role="group" aria-label="记忆筛选">
-        {#each filters as [value, label] (value)}
-          <button type="button" aria-pressed={filter === value}
-            onclick={() => {
-              if (filter === value) return;
-              filter = value;
-              requestSearch();
-            }}>{label}</button>
-        {/each}
+      <div class="refine-filters">
+        <MemoryBookPicker bind:open={bookPickerOpen} {books} currentBook={scopedBook} onConfirm={setBookScope} />
+        <div class="filters" role="group" aria-label="记忆筛选">
+          {#each filters as [value, label] (value)}
+            <button type="button" aria-pressed={filter === value}
+              onclick={() => {
+                if (filter === value) return;
+                filter = value;
+                requestSearch();
+              }}>{label}</button>
+          {/each}
+        </div>
       </div>
       <label class="sort-control" class:fixed-sort={!relevanceAvailable}>
         <span>排序</span>
@@ -362,34 +376,12 @@
         {#if relevanceAvailable}<ChevronDown size={14} aria-hidden="true" />{/if}
       </label>
     </div>
+    {#if scopedBook}
+      <p class="memory-book-scope" title={scopedBook.title}>书籍：{scopedBook.title}</p>
+    {/if}
     <div role="status" class="copy-feedback" class:has-feedback={copyStatus}>{copyStatus}</div>
   </header>
   {#if jumpError}<p role="alert">{jumpError}</p>{/if}
-
-  {#if recentBooks.length > 0 && recentQuery}
-    <section class="memory-recent" aria-label="最近阅读">
-      <div class="section-head">
-        <h2>最近翻阅</h2>
-        <span class="section-count tabular">{recentBooks.length} 册</span>
-      </div>
-      <div class="recent-pills">
-        {#each recentBooks.slice(0, 6) as entry, idx (entry.book.id)}
-          <button type="button" class="recent-chip" title={entry.book.title} aria-label={`打开 ${entry.book.title}`}
-            aria-disabled={launchBlocked} onclick={() => void openBook(entry.book)}>
-            <span class="chip-cover">
-              <BookCover book={entry.book} index={idx} compact />
-            </span>
-            <span class="chip-info">
-              <span class="chip-title">{entry.book.title}</span>
-              <span class="chip-meta tabular">
-                {entry.fact?.percent != null ? `${entry.fact.percent}%` : "在读"}
-              </span>
-            </span>
-          </button>
-        {/each}
-      </div>
-    </section>
-  {/if}
 
   <section class="memory-hits" aria-label="记忆检索结果" aria-busy={loading}>
     <div class="section-head">
@@ -409,7 +401,7 @@
     {:else if hits.length === 0}
       <div class="empty-memory">
         <Sparkles size={24} strokeWidth={1.6} />
-        <p>{recentQuery && filter === "all" ? "还没有记忆。" : "没有符合条件的记忆。"}</p>
+        <p>{recentQuery && filter === "all" && !scopedBook ? "还没有记忆。" : "没有符合条件的记忆。"}</p>
       </div>
     {:else}
       <div class="hits-stream" class:compact>
@@ -557,7 +549,7 @@
     background: var(--bg-canvas);
   }
 
-  .header-titles, .bar-controls, .find-bar, .selection-scope, .refine-bar, .filters {
+  .header-titles, .bar-controls, .find-bar, .selection-scope, .refine-bar, .refine-filters, .filters {
     display: flex;
     align-items: center;
     gap: 8px;
@@ -651,11 +643,30 @@
   .copy-btn:hover:not(:disabled) { background: var(--accent-soft-hover); }
 
   .refine-bar {
+    flex-wrap: wrap;
     border-bottom: 1px solid var(--bg-well-active);
     padding: 1px 2px 2px;
   }
 
-  .filters { gap: 4px; }
+  .refine-filters, .filters { gap: 4px; }
+
+  .memory-book-scope {
+    margin: -6px 0 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--ink-secondary);
+    font-size: 13px;
+  }
+
+  @media (max-width: 420px) {
+    .refine-bar { padding-inline: 0; gap: 0 4px; }
+    .sort-control > span { display: none; }
+  }
+
+  @media (max-width: 360px) {
+    .filters { gap: 0; }
+  }
 
   .filters button, .sort-control select {
     min-height: 44px;
@@ -679,6 +690,7 @@
     display: flex;
     align-items: center;
     gap: 6px;
+    margin-inline-start: auto;
     white-space: nowrap;
   }
 
@@ -712,8 +724,7 @@
     padding-bottom: 6px;
   }
 
-  .memory-recent, .memory-hits { margin-top: 22px; }
-  .memory-hits { max-width: 900px; }
+  .memory-hits { max-width: 900px; margin-top: 22px; }
 
   .section-head {
     display: flex;
@@ -731,58 +742,6 @@
   .section-count {
     font-size: 12.5px;
     color: var(--ink-muted);
-  }
-
-  .recent-pills {
-    display: flex;
-    gap: 14px;
-    overflow-x: auto;
-    padding-bottom: 6px;
-    scrollbar-width: none;
-  }
-
-  .recent-pills::-webkit-scrollbar {
-    display: none;
-  }
-
-  .recent-chip {
-    flex: none;
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    text-align: start;
-    padding: 10px 14px;
-    border-radius: var(--radius-lg);
-    background: var(--bg-surface);
-    box-shadow: var(--shadow-xs);
-    max-width: 240px;
-  }
-
-  .recent-chip:hover:not([aria-disabled="true"]) { background: var(--bg-well-hover); }
-
-  .chip-cover {
-    width: 34px;
-    flex: none;
-  }
-
-  .chip-info {
-    min-width: 0;
-  }
-
-  .chip-title, .chip-meta { display: block; }
-
-  .chip-title {
-    font-size: 13px;
-    font-weight: 600;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-
-  .chip-meta {
-    font-size: 11.5px;
-    color: var(--accent);
-    margin-top: 2px;
   }
 
   .hits-stream {
