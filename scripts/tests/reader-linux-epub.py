@@ -19,7 +19,9 @@ def write_epub(output, formulas, *, title=None, cover=None):
     second = (
         '<h1>原文章节</h1>'
         + '<p>渡船沿石堤缓缓靠岸，船夫收起被晨露浸湿的绳索。</p>' * 64
-        + '<p>看，青铜钟下的一只白鹭掠过河湾。</p>'
+        + '<p id="unique">看，青铜钟下的一只白鹭掠过河湾。</p>'
+        + '<p id="rich">沿着<em>旧&#13;石阶</em>走。</p>'
+        + '<p hidden="hidden">沉入水下的碑文。</p>'
         + '<p>对岸的灯火渐暗，行人踏过浅滩往集市走去。</p>' * 64
     )
     assets = {}
