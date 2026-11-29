@@ -232,6 +232,9 @@ export async function verifyConversationEditor(browser, previewUrl, screenshotDi
       const key = "atha.demo.messages.v1";
       const store = JSON.parse(localStorage.getItem(key));
       const seed = store.conversations[0];
+      // Older imports can contain a positive SQLite timestamp outside the JS Date range.
+      const legacy = seed.messages.at(-1);
+      legacy.createdAt = legacy.updatedAt = Number.MAX_SAFE_INTEGER;
       for (let i = 0; i < 8; i++) {
         const root = structuredClone(seed.messages[0]);
         root.id = `extra-root-${i}`;
@@ -255,6 +258,7 @@ export async function verifyConversationEditor(browser, previewUrl, screenshotDi
     await list.waitFor({ state: "hidden" });
     assert.deepEqual(await pane.boundingBox(), before, "list and thread share one bottom sheet");
     assert.equal(before.y + before.height, 760);
+    assert.equal(await pane.locator(".message-node", { hasText: "时间未知" }).count(), 1);
     await pane.getByRole("button", { name: "返回笔记列表" }).tap();
     await pane.waitFor({ state: "hidden" });
     assert.deepEqual(await list.boundingBox(), before);

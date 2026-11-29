@@ -388,6 +388,10 @@
   const messageDate = new Intl.DateTimeFormat("zh-CN", { year: "numeric", month: "long", day: "numeric" });
   const messageClock = new Intl.DateTimeFormat("zh-CN", { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
 
+  function timelineDay(ms: number): string | null {
+    return Number.isNaN(new Date(ms).getTime()) ? null : messageDate.format(ms);
+  }
+
   function findReplyTarget(conv: ConversationView, replyToId: string | null) {
     if (!replyToId || replyToId === conv.messages[0]?.id) return undefined;
     return conv.messages.find((message) => message.id === replyToId);
@@ -666,8 +670,8 @@
                     <div class="messages-timeline">
                       {#each textMessages as msg, index (msg.id)}
                         {@const parent = findReplyTarget(conv, msg.replyToMessageId)}
-                        {@const day = messageDate.format(msg.createdAt)}
-                        {#if index === 0 || day !== messageDate.format(textMessages[index - 1].createdAt)}
+                        {@const day = timelineDay(msg.createdAt)}
+                        {#if day && (index === 0 || day !== timelineDay(textMessages[index - 1].createdAt))}
                           <div class="message-day">{day}</div>
                         {/if}
                         <article class="message-node" data-thread-message={msg.id} tabindex="-1">
@@ -699,9 +703,13 @@
                               {#if msg.updatedAt > msg.createdAt}
                                 <span title={formatTime(msg.updatedAt)}>已编辑 ·</span>
                               {/if}
-                              <time datetime={new Date(msg.createdAt).toISOString()} title={formatTime(msg.createdAt)}>
-                                {messageClock.format(msg.createdAt)}
-                              </time>
+                              {#if day}
+                                <time datetime={new Date(msg.createdAt).toISOString()} title={formatTime(msg.createdAt)}>
+                                  {messageClock.format(msg.createdAt)}
+                                </time>
+                              {:else}
+                                时间未知
+                              {/if}
                             </div>
                           </div>
                           <button
