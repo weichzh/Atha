@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { ArrowUpRight, ChevronDown, ChevronLeft, History, List, Rows2, Search, Sparkles, SquareCheckBig, X } from "@lucide/svelte";
+  import { ArrowUpRight, Check, ChevronDown, ChevronLeft, History, List, Rows2, Search, Sparkles, SquareCheckBig, X } from "@lucide/svelte";
   import { Dialog } from "bits-ui";
   import { onMount, tick, untrack } from "svelte";
   import { fade, scale } from "svelte/transition";
@@ -419,10 +419,11 @@
           <article class="hit-row" class:chosen={selecting && selectedIds.has(hit.messageId)} data-message-id={hit.messageId}>
             <div class="hit-meta">
               {#if selecting}
-                <label class="hit-select">
+                <label class="hit-select app-field-focus">
                   <input type="checkbox" checked={selectedIds.has(hit.messageId)}
                     aria-label={`选择 ${hit.title}：${snippet}`}
                     disabled={loading || copying} onchange={() => toggleHit(hit.messageId)} />
+                  <span class="hit-check" aria-hidden="true"><Check size={14} strokeWidth={2.5} /></span>
                 </label>
               {/if}
               <span class="hit-book">{hit.title}</span>
@@ -604,9 +605,6 @@
     color: var(--ink-secondary);
   }
 
-  .search-toggle:focus-visible, .clear-search:focus-visible { outline-offset: -3px; }
-
-  .search-pill:has(input:focus-visible) :is(.search-mark, .search-toggle),
   .search-pill.has-query:not(.search-open) .search-toggle {
     border-radius: var(--radius-pill);
     background: var(--accent-soft);
@@ -631,11 +629,6 @@
 
   .search-field input::placeholder { color: var(--ink-muted); }
   .search-field input::-webkit-search-cancel-button { appearance: none; }
-  .search-field input:focus-visible { outline: none; }
-
-  @media (forced-colors: active) {
-    .search-field input:focus-visible { outline: 2px solid Highlight; outline-offset: -3px; }
-  }
 
   @media (prefers-reduced-motion: no-preference) {
     .search-pill { transition: flex-grow 180ms var(--ease-smooth), background-color 180ms var(--ease-smooth); }
@@ -679,16 +672,7 @@
   }
 
   .filters button:hover { color: var(--ink-primary); }
-  .filters button:focus-visible { outline-offset: -2px; }
-  .filters button[aria-pressed="true"] { color: var(--accent); }
-  .filters button[aria-pressed="true"]::after {
-    content: "";
-    position: absolute;
-    inset: auto 8px 1px;
-    height: 2px;
-    border-radius: var(--radius-pill);
-    background: currentColor;
-  }
+  .filters button[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); }
 
   .sort-control {
     position: relative;
@@ -775,7 +759,6 @@
   }
 
   .recent-chip:hover:not([aria-disabled="true"]) { background: var(--bg-well-hover); }
-  .recent-chip:focus-visible { outline-offset: -2px; }
 
   .chip-cover {
     width: 34px;
@@ -848,12 +831,24 @@
     margin: -6px 0 -6px -10px;
     cursor: pointer;
   }
-  .hit-select input {
-    appearance: auto;
-    accent-color: var(--accent);
-    width: 18px;
-    height: 18px;
-    margin: 0;
+  .hit-select { position: relative; border-radius: var(--radius-sm); }
+  .hit-select input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: inherit; }
+  .hit-check {
+    display: grid;
+    place-items: center;
+    width: 20px;
+    height: 20px;
+    border-radius: 50%;
+    background: var(--ink-secondary);
+    color: var(--bg-surface);
+    pointer-events: none;
+  }
+  .hit-check :global(svg) { visibility: hidden; }
+  input:checked + .hit-check { background: var(--accent); color: var(--accent-ink); }
+  input:checked + .hit-check :global(svg) { visibility: visible; }
+  @media (forced-colors: active) {
+    .hit-check { forced-color-adjust: none; background: GrayText; }
+    input:checked + .hit-check { background: ButtonText; color: ButtonFace; }
   }
 
   .hit-book {

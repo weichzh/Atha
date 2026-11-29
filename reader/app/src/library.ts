@@ -9,6 +9,7 @@ export interface LibraryBook {
   hasCover: boolean;
   hasCustomCover: boolean;
   importedAt: number;
+  registration?: string;
   prepared: boolean;
   favorite?: boolean;
   tags?: string[];
@@ -522,6 +523,33 @@ export function applyBookLocalStateDeletion(
   }
   const statistics = next.records.find((record) => record.key === "atha.reader.statistics.v1");
   if (statistics) target.setItem(statistics.key, statistics.value);
+}
+
+export type ShelfGroup = { id: string; name: string };
+export type ShelfRegistration = { id: string; registration: string };
+export type ShelfGrouping = {
+  groups: ShelfGroup[];
+  members: (ShelfRegistration & { groupId: string })[];
+};
+export type LibraryShelf = { books: LibraryBook[]; grouping: ShelfGrouping };
+export type ShelfGroupChange =
+  | { kind: "create"; name: string }
+  | { kind: "createAndMove"; name: string; books: ShelfRegistration[] }
+  | { kind: "rename"; id: string; name: string }
+  | { kind: "delete"; id: string }
+  | { kind: "move"; groupId: string | null; books: ShelfRegistration[] };
+
+export async function listShelf(): Promise<LibraryShelf> {
+  return invoke<LibraryShelf>("list_library_shelf");
+}
+
+export async function changeShelfGroups(change: ShelfGroupChange): Promise<ShelfGrouping> {
+  return invoke<ShelfGrouping>("change_shelf_groups", { change });
+}
+
+// Seeded demo books predate the optional field; production sets it for all registrations.
+export function shelfRegistration(book: LibraryBook): ShelfRegistration {
+  return { id: book.id, registration: book.registration ?? `legacy:${book.importedAt}` };
 }
 
 export async function listBooks(): Promise<LibraryBook[]> {

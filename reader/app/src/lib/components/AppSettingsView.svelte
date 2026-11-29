@@ -281,7 +281,11 @@
     try {
       const res = await restoreFullLocalDataBackup(pendingRestoreFile);
       notify(res.label);
-      if (res.ok) await refreshAll();
+      if (res.ok) await refreshAll().catch(() => { usage = null; });
+    } catch (error) {
+      notify(error === "invalid-local-data-backup"
+        ? "备份文件无效，未恢复资料库。"
+        : "恢复尚未确认，请返回书架重试。");
     } finally {
       pendingRestoreFile = null;
       applyingChange = false;
@@ -423,7 +427,7 @@
                   {/each}
                 </div>
               </fieldset>
-              <label>
+              <label class="app-field-focus">
                 <span>封面下显示书名和作者</span>
                 <input
                   type="checkbox"
@@ -461,7 +465,7 @@
               <p class="preference-hint" id="app-reader-turn-hint">仅影响分页的书；连续滚动在书内设置。</p>
             </div>
             <div class="preference-rows gesture-options">
-              <label for="app-reader-pull">
+              <label class="app-field-focus" for="app-reader-pull">
                 <span>下拉书签</span>
                 <input
                   id="app-reader-pull"
@@ -470,7 +474,7 @@
                   onchange={(event) => uiPrefs.update({ gesturePullBookmark: event.currentTarget.checked })}
                 />
               </label>
-              <label for="app-reader-swipe">
+              <label class="app-field-focus" for="app-reader-swipe">
                 <span>上滑打开笔记</span>
                 <input
                   id="app-reader-swipe"
@@ -750,10 +754,6 @@
   .settings-link :global(svg:last-child) { grid-column: 4; color: var(--ink-secondary); }
   .settings-link:hover { background: var(--bg-well-hover); }
   .settings-link.current { background: var(--accent-soft); color: var(--accent); }
-  .settings-link:focus-visible, .preference-choice:focus-visible {
-    outline: 2px solid var(--accent);
-    outline-offset: -2px;
-  }
   .settings-value { max-width: 23ch; font-size: 13px; color: var(--ink-secondary); text-align: end; }
   .settings-empty { padding: 12px; color: var(--ink-secondary); }
   .settings-detail { min-width: 0; }
@@ -822,7 +822,6 @@
   .preference-choice[aria-pressed="true"] {
     background: var(--accent-soft);
     color: var(--accent);
-    box-shadow: inset 0 0 0 1px var(--accent);
   }
 
   .preference-rows input {

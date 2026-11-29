@@ -16,6 +16,7 @@ import {
   applyBookLocalStateDeletion,
   backupLocalData as tauriBackupLocalData,
   captureLocalDataState,
+  changeShelfGroups as tauriChangeShelfGroups,
   commitLocalDataRestore,
   coverUrl,
   deleteBooksSerially,
@@ -23,7 +24,9 @@ import {
   importBooks as tauriImportBooks,
   libraryAvailable,
   listBooks as tauriListBooks,
+  listShelf as tauriListShelf,
   openReadingMemoryHit as tauriOpenReadingMemoryHit,
+  pendingLocalDataRestore,
   prepareBookLaunch as tauriPrepareBookLaunch,
   prepareLocalDataRestore,
   prepareReadingMemoryLaunch as tauriPrepareReadingMemoryLaunch,
@@ -36,6 +39,7 @@ import {
   resetReaderApplicationPreferences,
   rollbackLocalDataRestore,
   setBookCover as tauriSetBookCover,
+  shelfRegistration,
   updateBookOrganization as tauriUpdateBookOrganization,
   writeAppTheme,
   type AppTheme,
@@ -43,6 +47,9 @@ import {
   type BookOrganization,
   type ImportReport,
   type LibraryBook,
+  type LibraryShelf,
+  type ShelfGroupChange,
+  type ShelfGrouping,
   type ReadingMemoryJump,
   type StorageUsage,
 } from "../../library.ts";
@@ -60,6 +67,18 @@ import { syncSystemBarsMode } from "./system-bars.ts";
 const DEMO_BOOKS_KEY = "atha.demo.books.v1";
 const DEMO_DICT_KEY = "atha.demo.dictionaries.v1";
 const DEMO_COVER_KEY = "atha.demo.custom_covers.v1";
+const DEMO_GROUPING_KEY = "atha.demo.shelf_groups.v1";
+
+function loadDemoGrouping(books: LibraryBook[]): ShelfGrouping {
+  const raw = window.localStorage.getItem(DEMO_GROUPING_KEY);
+  const state: ShelfGrouping = raw ? JSON.parse(raw) : { groups: [], members: [] };
+  const registrations = new Map(books.map((book) => [book.id, shelfRegistration(book).registration]));
+  return {
+    groups: state.groups,
+    members: state.members.filter(({ id, registration }) => registrations.get(id) === registration),
+  };
+}
+
 
 function loadDemoBooks(): LibraryBook[] {
   seedDemoLocalStorageIfEmpty();
@@ -121,6 +140,52 @@ export async function listLibraryBooks(): Promise<LibraryBook[]> {
   return loadDemoBooks();
 }
 
+export async function listLibraryShelf(): Promise<LibraryShelf> {
+  if (isTauriRuntime() && libraryAvailable) return tauriListShelf();
+  const books = loadDemoBooks();
+  return { books, grouping: loadDemoGrouping(books) };
+}
+
+export async function changeLibraryShelfGroups(change: ShelfGroupChange): Promise<ShelfGrouping> {
+  if (isTauriRuntime() && libraryAvailable) return tauriChangeShelfGroups(change);
+  const books = loadDemoBooks();
+  const state = loadDemoGrouping(books);
+  const creates = change.kind === "create" || change.kind === "createAndMove";
+  const name = creates || change.kind === "rename" ? change.name.trim() : undefined;
+  if (name !== undefined && (!name || [...name].length > 60 || /[\u0000-\u001f\u007f-\u009f]/.test(name) ||
+    state.groups.some((group) => group.name === name && (change.kind !== "rename" || group.id !== change.id)))) {
+    throw "invalid-shelf-group";
+  }
+  const newGroup = creates ? { name: name!, id: crypto.randomUUID().replaceAll("-", "") } : null;
+  if (newGroup && state.groups.length >= 256) throw "invalid-shelf-group";
+  if (change.kind === "rename") {
+    const group = state.groups.find(({ id }) => id === change.id);
+    if (!group) throw "invalid-shelf-group";
+    group.name = name!;
+  } else if (change.kind === "delete") {
+    if (!state.groups.some(({ id }) => id === change.id)) throw "invalid-shelf-group";
+    state.groups = state.groups.filter(({ id }) => id !== change.id);
+    state.members = state.members.filter(({ groupId }) => groupId !== change.id);
+  } else if (change.kind === "move" || change.kind === "createAndMove") {
+    const groupId = change.kind === "move" ? change.groupId : newGroup!.id;
+    const targets = new Set(change.books.map(({ id }) => id));
+    if (!targets.size || targets.size > 20_000 || targets.size !== change.books.length ||
+      (groupId && !newGroup && !state.groups.some(({ id }) => id === groupId))) throw "invalid-shelf-group";
+    const registrations = new Map(books.map((book) => [book.id, shelfRegistration(book).registration]));
+    if (change.books.some(({ id, registration }) => registrations.get(id) !== registration)) {
+      throw "stale-shelf-registration";
+    }
+    state.members = state.members.filter(({ id }) => !targets.has(id));
+    if (groupId) {
+      if (state.members.length + targets.size > 20_000) throw "invalid-shelf-group";
+      state.members.push(...change.books.map((book) => ({ ...book, groupId })));
+    }
+  }
+  if (newGroup) state.groups.push(newGroup);
+  window.localStorage.setItem(DEMO_GROUPING_KEY, JSON.stringify(state));
+  return state;
+}
+
 export async function importLibraryBooks(): Promise<ImportReport | null> {
   if (isTauriRuntime() && libraryAvailable) {
     return tauriImportBooks();
@@ -134,6 +199,7 @@ export async function importLibraryBooks(): Promise<ImportReport | null> {
     hasCover: true,
     hasCustomCover: false,
     importedAt: Date.now(),
+    registration: crypto.randomUUID().replaceAll("-", ""),
     prepared: true,
     favorite: false,
     tags: ["新导入", "排版美学"],
@@ -396,6 +462,7 @@ export async function exportFullLocalDataBackup(): Promise<{ ok: boolean; label:
     exportedAt: new Date().toISOString(),
     browserState: state,
     books: loadDemoBooks(),
+    grouping: loadDemoGrouping(loadDemoBooks()),
     dictionaries: loadDemoDictionaries(),
   };
   const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
@@ -408,22 +475,55 @@ export async function exportFullLocalDataBackup(): Promise<{ ok: boolean; label:
   return { ok: true, label: "已下载 .atha-data.json 备份文件" };
 }
 
-export async function restoreFullLocalDataBackup(file?: File | null): Promise<{ ok: boolean; label: string }> {
-  const current = captureLocalDataState();
-  if (isTauriRuntime() && libraryAvailable) {
-    const pending = await prepareLocalDataRestore(current);
-    if (!pending) return { ok: false, label: "已取消恢复" };
+// Settings and shelf can remount in the same document. Do not let a shelf
+// recovery request roll back a restore already being completed by this document.
+let localDataRestoreTask: Promise<void> = Promise.resolve();
+
+function serializeLocalDataRestore<T>(operation: () => Promise<T>): Promise<T> {
+  const result = localDataRestoreTask.then(operation);
+  localDataRestoreTask = result.then(() => undefined, () => undefined);
+  return result;
+}
+
+async function rollBackBrowserRestore(token: string): Promise<void> {
+  replaceLocalDataState(await rollbackLocalDataRestore(token));
+  await finishLocalDataRestore(token);
+}
+
+export function resumeLibraryLocalDataRestore(): Promise<void> {
+  return serializeLocalDataRestore(async () => {
+    const pending = await pendingLocalDataRestore();
+    if (!pending) return;
     try {
       replaceLocalDataState(pending.browserState);
-      const committed = await commitLocalDataRestore(pending.token);
-      await finishLocalDataRestore(committed.token);
-      return { ok: true, label: "已从 .atha-data 备份完整恢复" };
-    } catch {
-      const rolledBack = await rollbackLocalDataRestore(pending.token);
-      replaceLocalDataState(rolledBack);
-      return { ok: false, label: "恢复校验失败，已自动回滚" };
+    } catch (error) {
+      if (pending.rollback) throw error;
+      await rollBackBrowserRestore(pending.token);
+      return;
     }
+    await finishLocalDataRestore(pending.token);
+  });
+}
+
+export async function restoreFullLocalDataBackup(file?: File | null): Promise<{ ok: boolean; label: string }> {
+  if (isTauriRuntime() && libraryAvailable) {
+    return serializeLocalDataRestore(async () => {
+      const pending = await prepareLocalDataRestore(captureLocalDataState());
+      if (!pending) return { ok: false, label: "已取消恢复" };
+      try {
+        const committed = await commitLocalDataRestore(pending.token);
+        replaceLocalDataState(committed.browserState);
+      } catch {
+        await rollBackBrowserRestore(pending.token);
+        return { ok: false, label: "恢复失败，已还原原有资料库" };
+      }
+      // A lost finish response is not a failed browser write. Leave the
+      // matched dataset in place; reopening can replay a pending confirmation.
+      await finishLocalDataRestore(pending.token);
+      return { ok: true, label: "已从 .atha-data 备份完整恢复" };
+    });
   }
+  const current = captureLocalDataState();
   if (!file) return { ok: false, label: "请选择备份文件" };
   try {
     const parsed = JSON.parse(await file.text());
@@ -431,7 +531,11 @@ export async function restoreFullLocalDataBackup(file?: File | null): Promise<{ 
       return { ok: false, label: "无效的备份格式" };
     }
     replaceLocalDataState(parsed.browserState);
-    if (Array.isArray(parsed.books)) saveDemoBooks(parsed.books);
+    if (Array.isArray(parsed.books)) {
+      saveDemoBooks(parsed.books);
+      if (parsed.grouping) window.localStorage.setItem(DEMO_GROUPING_KEY, JSON.stringify(parsed.grouping));
+      else window.localStorage.removeItem(DEMO_GROUPING_KEY);
+    }
     if (Array.isArray(parsed.dictionaries)) saveDemoDictionaries(parsed.dictionaries);
     return { ok: true, label: "已从备份恢复本地书房数据" };
   } catch {

@@ -46,9 +46,52 @@ button:disabled {
   opacity: 0.45;
 }
 
-:focus-visible {
-  outline: 2px solid var(--ring);
-  outline-offset: 2px;
+/* Shared states deliberately win over local hover and selection fills.
+   Books add a focus glyph because artwork can cover a button's background. */
+:is(button, a[href], summary, textarea, select, [role="menuitem"], [role="switch"], [role="slider"],
+    input:not([type="checkbox"], [type="radio"], [type="range"])):focus-visible {
+  outline: none;
+  background-color: var(--control-focus-fill, var(--focus-fill)) !important;
+  color: var(--ink-primary) !important;
+}
+
+.well-input :is(input, textarea):focus-visible {
+  background-color: transparent !important;
+}
+
+.well-input:has(:is(input, textarea):focus-visible),
+.app-field-focus:has(input:focus-visible) {
+  background-color: var(--focus-fill) !important;
+}
+
+:is(button, [role="menuitem"], [role="switch"]):active:not(:disabled, [aria-disabled="true"], [data-disabled]) {
+  background-color: var(--control-press-fill, var(--press-fill)) !important;
+  color: var(--ink-primary) !important;
+}
+
+/* These are programmatic reading/section targets, not controls. */
+:is(.reader-root, .atha-dialog-content, .recent-drawer, .settings-detail, .shelf-title-group h1):focus {
+  outline: none;
+}
+
+@media (forced-colors: active) {
+  :is(button, a[href], summary, textarea, select, [role="menuitem"], [role="switch"], [role="slider"],
+      input:not([type="checkbox"], [type="radio"], [type="range"])):focus-visible,
+  .well-input:has(:is(input, textarea):focus-visible),
+  .app-field-focus:has(input:focus-visible) {
+    forced-color-adjust: none;
+    --ink-primary: HighlightText;
+    --ink-secondary: HighlightText;
+    --ink-muted: HighlightText;
+    color: HighlightText !important;
+  }
+
+  :is(button, [role="menuitem"], [role="switch"]):active:not(:disabled, [aria-disabled="true"], [data-disabled]) {
+    forced-color-adjust: none;
+    --ink-primary: ButtonFace;
+    --ink-secondary: ButtonFace;
+    --ink-muted: ButtonFace;
+  }
 }
 
 .tabular {
@@ -78,7 +121,7 @@ button:disabled {
 .well-input {
   background: var(--bg-well);
   border-radius: var(--radius-pill);
-  transition: background-color 180ms var(--ease-smooth), box-shadow 180ms var(--ease-smooth);
+  transition: background-color 180ms var(--ease-smooth);
 }
 
 .well-input:hover {
@@ -86,8 +129,7 @@ button:disabled {
 }
 
 .well-input:focus-within {
-  background: var(--bg-surface);
-  box-shadow: var(--shadow-sm), 0 0 0 2px var(--ring);
+  background: var(--bg-well-hover);
 }
 
 .pill-btn {

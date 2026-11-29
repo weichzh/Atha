@@ -8,6 +8,8 @@ identifier = "allow-library-commands"
 description = "允许资料库主窗口管理本地书架及完整本地数据生命周期。"
 commands.allow = [
   "list_library_books",
+  "list_library_shelf",
+  "change_shelf_groups",
   "import_library_books",
   "take_startup_import",
   "open_library_book",

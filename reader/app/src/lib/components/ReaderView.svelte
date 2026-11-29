@@ -1145,8 +1145,8 @@
     --accent-soft: rgba(217, 119, 95, 0.18);
     --accent-soft-hover: rgba(217, 119, 95, 0.26);
     --quote-tint: #23201b;
-    --shadow-island: 0 8px 24px rgba(0, 0, 0, 0.36), inset 0 0 0 1px rgba(255, 255, 255, 0.06);
-    --shadow-popover: 0 12px 36px rgba(0, 0, 0, 0.48), inset 0 0 0 1px rgba(255, 255, 255, 0.06);
+    --shadow-island: 0 8px 24px rgba(0, 0, 0, 0.36);
+    --shadow-popover: 0 12px 36px rgba(0, 0, 0, 0.48);
   }
 
   .reader-workspace-layout {
@@ -1491,6 +1491,7 @@
 
   .quick-switch {
     color: var(--accent);
+    /* A permanent separator, independent of press or focus. */
     box-shadow: inset 0 1px 0 var(--bg-well-active);
   }
 
@@ -1574,13 +1575,6 @@
     justify-content: space-between;
     padding-inline-start: 6px;
     font-size: 13px;
-  }
-
-  .reader-controls :is(.island-btn, .island-title, .island-icon-btn):focus-visible,
-  .reader-controls :global(.dock-action:focus-visible),
-  .reader-controls :global(.reader-quick-actions button:focus-visible) {
-    outline: 2px solid var(--accent);
-    outline-offset: -2px;
   }
 
   .scrub-row {

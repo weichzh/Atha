@@ -8,11 +8,12 @@
     index: number;
     percent?: number | null;
     compact?: boolean;
+    preview?: boolean;
     showFavorite?: boolean;
     coverRevision?: number;
   }
 
-  let { book, index, percent = null, compact = false, coverRevision = 0, showFavorite = true }: Props = $props();
+  let { book, index, percent = null, compact = false, preview = false, coverRevision = 0, showFavorite = true }: Props = $props();
 
   let imageRatio = $state<number | null>(null);
   let imageFailed = $state(false);
@@ -29,7 +30,7 @@
   });
 </script>
 
-<div class="cover-stage" class:compact data-tone={tone}>
+<div class="cover-stage" class:compact class:preview data-tone={tone}>
   <div class="cover-art" style:--cover-ratio={imageRatio ?? 5 / 7}>
     {#if src && !imageFailed}
       <img
@@ -56,7 +57,7 @@
     {/if}
   </div>
 
-  {#if !compact || favorite}
+  {#if !preview && (!compact || favorite)}
     <div class="cover-status">
       {#if !compact}
         <div
@@ -99,6 +100,20 @@
     background: var(--bg-elevated);
     box-shadow: var(--shadow-book);
   }
+
+  .preview { min-height: 0; justify-content: center; align-items: center; }
+  .preview .cover-art {
+    width: 100%;
+    height: 100%;
+    aspect-ratio: auto;
+    background: transparent;
+    box-shadow: none;
+  }
+  .preview .cover-fallback {
+    padding: 0;
+  }
+  .preview .cover-glyph { font-size: clamp(9px, 1.2vw, 16px); }
+  .preview .cover-mini-title { display: none; }
 
   img {
     position: absolute;

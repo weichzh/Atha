@@ -10,8 +10,8 @@ use atha_backend::{
         MAX_SOURCE_BYTES,
         epub::READER_MANIFEST,
         library::{
-            BookOrganization, LibraryBook, LibraryError, LocalLibrary, MAX_CUSTOM_COVER_BYTES,
-            OpenedBook, PendingBookDeletion,
+            BookOrganization, LibraryBook, LibraryError, LibraryShelf, LocalLibrary,
+            MAX_CUSTOM_COVER_BYTES, OpenedBook, PendingBookDeletion, ShelfGroupChange, ShelfGroups,
         },
         resources::ResourceError,
     },
@@ -93,6 +93,48 @@ pub(crate) fn list_library_books(
         });
     }
     result
+}
+
+#[tauri::command]
+pub(crate) fn list_library_shelf(
+    window: WebviewWindow,
+    runtime: State<'_, ReaderRuntime>,
+) -> Result<LibraryShelf, String> {
+    message_maintenance::require_library_window(&window)?;
+    let result = (|| {
+        let _operation = begin_local_data_operation(&runtime)?;
+        let _ = window.set_title("Atha");
+        let started = Instant::now();
+        runtime
+            .library
+            .shelf()
+            .map_err(|error| library_command_error("list", "shelf", &started, error))
+    })();
+    #[cfg(any(windows, target_os = "linux"))]
+    crate::desktop_open::observe_shelf_startup(&window, |id| {
+        result
+            .as_ref()
+            .is_ok_and(|shelf| shelf.books.iter().any(|book| book.id == id))
+    });
+    result
+}
+
+#[tauri::command]
+pub(crate) fn change_shelf_groups(
+    window: WebviewWindow,
+    runtime: State<'_, ReaderRuntime>,
+    change: ShelfGroupChange,
+) -> Result<ShelfGroups, String> {
+    message_maintenance::require_library_window(&window)?;
+    let _operation = runtime
+        .local_data
+        .exclusive_operation_guard()
+        .map_err(|error| error.code().to_owned())?;
+    let started = Instant::now();
+    runtime
+        .library
+        .change_shelf_groups(change)
+        .map_err(|error| library_command_error("groups", "write", &started, error))
 }
 
 #[tauri::command]
@@ -458,7 +500,10 @@ pub(crate) fn remove_library_book(
     runtime: State<'_, ReaderRuntime>,
     id: String,
 ) -> Result<Vec<LibraryBook>, String> {
-    let _operation = begin_local_data_operation(&runtime)?;
+    let _operation = runtime
+        .local_data
+        .exclusive_operation_guard()
+        .map_err(|error| error.code().to_owned())?;
     let started = Instant::now();
     runtime
         .library

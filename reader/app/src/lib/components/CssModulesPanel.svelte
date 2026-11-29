@@ -384,6 +384,9 @@
     max-height: 260px;
   }
 
+  .cm-shell :global(.cm-editor.cm-focused) { outline: none; }
+  .cm-shell:has(:global(.cm-content:focus-visible)) { background: var(--focus-fill); }
+
   .validation-status {
     display: flex;
     align-items: center;
