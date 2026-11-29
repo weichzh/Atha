@@ -200,6 +200,44 @@ export function createNavigation({
     return true;
   }
 
+  async function goToSource(sectionId, { matchesPreview, resolveLive }) {
+    const previous = session.snapshot().currentIndex;
+    const description = book();
+    const index = description.sections.findIndex((section) => section.id === sectionId);
+    if (index < 0) return false;
+    const changingSection = index !== previous;
+    if (changingSection) {
+      // Preflight from the same validated section cache without replacing the
+      // restored chapter. Only the live DOM can establish rendered geometry.
+      let body;
+      try {
+        body = await session.previewSectionBody(description.sections[index].url);
+      } catch {
+        return false;
+      }
+      if (!body || !matchesPreview(body)) return false;
+    }
+
+    const origin = pagination.captureOffset();
+    if (changingSection && !(await openSection(index))) return false;
+    const target = resolveLive();
+    const shown = target && await pagination.showOffset(target.offset);
+    // Returning to Memory can close the reader while the new page settles.
+    if (session.snapshot().state !== "layout-stable") return false;
+    if (shown && target.isVisible()) {
+      rememberLayoutPoint({ section: sectionId, offset: target.offset });
+      syncControls(-1, target.offset);
+      return true;
+    }
+
+    if (changingSection && !(await openSection(previous))) throw new Error("section-load");
+    if (target || changingSection) {
+      await pagination.showOffset(origin);
+      syncControls();
+    }
+    return false;
+  }
+
   async function goToToc(index) {
     const item = book().toc[index];
     if (!item) return fallback("locator-section");
@@ -464,6 +502,7 @@ export function createNavigation({
     current,
     currentPercent,
     goTo: (value) => run(() => goTo(value), "navigate"),
+    goToSource: (sectionId, source) => run(() => goToSource(sectionId, source)),
     goToHref: (value) => run(() => goToHref(value), "navigate"),
     goToToc: (index) => run(() => goToToc(index), "navigate"),
     idle: () => pending,
