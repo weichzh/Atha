@@ -233,7 +233,7 @@ export async function verifyConversationEditor(browser, previewUrl, screenshotDi
       const store = JSON.parse(localStorage.getItem(key));
       const seed = store.conversations[0];
       // Older imports can contain a positive SQLite timestamp outside the JS Date range.
-      const legacy = seed.messages.at(-1);
+      const legacy = seed.messages[1];
       legacy.createdAt = legacy.updatedAt = Number.MAX_SAFE_INTEGER;
       for (let i = 0; i < 8; i++) {
         const root = structuredClone(seed.messages[0]);
