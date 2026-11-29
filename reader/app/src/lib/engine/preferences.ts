@@ -161,6 +161,22 @@ export function createReaderPreferences({
     };
   }
 
+  function sync() {
+    const snap = snapshot();
+    onSync?.(snap);
+    return snap;
+  }
+
+  function applyBrightness() {
+    frame.style.setProperty("--reader-brightness", String(application.brightness / 100));
+  }
+
+  function setBrightness(value: unknown) {
+    application = validateApp({ ...application, brightness: value });
+    applyBrightness();
+    sync();
+  }
+
   function applyVisualPresentation(effective: ReaderEffectivePreferences) {
     const resolvedTheme = resolveEffectiveTheme(effective.theme);
     const canvasMap = {
@@ -173,7 +189,7 @@ export function createReaderPreferences({
     const padY = effective.pageMargin === "wide" ? 56 : effective.pageMargin === "narrow" ? 36 : 46;
 
     frame.style.setProperty("--reader-canvas", canvasMap[resolvedTheme]);
-    frame.style.setProperty("--reader-brightness", String(effective.brightness / 100));
+    applyBrightness();
     frame.style.setProperty("--reader-dpr", String(dpr));
     frame.style.setProperty("--reader-pad-x", `${Math.round(marginPx * dpr)}px`);
     frame.style.setProperty("--reader-pad-y", `${Math.round(padY * dpr)}px`);
@@ -206,9 +222,7 @@ export function createReaderPreferences({
       colorScheme: effective.theme === "system" ? null : resolvedTheme === "dark" ? "dark" : "light",
     });
 
-    const snap = snapshot();
-    onSync?.(snap);
-    return snap;
+    return sync();
   }
 
   function restore(next: { application: unknown; book: unknown }): PreferencesSnapshot {
@@ -244,6 +258,7 @@ export function createReaderPreferences({
     handlers: () => handlers,
     reset,
     restore,
+    setBrightness,
     snapshot,
     update,
   });

@@ -129,3 +129,97 @@ test("workspace reflow keeps the exact jump until a later page, section, or scro
   await navigation.resize();
   assert.deepEqual(reflows, [43, 50, 50, 0, 28, 55]);
 });
+
+test("only an application brightness patch commits and rolls back without pagination", async () => {
+  const book = {
+    contentVersion: "a".repeat(64),
+    sections: [{ id: "one", href: "one.xhtml" }],
+    toc: [],
+  };
+  const defaults = { brightness: 100, fontSize: 19, density: "standard" };
+  let application = defaults;
+  let savedBrightness = application.brightness;
+  const state = () => ({ application, effective: application });
+  const events = [];
+  const navigation = createNavigation({
+    session: {
+      describe: () => book,
+      snapshot: () => ({ currentIndex: 0, currentSection: "one", sections: 1 }),
+    },
+    pagination: {
+      captureOffset: () => 42,
+      snapshot: () => ({ page: 2, pages: 5 }),
+      async setFontSize(size, offset) { events.push(["layout", size, offset]); },
+    },
+    preferences: {
+      snapshot: state,
+      setBrightness(brightness) {
+        application = { ...application, brightness };
+        events.push(["visual", brightness]);
+      },
+      update(scope, patch) {
+        if (scope === "application") application = { ...application, ...patch };
+        return state();
+      },
+      restore(previous) { application = previous.application; return state(); },
+      reset() { application = defaults; return state(); },
+    },
+    locator: createLocator({ assert: assert.ok }),
+    toc: {},
+    chapterLabel: {},
+    progressChapter: {},
+    progressBook: {},
+    progressPosition: {},
+    progressRange: new EventTarget(),
+    previous: {},
+    next: {},
+    onFallback: assert.fail,
+    onPreferences(scope) {
+      events.push(["save", scope, application.brightness]);
+      if (application.brightness === 97) return false;
+      if (scope === "application") savedBrightness = application.brightness;
+      return true;
+    },
+    onStable(active, reachedEnd) {
+      assert.equal(active, false);
+      assert.equal(reachedEnd, false);
+      events.push(["stable", application.brightness]);
+    },
+    assert: assert.ok,
+    fail: assert.fail,
+  });
+  const anchor = navigation.current();
+  const actions = [
+    navigation.setPreferences("application", { brightness: 99 }),
+    navigation.setPreferences("application", { brightness: 97 }),
+    navigation.setPreferences("application", { brightness: 98 }),
+  ];
+  const [first, rejected, last] = await Promise.allSettled(actions);
+  assert.deepEqual(first, { status: "fulfilled", value: anchor });
+  assert.equal(rejected.status, "rejected");
+  assert.equal(rejected.reason.message, "state-write");
+  assert.deepEqual(last, { status: "fulfilled", value: anchor });
+  assert.deepEqual(events, [
+    ["visual", 99], ["save", "application", 99], ["stable", 99],
+    ["visual", 97], ["save", "application", 97], ["visual", 99],
+    ["visual", 98], ["save", "application", 98], ["stable", 98],
+  ]);
+  assert.equal(savedBrightness, 98);
+  assert.deepEqual(navigation.current(), anchor);
+  assert.equal(navigation.currentPercent(), 60);
+
+  for (const [scope, patch, expectedSize] of [
+    ["application", { fontSize: 22 }, 22],
+    ["application", { density: "comfortable" }, 22],
+    ["application", { brightness: 99, fontSize: 22 }, 22],
+    ["application", { brightness: 98, [Symbol("other")]: true }, 22],
+    ["book", { pageMargin: "wide" }, 22],
+  ]) {
+    events.length = 0;
+    await navigation.setPreferences(scope, patch);
+    assert.deepEqual(events[0], ["layout", expectedSize, 42]);
+  }
+  events.length = 0;
+  await navigation.resetPreferences("application");
+  assert.deepEqual(events[0], ["layout", 19, 42]);
+});

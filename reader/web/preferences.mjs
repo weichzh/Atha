@@ -354,10 +354,24 @@ export function createPreferences({ root, reader, content, controls, assert }) {
     }
   }
 
-  function syncControls() {
-    controls.theme.value = application.theme;
+  function syncBrightnessControl() {
     controls.brightness.value = String(application.brightness);
     controls.brightness.dispatchEvent(new Event("atha-range-sync"));
+  }
+
+  function applyBrightness(value = application.brightness) {
+    root.style.setProperty("--reader-brightness", String(value / 100));
+  }
+
+  function setBrightness(value) {
+    application = validateApplication({ ...application, brightness: value });
+    applyBrightness();
+    syncBrightnessControl();
+  }
+
+  function syncControls() {
+    controls.theme.value = application.theme;
+    syncBrightnessControl();
     controls.fontSize.value = String(application.fontSize);
     controls.fontSize.dispatchEvent(new Event("atha-range-sync"));
     if (controls.fontSizeValue) controls.fontSizeValue.textContent = String(application.fontSize);
@@ -398,7 +412,7 @@ export function createPreferences({ root, reader, content, controls, assert }) {
     }
     syncThemeTone();
     syncSystemBars();
-    root.style.setProperty("--reader-brightness", String(application.brightness / 100));
+    applyBrightness();
     reader.dataset.readingMode = nextBook.readingMode;
     content.book.dataset.readingMode = nextBook.readingMode;
     if (application.fontFamily === "book") delete content.book.dataset.fontFamily;
@@ -512,7 +526,7 @@ export function createPreferences({ root, reader, content, controls, assert }) {
       });
     }
     controls.brightness.addEventListener("input", () => {
-      root.style.setProperty("--reader-brightness", String(Number(controls.brightness.value) / 100));
+      applyBrightness(Number(controls.brightness.value));
     });
     controls.fontSize.addEventListener("input", () => {
       if (controls.fontSizeValue) controls.fontSizeValue.textContent = controls.fontSize.value;
@@ -812,5 +826,5 @@ export function createPreferences({ root, reader, content, controls, assert }) {
     assert(rejected, "sample-boundary");
   }
   apply();
-  return Object.freeze({ benchmarkStyleModules, bind, reset, restore, snapshot, update });
+  return Object.freeze({ benchmarkStyleModules, bind, reset, restore, setBrightness, snapshot, update });
 }

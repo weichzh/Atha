@@ -308,7 +308,25 @@ export function createNavigation({
     }
   }
 
+  function commitBrightness(patch) {
+    const anchor = current();
+    const { brightness } = preferences.snapshot().application;
+    try {
+      preferences.setBrightness(patch.brightness);
+      if (onPreferences("application") === false) throw new Error("state-write");
+      return anchor;
+    } catch (error) {
+      preferences.setBrightness(brightness);
+      throw error;
+    }
+  }
+
   async function setPreferences(scope, patch) {
+    // All other patches and resets still run the full layout transaction.
+    if (scope === "application" && patch && typeof patch === "object" && !Array.isArray(patch) &&
+      Reflect.ownKeys(patch).length === 1 && Object.prototype.propertyIsEnumerable.call(patch, "brightness")) {
+      return commitBrightness(patch);
+    }
     return commitPreferences(scope, () => preferences.update(scope, patch));
   }
 
