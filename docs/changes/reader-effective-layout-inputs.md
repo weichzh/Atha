@@ -54,11 +54,11 @@ none
 
 ## Review
 
-父任务负责独立审查。
+交 GitHub Codex 审查，PR 以 #50 的分支为基底。
 
 ## Evidence And Residual Risks
 
 - 主线 `beb85cc3` 与 #42 `1bb35ce2` 的基线见本机 `artifacts/local/reader-layout-audit/preference-entry-counts.tsv`：仅亮度由 1 降到 0；两者的同字号、等价重置、停用样式和亮度加同字号均为 1。#50 的两个真实 Preferences 控制器以同一 Node 用例复现；Chromium 在 #50 的同字号反例收到 1 次布局而非 0。
 - Linux 上 Chromium 149.0.7827.55，真实 Content／Pagination 专项约 2.0 秒。等价项 0 次 layout、0 次样式重接；实际变更各 1 次布局，CSS 保存失败 2 次（应用、恢复）。同明暗内书源字号规则确实命中；跟随系统与显式的书源颜色投影也分开验证。页位、完整 Locator、已存偏好、原生选区与 live CSS 使用独立断言。Node 导航及真实控制器 6/6（约 0.15 秒），类型检查约 3.9 秒；复用一次生产构建（约 3.5 秒）通过已有日夜主题场景（约 4.7 秒），同轮公式待加载／失败专项约 0.7 秒。输出保存在 `artifacts/local/reader-effective-layout/`。
 - 合成取舍：`git merge-tree --write-tree HEAD 454a24e0` 无冲突。对合成树运行同一 Chromium 专项约 2.1 秒：单双页窗口各正常重排 1 次，调亮度后重复窗口通知仍为 0，保留 #38 的晚到资源入口。#42（`1bb35ce2`）在两个控制器、Navigation 和架构文档冲突；纯亮度不重排、不清选区、失败回滚均由同一比较覆盖。未合 #42 时无需再叠加其实现；如它先合入，保留行为，以本分支替换 patch 形状快路径和“亮度加同字号应重排”的过时断言。
-- 原生交接：父任务从最终候选执行 `app=$(mise run linux:run -- --build-only)` 一次，再执行 `mise run reader:verify -- themes --application "$app"`。该场景使用 360×760 的隔离 WebKitGTK 书库，核对默认、当前用色、重开与日夜切换；合入 #38 时，复用同一候选跑 `workspace` 检查实际分栏回流。应用 layout 计数以 Chromium 专项为证据；Windows 和 Android 不在本轮。
+- Linux WebKitGTK / Wayland 用本分支构建的候选通过 `themes`：360×760 的隔离书库保持当前用色、两套默认可保存，快捷切换和重开正确，AppLog 隐私通过。复跑：`app=$(mise run linux:run -- --build-only)`，再执行 `mise run reader:verify -- themes --application "$app"`。收据见 `artifacts/local/reader-effective-layout/native/themes.json`；合成 #38 后在同一组合包跑 `workspace`。应用 layout 计数以定向 Chromium 为证据；Windows 和 Android 不在本轮。
