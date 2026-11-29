@@ -1223,6 +1223,7 @@
                     book={entry.book}
                     index={idx}
                     {percent}
+                    shelfShadow
                     showFavorite={!uiPrefs.state.shelfShowMeta}
                     coverRevision={coverRevision[entry.book.id] ?? 0}
                   />
@@ -1275,6 +1276,7 @@
                     book={entry.book}
                     index={idx}
                     compact
+                    shelfShadow
                     coverRevision={coverRevision[entry.book.id] ?? 0}
                   />
                 </div>

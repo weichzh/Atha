@@ -89,14 +89,17 @@ async function screenshot(page, file) {
   return page.screenshot({ path: fileURLToPath(new URL(file + ".png", captures)), scale: "css" });
 }
 
-async function readPixels(page, shot, { area, boxes } = {}) {
-  return page.evaluate(async ({ base64, area, boxes, edgeInks }) => {
+async function readPixels(page, shot, { area, boxes, points } = {}) {
+  return page.evaluate(async ({ base64, area, boxes, points, edgeInks }) => {
     const png = new Blob([Uint8Array.from(atob(base64), ch => ch.charCodeAt(0))], { type: "image/png" });
     const bitmap = await createImageBitmap(png);
     const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
     const context = canvas.getContext("2d");
     context.drawImage(bitmap, 0, 0);
     bitmap.close();
+    if (points) return Object.fromEntries(Object.entries(points).map(([name, [x, y]]) => [
+      name, context.getImageData(x, y, 1, 1).data[0],
+    ]));
     if (boxes) return boxes.flatMap(({ x, y, width, height }, i) => {
       const left = Math.ceil(x) + 1, right = Math.floor(x + width) - 2;
       const top = Math.ceil(y) + 1, bottom = Math.floor(y + height) - 2;
@@ -118,7 +121,7 @@ async function readPixels(page, shot, { area, boxes } = {}) {
       if (rgba[i] < 45 && rgba[i + 1] > 85 && rgba[i + 1] < 120 && rgba[i + 2] > 65 && rgba[i + 2] < 105) green += 1;
     }
     return green;
-  }, { base64: shot.toString("base64"), area, boxes, edgeInks });
+  }, { base64: shot.toString("base64"), area, boxes, points, edgeInks });
 }
 
 const pixels = async (page, file, area) => readPixels(page, await screenshot(page, file), { area });
@@ -132,6 +135,14 @@ const matchRect = (a, b) => assert.ok(
   ["x", "y", "width", "height"].every(key => Math.abs(a[key] - b[key]) < 1),
   `first lift must match the painted source: ${JSON.stringify({ source: a, lift: b })}`,
 );
+
+async function matchLiftShadow(source, clone) {
+  assert.equal(await source.evaluate(node => getComputedStyle(node).visibility), "hidden",
+    "once the clone lifts, the source must not paint a second shadow");
+  const shadow = node => getComputedStyle(node).boxShadow;
+  assert.equal(await clone.evaluate(shadow), await source.evaluate(shadow),
+    "the opening clone carries the source artwork's shadow in the first frame");
+}
 
 async function holdClone(page, reply = coverReply) {
   const { promise: allowed, resolve: release } = Promise.withResolvers();
@@ -226,13 +237,15 @@ async function verifyShelfArtwork(browser, url) {
         // The ultra-narrow list thumbnail is smaller than its row. Start at the art, not the hit area.
         const trigger = leaf(page, artIds.narrow);
         await trigger.focus();
-        const source = await trigger.locator(".cover-art").boundingBox();
+        const source = trigger.locator(".cover-art");
+        const sourceRect = await source.boundingBox();
         const pause = await page.addStyleTag({ content: ".cover-plane { animation-play-state: paused !important }" });
         await trigger.press("Enter");
         const lifted = stage(page).locator(".cover-art");
         await lifted.waitFor();
         const frame = await lifted.boundingBox();
-        matchRect(source, frame);
+        matchRect(sourceRect, frame);
+        await matchLiftShadow(source, lifted);
         await checkEdges(page, await screenshot(page, "artwork-list-first-frame-320"), [frame]);
         await pause.evaluate(node => node.remove());
         await back(page);
@@ -241,6 +254,53 @@ async function verifyShelfArtwork(browser, url) {
     } finally {
       await page.close();
     }
+  }
+}
+
+async function verifyShelfLighting(browser, url) {
+  const results = [];
+  for (const width of [1100, 320]) {
+    for (const colorScheme of ["light", "dark"]) {
+      const page = await fixture(browser, url, {
+        width, height: 900, android: width < 500, shape: "landscape", gallery: true, colorScheme,
+      });
+      try {
+        assert.equal(await page.locator("html").getAttribute("data-app-theme"), colorScheme);
+        for (const layout of ["grid", "list"]) {
+          if (layout === "list") await page.getByRole("button", { name: "清单列表" }).click();
+          const trigger = leaf(page);
+          await readyShelfArt(page, trigger);
+          const art = trigger.locator(".cover-art");
+          const { x, y, width: w, height: h } = await art.boundingBox();
+          const midX = Math.floor(x + w / 2), midY = Math.floor(y + h / 2);
+          const right = Math.ceil(x + w), bottom = Math.ceil(y + h);
+          const points = {
+            top: [midX, Math.floor(y) - 2], left: [Math.floor(x) - 2, midY], right: [right + 1, midY],
+            foot: [midX, bottom], soft: [midX, bottom + 4], tail: [midX, bottom + 8],
+            gutter: [right + 5, midY],
+          };
+          const label = `lighting-${colorScheme}-${layout}-${width}`;
+          const shaded = await readPixels(page, await screenshot(page, label), { points });
+          const off = await page.addStyleTag({ content: ".cover-art { box-shadow: none !important }" });
+          const plain = await readPixels(page, await page.screenshot({ scale: "css" }), { points });
+          await off.evaluate(node => node.remove());
+          // Measure shadow against these same positions with the shadow off, not against a presumed canvas color.
+          const depth = Object.fromEntries(Object.keys(points).map(name => [name, plain[name] - shaded[name]]));
+          results.push({ label, depth });
+        }
+      } finally {
+        await page.close();
+      }
+    }
+  }
+  for (const { label, depth } of results) console.log(label, depth);
+  for (const { label, depth: { top, left, right, foot, soft, tail, gutter } } of results) {
+    assert.ok(right >= left + 3 && foot >= top + 4, `${label}: light from upper left`);
+    assert.ok(foot >= soft + 3 && soft >= tail && tail <= 2, `${label}: contact shadow fades quickly`);
+    assert.ok(gutter <= 2, `${label}: shadow fades before the grid paint clip or list text gutter`);
+  }
+  for (let i = 0; i < results.length; i += 2) {
+    assert.ok(results[i + 1].depth.soft < results[i].depth.soft, `${results[i + 1].label}: thumbnail has the shorter falloff`);
   }
 }
 
@@ -262,12 +322,14 @@ async function verifyPixels(browser, url) {
       waiting = await pixels(page, "02-cold-pending");
       assert.ok(waiting > before * 0.85, "painted cover vanished while clone was unavailable: " + before + " → " + waiting + " px");
       assert.equal(await page.locator("body").getByText(/正在(打开|开启|排版)|加载中/).count(), 0);
-      const source = await leaf(page).locator(".cover-art").boundingBox();
+      const source = leaf(page).locator(".cover-art");
+      const sourceRect = await source.boundingBox();
       release();
       const clone = stage(page).locator(".cover-art");
       await clone.waitFor();
       const firstFrame = await clone.boundingBox();
-      matchRect(source, firstFrame);
+      matchRect(sourceRect, firstFrame);
+      await matchLiftShadow(source, clone);
       const shot = await screenshot(page, "03-cold-handoff");
       await checkEdges(page, shot, [firstFrame]);
       handoff = await readPixels(page, shot);
@@ -733,6 +795,7 @@ const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PAT
 try {
   const cases = {
     artwork: () => verifyShelfArtwork(browser, url),
+    lighting: () => verifyShelfLighting(browser, url),
     cover: () => verifyPixels(browser, url),
     mobile: () => verifyPaper(browser, url, { width: 390, height: 620, resize: 844, android: true }),
     facing: () => verifyPaper(browser, url, { width: 1440, height: 900, android: false }),
