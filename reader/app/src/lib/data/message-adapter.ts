@@ -451,7 +451,10 @@ const demoReadingMemoryClient: ReadingMemoryClient = {
   async search(query: string, filter?: ReadingMemoryFilter, sort?: ReadingMemorySort): Promise<ReadingMemoryHit[]> {
     const store = loadStore();
     const recentQuery = isReadingMemoryRecentQuery(query);
-    const q = recentQuery ? "" : query.trim().toLocaleLowerCase();
+    const sourceProjection = filter === "source";
+    const term = sourceProjection ? query.replace(/^\p{White_Space}+|\p{White_Space}+$/gu, "") : query.trim();
+    if (sourceProjection && Array.from(term).length > 256) throw new Error("invalid-input");
+    const q = recentQuery ? "" : term.toLocaleLowerCase();
     const hits: ReadingMemoryHit[] = [];
     for (const conv of store.conversations) {
       const root = conv.messages[0];
@@ -461,11 +464,13 @@ const demoReadingMemoryClient: ReadingMemoryClient = {
         title: "未知书籍",
         authors: [],
       };
-      for (const msg of conv.messages) {
+      for (const msg of sourceProjection ? [root] : conv.messages) {
         if (msg.deleted) continue;
         if (filter === "annotation" && (msg.id !== root.id || msg.kind !== "source-only")) continue;
         if (filter === "conversation" && msg.kind !== "text") continue;
-        const haystack = `${edition.title}\n${edition.authors.join(" ")}\n${root.source.selectedText}\n${msg.text}`.toLocaleLowerCase();
+        const haystack = (sourceProjection
+          ? root.source.selectedText
+          : `${edition.title}\n${edition.authors.join(" ")}\n${root.source.selectedText}\n${msg.text}`).toLocaleLowerCase();
         if (recentQuery || (q.length > 0 && haystack.includes(q))) {
           hits.push({
             messageId: msg.id,
@@ -476,7 +481,7 @@ const demoReadingMemoryClient: ReadingMemoryClient = {
             authors: edition.authors,
             section: root.source.section,
             selectedText: root.source.selectedText,
-            text: msg.text,
+            text: sourceProjection ? "" : msg.text,
             canonicalLocator: root.source.canonicalLocator,
             updatedAt: msg.updatedAt,
           });
@@ -485,7 +490,7 @@ const demoReadingMemoryClient: ReadingMemoryClient = {
     }
     return hits.sort((a, b) => {
       const byTime = b.updatedAt - a.updatedAt;
-      if (byTime || (!recentQuery && sort !== "recent") || a.messageId === b.messageId) return byTime;
+      if (byTime || (!sourceProjection && !recentQuery && sort !== "recent") || a.messageId === b.messageId) return byTime;
       return a.messageId < b.messageId ? -1 : 1;
     }).slice(0, 200);
   },

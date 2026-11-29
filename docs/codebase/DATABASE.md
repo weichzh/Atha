@@ -40,7 +40,9 @@
 
 `MessageStore` 直接提供根消息、对话、搜索、关系、修订、历史捕获与资源查询，以及创建根消息、回复、修订、删除、重选、重锚、旧标注导入、自包含交换导出和完整备份 / 恢复。它是唯一 SQLite 实现，不存在 repository trait 或 UI 数据副本。
 
-`reading_memory_search` 直接复用 `message_search`，连接当前 `message_revision`、Conversation、Edition 与未删除根 Message 的当前 Anchor，返回跨 Edition 的只读 DTO。三字符以上使用精确短语 FTS，短查询使用 escaped `LIKE`；可选的 `filter`（`all`／`annotation`／`conversation`）和 `sort`（`relevance`／`recent`）在 200 条上限前生效；省略保留原查询规则。筛选以当前修订和根消息身份为准，排除命中 Message 和根 Message 的墓碑，不新增 schema 或索引。资料库路由另有只读的 SourceCapture / SnapshotResource command，仍复用同一资源验证边界。
+`reading_memory_search` 直接复用 `message_search`，连接当前 `message_revision`、Conversation、Edition 与未删除根 Message 的当前 Anchor，返回跨 Edition 的只读 DTO。三字符以上使用精确短语 FTS，短查询使用 escaped `LIKE`；可选的 `filter`（`all`／`source`／`annotation`／`conversation`）和 `sort`（`relevance`／`recent`）在 200 条上限前生效；省略保留原查询规则。筛选以当前修订和根消息身份为准，排除命中 Message 和根 Message 的墓碑。
+
+`source` 只取当前根 Message 的一行，短查询和 FTS 都只匹配 `selected_text`。返回空的 `text`，保留根身份、Edition、Conversation 和当前 Locator；用同一根身份读取既有快照。不新增 schema、索引或权限。资料库路由的只读 SourceCapture / SnapshotResource command 仍复用同一资源验证边界。
 
 schema 1 `.atha-backup` 是严格单文件 ZIP，只允许 `manifest.json`、`Messages.sqlite3` 与 `assets/<sha256>`。备份通过 SQLite Online Backup API 取得 WAL 活动库的一致快照，写同目录临时 ZIP，`sync_all` 并重开自检后以 hard link 原子且不覆盖地发布。恢复在正式写入前检查唯一 entry、重叠、manifest、数据库 / 资产哈希与长度、当前 schema 精确签名、`integrity_check`、外键、领域关系、Edition / 修订 / Locator / Snapshot 内容、Outbox 事件、旧迁移凭据、FTS NULL-safe 精确投影和数据库引用的资产集合；资产原子发布后再以 Online Backup API 写入活动库，未完成 copy 保留原数据库事实，完成后清理新数据库未引用的旧资产。
 

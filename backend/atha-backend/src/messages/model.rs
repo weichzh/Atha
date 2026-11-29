@@ -268,6 +268,7 @@ pub struct MessageSearchHit {
 pub enum ReadingMemoryFilter {
     #[default]
     All,
+    Source,
     Annotation,
     Conversation,
 }

@@ -4,6 +4,7 @@ import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { preview as startPreview } from "vite";
+import { verifyMemorySourceFilter } from "./memory-source-filter.browser.mjs";
 import { verifyConversationEditor } from "./conversation-editor.browser.mjs";
 import { verifyReadingMemoryJump, verifyReaderWorkspaceNavigation } from "./reader-workspace-navigation.browser.mjs";
 
@@ -979,6 +980,7 @@ async function run() {
     });
 
     if (memoryOnly) {
+      await verifyMemorySourceFilter(browser, previewUrl, path.join(repoRoot, "artifacts/local/memory-source-filter"));
       await verifyReadingMemoryRecent(browser, previewUrl);
       await verifyMemoryPage(browser, previewUrl, path.join(repoRoot, "artifacts/local/memory-page-selection-search"));
       await verifyReadingMemoryJump(browser, previewUrl);

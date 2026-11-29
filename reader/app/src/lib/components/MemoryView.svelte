@@ -26,6 +26,7 @@
 
   const filters = [
     ["all", "全部"],
+    ["source", "原文"],
     ["annotation", "标注"],
     ["conversation", "对话"],
   ] as const;
@@ -313,7 +314,8 @@
           <span class="search-mark" aria-hidden="true"><Search size={16} strokeWidth={1.8} /></span>
         {/if}
         <div class="search-field" id={searchId} inert={!searchOpen}>
-          <input type="search" aria-label="搜索笔记与回复" placeholder="搜索原文、笔记与回复…"
+          <input type="search" aria-label={filter === "source" ? "搜索原文" : "搜索笔记与回复"}
+            placeholder={filter === "source" ? "搜索原文…" : "搜索原文、笔记与回复…"}
             value={query} bind:this={searchInput} oninput={(event) => handleSearchInput(event.currentTarget.value)} />
           {#if query}
             <button type="button" class="icon-btn clear-search" aria-label="清空搜索"
@@ -393,7 +395,7 @@
 
   <section class="memory-hits" aria-label="记忆检索结果" aria-busy={loading}>
     <div class="section-head">
-      <h2>{recentQuery ? "最近记忆片段" : "搜索笔记与回复"}</h2>
+      <h2>{recentQuery ? "最近记忆片段" : filter === "source" ? "搜索原文" : "搜索笔记与回复"}</h2>
       {#if !loading && !loadError}
         <span class="section-count tabular">{hits.length} 条</span>
       {/if}
@@ -436,7 +438,7 @@
               <blockquote class="hit-quote"><p>{hit.selectedText}</p></blockquote>
               {#if hit.text}
                 <p class="hit-note">{hit.text}</p>
-              {:else}
+              {:else if filter !== "source"}
                 <p class="hit-note muted">仅原文标注</p>
               {/if}
             {/if}

@@ -945,6 +945,161 @@ fn reading_memory_recent_limits_and_orders_only_visible_messages_with_a_root_anc
             .collect::<Vec<_>>(),
         tied_ids
     );
+    for query in [" \t\u{3000}", "几", source.selected_text.as_str()] {
+        let hits = store
+            .reading_memory_search_with(
+                query,
+                ReadingMemoryFilter::Source,
+                ReadingMemorySort::Recent,
+            )
+            .expect("project visible roots before the result limit");
+        assert_eq!(hits.len(), 2, "200 newer replies do not crowd out a root");
+        assert_eq!(hits[0].message_id, visible.message_id);
+        assert_eq!(hits[1].message_id, older_annotation.message_id);
+        assert!(hits.iter().all(|hit| hit.text.is_empty()));
+    }
+}
+
+#[test]
+fn reading_memory_source_search_uses_the_current_root_and_only_its_quote() {
+    let profile = TestRoot::new("reading-memory-source");
+    let store = MessageStore::open(&profile.0).expect("open store");
+    let root = store
+        .create_root(RootMessageDraft {
+            edition: edition(),
+            anchor: anchor(),
+            snapshot: snapshot(),
+            text: Some("笔记专词和百分号 %".into()),
+        })
+        .expect("create root with a note");
+    for text in ["第一条回复，带有 _", "第二条回复也提到盐痕"] {
+        store
+            .reply(ReplyDraft {
+                conversation_id: root.conversation_id.clone(),
+                reply_to_message_id: root.message_id.clone(),
+                text: text.into(),
+                rich_text: None,
+                reference_ids: Vec::new(),
+            })
+            .expect("create reply");
+    }
+    let current_quote = r#"潮间带留下了"盐痕"%_\。"#;
+    let mut current = anchor();
+    set_anchor_text(&mut current, current_quote);
+    let captured = store
+        .source_captures(&root.message_id)
+        .expect("original capture");
+    let reselected = store
+        .reselect(ReselectDraft {
+            message_id: root.message_id.clone(),
+            expected_source_id: captured[0].source.id.clone(),
+            anchor: current.clone(),
+            snapshot: snapshot_for(current_quote),
+        })
+        .expect("reselect root source");
+
+    let search = |query| {
+        store
+            .reading_memory_search_with(
+                query,
+                ReadingMemoryFilter::Source,
+                ReadingMemorySort::Relevance,
+            )
+            .expect("search only the original passage")
+    };
+    for term in ["", "盐痕", "潮间带", "\"盐痕\"", "%_", "\\"] {
+        let hits = search(term);
+        assert_eq!(hits.len(), 1, "one visible root for {term:?}");
+        let hit = &hits[0];
+        assert_eq!(hit.message_id, root.message_id);
+        assert_eq!(hit.root_message_id, root.message_id);
+        assert_eq!(hit.conversation_id, root.conversation_id);
+        assert_eq!(hit.edition_id, edition().content_version);
+        assert_eq!(hit.canonical_locator, current.canonical_locator);
+        assert_eq!(hit.section, current.section);
+        assert_eq!(hit.selected_text, current_quote);
+        assert!(hit.text.is_empty(), "copy payload excludes notes");
+    }
+    for term in [
+        "算术与几何",
+        "笔",
+        "笔记专词",
+        "第一条回复",
+        "%\\",
+        "数学及其历史",
+    ] {
+        assert!(search(term).is_empty(), "not in the current quote: {term}");
+    }
+    let capture = store
+        .source_captures(&search("潮间带")[0].root_message_id)
+        .expect("use the same root to open snapshots");
+    assert_eq!(
+        capture
+            .iter()
+            .find(|capture| capture.current)
+            .unwrap()
+            .source
+            .id,
+        reselected.source_id
+    );
+    assert!(
+        capture
+            .iter()
+            .any(|capture| capture.source.id == captured[0].source.id && !capture.current)
+    );
+    assert_eq!(store.reading_memory_search("潮间带").unwrap().len(), 3);
+    assert_eq!(
+        store.reading_memory_search("笔记专词").unwrap()[0].text,
+        "笔记专词和百分号 %"
+    );
+    let wire_filter: ReadingMemoryFilter = serde_json::from_str(r#""source""#).unwrap();
+    assert_eq!(wire_filter, ReadingMemoryFilter::Source);
+}
+
+#[test]
+fn reading_memory_source_search_limits_the_sorted_root_projections() {
+    let profile = TestRoot::new("reading-memory-source-limit");
+    let store = MessageStore::open(&profile.0).expect("open store");
+    let bare = |quote| {
+        let mut source = anchor();
+        set_anchor_text(&mut source, quote);
+        store
+            .create_root(RootMessageDraft {
+                edition: edition(),
+                anchor: source,
+                snapshot: snapshot_for(quote),
+                text: None,
+            })
+            .expect("create source-only root")
+            .message_id
+    };
+    let best = bare("潮间带");
+    let mut tied: Vec<_> = (0..200)
+        .map(|_| bare("原来是在这片潮间带观测水位"))
+        .collect();
+    tied.sort();
+    let db = rusqlite::Connection::open(profile.0.join("Messages/Messages.sqlite3")).unwrap();
+    db.execute(
+        "UPDATE message SET updated_at_ms = (SELECT max(created_at_ms) FROM message)
+            + CASE WHEN lower(hex(id)) = ?1 THEN 0 ELSE 1 END",
+        [&best],
+    )
+    .unwrap();
+    let ids = |term, sort| {
+        store
+            .reading_memory_search_with(term, ReadingMemoryFilter::Source, sort)
+            .expect("search original passages")
+            .into_iter()
+            .map(|hit| hit.message_id)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(ids("", ReadingMemorySort::Relevance), tied);
+    assert_eq!(ids("潮", ReadingMemorySort::Relevance), tied);
+    assert_eq!(ids("潮间带", ReadingMemorySort::Recent), tied);
+    assert_eq!(
+        ids("潮间带", ReadingMemorySort::Relevance),
+        [vec![best], tied[..199].to_vec()].concat()
+    );
 }
 
 #[test]
