@@ -1301,12 +1301,16 @@ fn reading_memory_source_search_uses_the_current_root_and_only_its_quote() {
 fn reading_memory_source_search_limits_the_sorted_root_projections() {
     let profile = TestRoot::new("reading-memory-source-limit");
     let store = MessageStore::open(&profile.0).expect("open store");
-    let bare = |quote| {
+    let other_edition = EditionInput {
+        content_version: "22".repeat(32),
+        ..edition()
+    };
+    let bare = |quote, book: EditionInput| {
         let mut source = anchor();
-        set_anchor_text(&mut source, quote);
+        set_anchor_for_edition(&mut source, &book, quote);
         store
             .create_root(RootMessageDraft {
-                edition: edition(),
+                edition: book,
                 anchor: source,
                 snapshot: snapshot_for(quote),
                 text: None,
@@ -1314,9 +1318,9 @@ fn reading_memory_source_search_limits_the_sorted_root_projections() {
             .expect("create source-only root")
             .message_id
     };
-    let best = bare("潮间带");
+    let best = bare("潮间带", other_edition.clone());
     let mut tied: Vec<_> = (0..200)
-        .map(|_| bare("原来是在这片潮间带观测水位"))
+        .map(|_| bare("原来是在这片潮间带观测水位", edition()))
         .collect();
     tied.sort();
     let db = rusqlite::Connection::open(profile.0.join("Messages/Messages.sqlite3")).unwrap();
@@ -1337,6 +1341,19 @@ fn reading_memory_source_search_limits_the_sorted_root_projections() {
     assert_eq!(ids("", ReadingMemorySort::Relevance), tied);
     assert_eq!(ids("潮", ReadingMemorySort::Relevance), tied);
     assert_eq!(ids("潮间带", ReadingMemorySort::Recent), tied);
+    for term in ["", "潮", "潮间带"] {
+        let scoped = store
+            .reading_memory_search_scoped(
+                term,
+                ReadingMemoryFilter::Source,
+                ReadingMemorySort::Recent,
+                Some(&other_edition.content_version),
+            )
+            .expect("restrict the original projection to its Edition before the limit");
+        assert_eq!(scoped.len(), 1);
+        assert_eq!(scoped[0].message_id, best);
+        assert!(scoped[0].text.is_empty());
+    }
     assert_eq!(
         ids("潮间带", ReadingMemorySort::Relevance),
         [vec![best], tied[..199].to_vec()].concat()
