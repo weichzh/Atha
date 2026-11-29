@@ -2,7 +2,7 @@
 
 ## Status
 
-accepted
+implemented
 
 ## Problem
 
@@ -27,7 +27,7 @@ present
 - [x] 空查询和短词按最近；FTS 搜索默认相关，仍可改为最近；过滤覆盖完整候选集。简约展示书名、时间与短句，详细展示原文、笔记或回复。
 - [x] 按 Message 身份逐项／全选当前结果并复制纯文本。过滤隐藏的项不会被复制或重新选中；复制失败保留选择并可重试。
 - [x] 搜索去抖、清空、错误与恢复有效；保留近期书、回跳／快照、回到记忆后的原查询刷新；迟到快照不覆盖当前条目。
-- [ ] Linux WebKitGTK 与 PCT-AL10 同一候选的公开试读。
+- [x] Linux WebKitGTK 与 PCT-AL10 同一候选的公开试读。
 
 ## Files And Steps
 
@@ -42,7 +42,7 @@ Rust 公开消息夹具、Svelte 检查与构建、复用生产 Vite／Playwrigh
 - Mode: `iterative`
 - Maximum repair iterations: `3`
 - Unchanged-delta limit: `1`
-- Human stop: 需要独立审查或真实目标操作时交给父任务。
+- Human stop: 独立审查及 Linux WebKitGTK、PCT-AL10 的公开样本路径通过后结束。
 
 ## Rollback
 
@@ -57,13 +57,14 @@ Rust 公开消息夹具、Svelte 检查与构建、复用生产 Vite／Playwrigh
 - **基线：** 同一 worktree 的实际父 SHA 为 `287091fc3c9512fc99ce9d17071cc15f6be51b9f`。基线渲染的搜索在 360 CSS px 为 y=133、高 46；1440 CSS px 的标题 x=428，与书架 x=248 不对齐。
 - **修复：** 默认详细，简约显示围绕命中的短句，两个视图均保留原文与历史快照入口。筛选匹配截取前的全集；选择以命中消息为单位，最后只写纯文本，格式为「书名、原文、正文」，每条之间留一空行。最近翻阅可打开原书；快照连开时旧响应被丢弃。
 - **结果：** 320、360、390、1440 CSS px 上，标题、44 px 搜索输入和右侧选择按钮均与书架几何对齐。单独验证了短词、FTS、捆绑 IPC 参数、搜索乱序、实际浏览器剪贴板、Android 写入 mock 与失败重试、切换两本书的快照和可见正文回跳。实际截图复核后限制了宽屏文本行长、使历史快照表面不透底。
-- **交接：** 暂保持 `accepted`，等独立审查、原生 WebKitGTK 与 PCT-AL10 同签名试读。
+- **Linux WebKitGTK：** `2deb366e` 在 360 × 760 与 1280 × 800 CSS px 实测。窄屏页头与书架各测量点相差不超过 1 px；简约实际显示短句，系统 X11 剪贴板只含所选公开笔记。缺书快照渲染了正确原文；有书结果跨文档回到原书与根引用，再返回保留原查询和两条结果。
+- **PCT-AL10：** 相同源码的 arm64 包同签名覆盖，保留安装身份与数据。系统输入法打开时底栏避让，首次系统返回收键盘且保留查询。公开标注在「对话」中为空、在「标注」中可选，在系统设置搜索成功粘贴书名和原文（单行输入将换行显示为空格）；从记忆跳回看到了对应原文与标注，再回记忆保留查询。
 
 ## Review
 
 Astra 独立审查 `e9934485`：查询分支、结果选择、快照并发和权限合同可进入双端专项；定向指出剪贴板慢写结束时会给新筛选显示旧提示。
 
-父任务将反馈与发起写入的选择及查询世代绑定。定向回归在旧构建上复现切到「标注」后仍显示「已复制 2 条」；写入内容仍取点击时所选条目。
+父任务将反馈与发起写入的选择及查询世代绑定。定向回归在旧构建上复现切到「标注」后仍显示「已复制 2 条」，在 `2deb366e` 上已通过；写入内容仍取点击时所选条目。
 
 ## Evidence And Residual Risks
 
@@ -78,9 +79,9 @@ pnpm --dir reader/app build
 node reader/app/tests/reader-app.browser.mjs --memory
 ```
 
-### 独立审查后的最短原生试读
+### 原生验收复用
 
-- **Linux／WebKitGTK：** 复用 [check-reader-linux.sh 的构建入口](../../scripts/check-reader-linux.sh)；前端 dist 已就绪时只需 `cargo build --offline --locked -p atha-reader-app`。复用 [check-tauri-hot-open.py 的隔离 X11／XDG profile](../../scripts/check-tauri-hot-open.py)，以 `ATHA_READER_GUI_VIEWPORT=360x760` 和 `1280x800` 启动同一壳，执行下面的公开操作，不跑全量。已有的 `writes_fb2_gate_fixture`／`seeds_reading_memory_gui_fixture` 可快速提供有书与缺书快照。
-- **PCT-AL10：** 独立审查通过并获准更新后，按[同签名覆盖流程](../agents/references.md#pct-al10-真机与-adb-取证)构建安装一次；唤起系统软键盘并按系统返回验证导航避让。用系统设置搜索框粘贴检查纯文本，不改剪贴板权限。
+- **Linux／WebKitGTK：** 复用 [check-tauri-hot-open.py 的隔离 X11／XDG profile](../../scripts/check-tauri-hot-open.py)、360 × 760 与 1280 × 800 的启动预设，以及 `writes_fb2_gate_fixture`／`seeds_reading_memory_gui_fixture`，不用另建书库夹具。第一次探针误查空快照的占位节点，之后改查实际绘制的快照 Shadow DOM。使用相同二进制，最终专项约 7 秒。
+- **PCT-AL10：** 复用[同签名覆盖流程](../agents/references.md#pct-al10-真机与-adb-取证)及前一轮已经保存的公开标注，不重复导入或改写书库。回跳返回后观察命令报 `Android snapshot helper output could not be parsed`；查诊断后重新观察，未重放系统返回。
 
-公开操作：用两册试读 TXT，原文含共同词 `MemoryQA`。甲在两段不同原文留一条标注和一条带 `MemoryQA` 的笔记；乙留笔记后仅将试读乙移出书架。打开「记忆」搜索 `MemoryQA`，核对标注／对话、相关／最近和简约／详细；全选后收窄为标注并复制，粘贴应只有甲的书名和原文。切回全部，甲「跳回原书」应定位到原文，返回保留搜索；乙只显示历史快照。手机收起键盘后查询保留、浮岛恢复。
+本轮等待审查及反馈修复通过后才各构建一次原生候选：Linux 约 20 秒、Android APK 约 104 秒；没有全量、模拟器或重复试装。原生收据在父工作树的同名证据目录。
