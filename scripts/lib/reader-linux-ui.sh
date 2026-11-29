@@ -477,6 +477,22 @@ return {brightness: document.querySelector("#app-typography-brightness")?.value,
     '.brightness == "101" and .density' 'application settings did not read back the book defaults' >/dev/null
 }
 
+open_memory_entry_by_note() {
+  local entry
+  entry=$(execute_sync '
+const button = [...document.querySelectorAll(".hit-row")].find(row =>
+  row.querySelector(".hit-note")?.textContent.includes(arguments[0]))?.querySelector(".hit-open");
+button?.scrollIntoView({block:"center", inline:"nearest"});
+return button || null;' "$(jq -cn --arg note "$1" '[$note]')" |
+    jq -er '.["element-6066-11e4-a52e-4f735466cecf"]') || die 'matching memory entry not found'
+  webdriver_click_element_ref "$entry" || die 'could not open matching memory entry'
+}
+
+open_memory_snapshot() {
+  webdriver_click_element '.entry-dialog button[aria-label="更多操作"]' || die 'could not open reading memory actions'
+  click_label '.entry-dialog [role=menuitem]' '历史快照'
+}
+
 verify_reading_memory() {
   # A restarted automation session may use fresh site storage. Seed the
   # public recent-reading record after setting the requested viewport.
@@ -501,13 +517,12 @@ return {heading: results?.querySelector("h2")?.textContent,
   set_text_input '.memory-shell input[type=search]' '公共记忆'
   wait_for_script '
 const rows = [...document.querySelectorAll(".hit-row")];
-return {count: rows.length, jump: document.querySelectorAll(".hit-row .jump-btn").length,
+return {count: rows.length, entries: rows.filter(row => row.querySelector("button[aria-haspopup=dialog]") &&
+  row.querySelectorAll("button").length === 1).length,
   sameTitle: rows.every(row => row.querySelector(".hit-book")?.textContent === "Atha FB2 Gate"),
-  snapshots: rows.filter(row => row.querySelector(".hit-actions button")).length,
-  missing: document.querySelectorAll(".missing-edition-note").length,
   overflow: document.documentElement.scrollWidth > innerWidth};' \
-    '.count == 2 and .sameTitle and .jump == 1 and .snapshots == 2 and .missing == 1 and (.overflow | not)' \
-    'seeded memory did not distinguish available from missing source editions' >/dev/null
+    '.count == 2 and .entries == 2 and .sameTitle and (.overflow | not)' \
+    'seeded memory did not offer just the entry action for each match' >/dev/null
   webdriver_click_element '.memory-shell button[aria-label="清空搜索"]' || die 'could not clear the native memory search'
   wait_for_script "$recent_state" "$recent_predicate" \
     'clearing a native search did not restore recent memory' >/dev/null
@@ -515,24 +530,36 @@ return {count: rows.length, jump: document.querySelectorAll(".hit-row .jump-btn"
   set_text_input '.memory-shell input[type=search]' '公共记忆'
   wait_for_script 'return {hits: document.querySelectorAll(".hit-row").length};' \
     '.hits == 2' 'restored memory query did not produce the two seeded hits' >/dev/null
+  open_memory_entry_by_note '公共记忆中的缺书笔记'
+  wait_for_script '
+const dialog = document.querySelector(".entry-dialog");
+return {quote: dialog?.querySelector(".hit-quote")?.textContent.trim(),
+  status: dialog?.querySelector(".source-status")?.textContent.trim(),
+  jump: Boolean(dialog?.querySelector(".source-link"))};' \
+    '.quote == "缺失原书引用" and .status == "原书不在书架" and (.jump | not)' \
+    'missing Edition advertised a jump or lost its original quote' >/dev/null
+  open_memory_snapshot
+  wait_for_script '
+return {quote: document.querySelector(".snapshot-dialog .snapshot-shadow-host > div")?.shadowRoot?.querySelector(".book")?.textContent.trim()};' \
+    '.quote == "缺失原书引用"' 'source snapshot for the missing Edition did not render its own quote' >/dev/null
+  webdriver_click_element '.snapshot-dialog button[aria-label="返回条目详情"]' || die 'could not return to the missing Edition detail'
+  wait_for_script 'return {focused: document.activeElement?.getAttribute("aria-label")};' \
+    '.focused == "更多操作"' 'snapshot return did not restore its menu trigger' >/dev/null
+  webdriver_click_element '.entry-dialog button[aria-label="关闭条目详情"]' || die 'could not dismiss the missing Edition detail'
+  wait_for_script 'return {note: document.activeElement?.querySelector(".hit-note")?.textContent};' \
+    '.note == "公共记忆中的缺书笔记"' 'list return did not restore its entry trigger' >/dev/null
   verify_memory_book_picker
-  local snapshot_button
-  snapshot_button=$(execute_sync '
-const row = [...document.querySelectorAll(".hit-row")].find(el => el.querySelector(".jump-btn"));
-const button = row?.querySelector(".hit-actions button:not(.jump-btn)");
-button?.scrollIntoView({block:"center", inline:"nearest"});
-return button || null;' |
-    jq -er '.["element-6066-11e4-a52e-4f735466cecf"]') || die 'snapshot control missing'
-  webdriver_click_element_ref "$snapshot_button" || die 'could not open reading memory snapshots'
+  open_memory_entry_by_note '公共记忆中的可跳转笔记'
+  open_memory_snapshot
   wait_for_script '
 return {versions: [...document.querySelectorAll(".capture-badge")].map(el => el.textContent.trim()).sort(),
-  rendered: [...document.querySelectorAll(".snapshot-dialog .snapshot-shadow-host")].filter(el =>
-    el.querySelector("div") || el.shadowRoot?.querySelector(".book")).length,
+  rendered: [...document.querySelectorAll(".snapshot-dialog .snapshot-shadow-host > div")].map(el =>
+    el.shadowRoot?.querySelector(".book")?.textContent.trim()).sort(),
   overflow: document.documentElement.scrollWidth > innerWidth};' \
-    '.versions == ["历史捕获版本","当前版本快照"] and .rendered == 2 and (.overflow | not)' \
+    '.versions == ["历史捕获版本","当前版本快照"] and .rendered == ["正文重点","第二节正文"] and (.overflow | not)' \
     'both current and historical snapshots did not render' >/dev/null
-  webdriver_click_element '.snapshot-dialog button[aria-label="关闭快照"]' || die 'could not dismiss snapshots'
-  webdriver_click_element '.hit-row .jump-btn' || die 'could not jump back to the seeded original'
+  webdriver_click_element '.snapshot-dialog button[aria-label="返回条目详情"]' || die 'could not return to detail from snapshots'
+  webdriver_click_element '.entry-dialog .source-link' || die 'could not jump back to the seeded original'
   reader_ready
   current_book_kind=public
   wait_for_script '
@@ -959,7 +986,7 @@ return {copied: document.querySelector(".reader-toast")?.textContent?.trim() ===
 
 verify_authoring_cycle() {
   local marker reply edition section quote source_position restored
-  local anchor_json note_args row width height jump viewports='[]' wrong_page_rejected=false
+  local anchor_json note_args width height jump viewports='[]' wrong_page_rejected=false
   marker="atha-linux-original-cycle-$BASHPID-$RANDOM"
   printf '%s\n' "$marker" >>"$privacy_file"
   anchor_json=$(jq -cn --arg anchor "$original_source_anchor" '$anchor')
@@ -1030,12 +1057,8 @@ return {count: rows.length, sameBook: rows.every(el => el.querySelector(".hit-bo
     # Eliminate ordinary progress restoration as the reason the right section opens.
     execute_sync 'localStorage.removeItem(arguments[0]); return true;' \
       "$(jq -cn --arg key "atha.reader.progress.${edition:0:16}.v1" '[$key]')" >/dev/null
-    row=$(execute_sync '
-const button = [...document.querySelectorAll(".hit-row")].find(el => el.querySelector(".hit-note")?.textContent.includes(arguments[0]))?.querySelector(".jump-btn");
-button?.scrollIntoView({block:"center", inline:"nearest"});
-return button || null;' "$(jq -cn --arg reply "$marker-reply" '[$reply]')" |
-      jq -er '.["element-6066-11e4-a52e-4f735466cecf"]') || die 'long reply had no source jump'
-    webdriver_click_element_ref "$row" || die 'could not jump to the EPUB source'
+    open_memory_entry_by_note "$marker-reply"
+    webdriver_click_element '.entry-dialog .source-link' || die 'could not jump from the long reply to the EPUB source'
     reader_ready
     wait_for_script 'return {dialog: Boolean(document.querySelector(".pane-c .send-btn"))};' \
       '.dialog' 'restored thread did not initialize its composer' >/dev/null
@@ -1107,9 +1130,10 @@ verify_single_paragraph_reply() {
   set_window_size 1000 760
   nav_tab '记忆'
   set_text_input '.memory-shell input[type=search]' "$marker"
-  wait_for_script 'return {hits: document.querySelectorAll(".hit-row .jump-btn").length};' \
+  wait_for_script 'return {hits: document.querySelectorAll(".hit-row .hit-open").length};' \
     '.hits == 2' 'the single-reply stress case could not find its two saved messages' >/dev/null
-  webdriver_click_element '.hit-row .jump-btn' || die 'could not open the thread for the single-paragraph stress case'
+  webdriver_click_element '.hit-row .hit-open' || die 'could not open the entry for the single-paragraph stress case'
+  webdriver_click_element '.entry-dialog .source-link' || die 'could not open the thread for the single-paragraph stress case'
   reader_ready
   open_markdown_editor
   set_text_input '.pane-c .markdown-textarea' "$stress"
