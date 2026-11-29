@@ -67,4 +67,5 @@ present
 - 红例：主线 `library.test.ts` 定向测试在新字段处报 `invalid-browser-state`；本分支同案通过。四个旧主题按原文件恢复，保存失败回到原色，关闭不写入。Rust `local_data` 同一 EPUB 备份保存并复原旧与暖暗快照、资源、Anchor 和 BrowserState。
 - 同一生产构建复用给 `reader-themes.browser.mjs`、`reader-chrome.browser.mjs`、`reader-annotation.browser.mjs`、`reader-svg-color-scheme.browser.mjs` 和 `reader-first-open.browser.mjs`。已查看窄屏正文、设置与桌面暖暗对话；证据位于 `artifacts/local/audits/reader-day-night-themes/` 和 `artifacts/local/reader-annotation/`。Vite 开发服务未通过书页计算样式断言，合成检查采用实际生产 CSS 资产；两个不同候选各用一次有效构建，不为每个断言重建。
 - `git merge-tree` 对 #41（`aa0901bb`）、#37（`43c0ae82`）、#42（`1bb35ce2`）均有交叉，用未改分支的导出树解决 #41 面板和极简菜单交叉，`--fixed-panel` 在真实 Chromium 验证「默认／本书／CSS」等高。合入时保留 #41 的把手、滚动、两项极简菜单和测试标签；#37 的排版写入须保留两个日夜字段，`ReaderTypography` 仅包含排版项；#42 亮度快路径与本切片的非生效配色快路径并存。
-- 父任务用指定提交构建一次 `app=$(mise run linux:run -- --build-only)`，再用 `mise run reader:verify -- themes --application "$app"`。该场景复用既有隔离 WebKitGTK 驱动，只验证 360px 外观、日夜选择、快捷切换与刷新；本任务仅检查了脚本语法和场景入口，未运行原生 GUI、Windows 或 PCT-AL10。
+- Linux WebKitGTK / Wayland 的 `themes` 专项通过：360 CSS px 保存暖纸与暖暗默认，当前浅白保持不变；快捷切换显示实际颜色，刷新后读回暖暗，再切回暖纸。首次请求 360×780 被既有候选尺寸白名单拒绝；改用已支持的 360×760，同一候选包复跑成功，无需重编或放宽白名单。收据在 `artifacts/local/audits/reader-day-night-themes/native/`；Windows 与 PCT-AL10 未检。
+- Linux 候选中的独立内核夹具须一并装入共享主题模块，和 Windows 兼容宿主的入口一致。生成后的脚本通过语法检查，在旧偏好控制器之前能正确解析暖暗夜间默认。

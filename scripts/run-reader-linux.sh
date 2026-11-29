@@ -73,7 +73,7 @@ fi
 # storage must remain separate from the embedded product's reading state.
 {
   cat "$script_root/lib/reader-linux-kernel.js"
-  for module in content locator style-module-package preferences pagination session navigation \
+  for module in content locator style-module-package reader-themes preferences pagination session navigation \
     interaction content-actions structured-actions reader-state bookmarks search annotation-store \
     annotations message-store conversations diagnostics app; do
     if [[ $module == app ]]; then

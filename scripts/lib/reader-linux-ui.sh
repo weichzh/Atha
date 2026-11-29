@@ -703,7 +703,7 @@ return true;' "$(jq -cn --argjson value "$saved" '[$value]')" >/dev/null
 }
 
 verify_reader_themes() {
-  set_window_size 360 780
+  set_window_size 360 760
   open_book public
   reader_chrome keyboard
   webdriver_click_element 'button[aria-label="排版与主题设置"]' || die 'could not open reading settings'
