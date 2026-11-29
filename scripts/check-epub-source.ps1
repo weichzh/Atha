@@ -48,8 +48,8 @@ try {
     }
     [void] (New-Item -ItemType Directory -Path $validationLocalAppData)
     Invoke-CheckedCargo @('fmt', '--all', '--check') 'EPUB formatting check failed.'
-    Invoke-CheckedCargo @('clippy', '--workspace', '--all-targets', '--locked', '--', '-D', 'warnings') 'EPUB clippy check failed.'
-    Invoke-CheckedCargo @('test', '--workspace', '--all-targets', '--locked') 'EPUB Rust tests failed.'
+    Invoke-CheckedCargo @('clippy', '--package', 'atha-backend', '--test', 'epub_import', '--locked', '--', '-D', 'warnings') 'EPUB clippy check failed.'
+    Invoke-CheckedCargo @('test', '--package', 'atha-backend', '--test', 'epub_import', '--locked') 'EPUB Rust tests failed.'
     Invoke-CheckedCargo @('build', '--package', 'atha-reader-host', '--locked') 'EPUB host build failed.'
     Invoke-ReaderHost
 

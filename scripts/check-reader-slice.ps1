@@ -131,10 +131,10 @@ try {
         & $cargoPath fmt --manifest-path $manifestPath --all --check
         if ($LASTEXITCODE -ne 0) { throw 'Reader formatting check failed.' }
 
-        & $cargoPath clippy --manifest-path $manifestPath --workspace --all-targets --locked -- -D warnings
+        & $cargoPath clippy --manifest-path $manifestPath --package $HostPackage --lib --locked -- -D warnings
         if ($LASTEXITCODE -ne 0) { throw 'Reader clippy check failed.' }
 
-        & $cargoPath test --manifest-path $manifestPath --workspace --all-targets --locked
+        & $cargoPath test --manifest-path $manifestPath --package $HostPackage --lib --locked
         if ($LASTEXITCODE -ne 0) { throw 'Reader Rust tests failed.' }
     }
 

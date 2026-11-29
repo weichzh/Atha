@@ -147,7 +147,7 @@ Annotations 从原生选择产生 `SourceAnchor` 与 `SourceSnapshot` 候选。�
 
 ### 首个验收基线
 
-长期验收样本位于本机忽略目录 `fixtures/local/`。当前清单包含三个既有单章节样本，以及从《数学及其历史 (2026)》固定哈希源文件重复导出的“1.1 算术与几何”“1.2 勾股数组”“1.3 圆上的有理点”三章节 R1 样本；源 EPUB 不修改，也不提交样本内容到仓库。`scripts/export_reader_sample.py` 支持导出单章节或带 manifest 的多章节样本，`scripts/check-reader-samples.ps1` 统一运行实际 Windows host 与明暗主题截图验收。
+长期验收样本位于本机忽略目录 `fixtures/local/`。当前清单包含三个既有单章节样本，以及从《数学及其历史 (2026)》固定哈希源文件重复导出的“1.1 算术与几何”“1.2 勾股数组”“1.3 圆上的有理点”三章节 R1 样本；源 EPUB 不修改，也不提交样本内容到仓库。`scripts/export_reader_sample.py` 支持导出单章节或带 manifest 的多章节样本，`scripts/check-reader-samples.ps1 -SampleId <id>` 只运行指定样本的 Windows host 与明暗主题验收。
 
 阅读页填充当前 `.reader-frame`，内部画布宽度等于 frame CSS 宽度乘 `devicePixelRatio`，高度仍等于 WebView CSS 高度乘 `devicePixelRatio`。用户字号以 16–40 逻辑 CSS px 保存，默认 19；Pagination 写入 `字号 × devicePixelRatio` 的内部设备像素，显示层再以 `1 / devicePixelRatio` 抵消系统 DPI，因此同一档保持可解释的 CSS 绝对大小。Preferences 同样把 24 / 32 / 48 视觉 CSS px 边距换算为设备像素；分页和滚动模式的单栏正文最多为 760 视觉 CSS px，并在当前 frame 内居中，窄视口再由可用宽度自然收缩。公式和图形继续使用内部设备像素，Windows 窗口、48 CSS px 覆盖工具层和错误提示使用系统逻辑像素。窗口或桌面工作区改变 frame 宽度、用户改变排版后，Pagination 经 Navigation 队列以变化前 Locator 重排并恢复位置；同宽度工具互切不重排。短暂无文字矩形时保留已校验偏移和当前页，而非误判内容不安全。安全失败在界面显示稳定错误代码与处理阶段，但不暴露书籍路径或内容。
 
@@ -161,9 +161,17 @@ Annotations 从原生选择产生 `SourceAnchor` 与 `SourceSnapshot` 候选。�
 
 ### M2 交付门槛
 
-`scripts/check-reader-gate.ps1` 是 M2 的组合验收入口。它先构建当前源码并运行四困难样本，再从固定哈希的《数学及其历史》生成仅用于 fixture 的全 XHTML manifest，核对 173 个 section、固定全书搜索、三轮 host 与全部 WebView2 后代的 working set、绕过正常关闭的强杀恢复，最后运行 10 样本 benchmark。全 XHTML 模式不是 EPUB 导入器，不解析 OPF spine，也不建立 M3 书籍身份。
+Windows M2 验收由 `pwsh -File scripts/check-reader-gate.ps1 -Scenario <项>` 选择一项：
 
-本机 nearest-rank P95 门槛固定为：冷启动 2000ms、首个稳定页 750ms、热打开 120ms、翻页 50ms、字号重排 150ms。进程树内存继续采样和记录，但不设置失败门槛。只有总 gate 测出瓶颈时才增加对应优化；运行结果由代码库地图和当前 change 保存，不把本机数值当作跨设备性能承诺。
+- `Sample -SampleId <id>`：只验证 `reader/samples.json` 中的一个样本。
+- `Search`：固定大型 EPUB 的全书搜索应返回 288 个命中、分布于 104 节。
+- `Memory`：三轮采样涵盖 host 与全部 WebView2 后代的 working set。
+- `Recovery`：强杀后验证探针状态能从新进程恢复。
+- `Performance`：用原 benchmark 采样及判定固定 P95。
+
+后四项复用《数学及其历史》的固定源身份和 173 个 section 的全 XHTML 夹具。可用 `-LargeEpub` 指定同一源文件的本机路径；全 XHTML fixture 不进入正式导入器，也不建立书籍身份。
+
+本机 nearest-rank P95 门槛固定为：冷启动 2000ms、首个稳定页 750ms、热打开 120ms、翻页 50ms、字号重排 150ms。进程树内存继续采样和记录，但不设置失败门槛。只有单项测量发现瓶颈时才增加对应优化；运行结果由代码库地图和当前 change 保存，不把本机数值当作跨设备性能承诺。
 
 `scripts/check-tauri-reader.ps1` 对产品入口运行前端检查、production build、workspace Rust 检查、Tauri debug build、真实 EPUB import probe 和相同五项性能门槛。benchmark 模式只运行性能探针，不夹带功能验收。
 
@@ -179,7 +187,7 @@ EPUB2 / NCX 兼容测试由 Rust 测试代码动态生成原创最小书和恶�
 
 ### FB2 / FBZ 入口门槛
 
-`scripts/check-reader-linux.sh` 从 Rust 测试 writer 生成原创 FB2，并在仓库 `.tmp` 下种入隔离的真实 `LocalLibrary`。入口运行 Svelte 与 Tauri build，再用官方 `tauri-driver` / WebKitWebDriver 驱动当前 Linux Tauri 壳；测试专用启动环境变量只接受 `360x760`、`600x760`、`1000x760`、`1280x800` 与 `1600x900` 五个固定尺寸。门禁覆盖拖放事件、网格 / 列表、资料库管理、阅读记忆、默认专注阅读、显式桌面工作区、竖屏笔记两页、横屏 `A+B` / `B+C` / `A+B+C` 顺序、选中与返回焦点、760 CSS px 单栏尺度、32 CSS px 边距、Locator 稳定、完整导入诊断、跨 section 回退、当前手势矩阵和 AppLog 隐私。
+`linux:run --build-only` 编译候选及已有 Rust 夹具工具。Linux `reader:verify` 在仓库 `.tmp` 下生成原创 FB2 并种入隔离的真实 `LocalLibrary`，用 `tauri-driver` / WebKitWebDriver 验证现成候选。测试启动只接受 `360x760`、`600x760`、`1000x760`、`1280x800` 和 `1600x900`。按[检查入口](../agents/workflow.md#提审前在本机检查)分别选择书架、资料库、设置、工作区、阅读记忆、精确回跳或手势；各场景检查 AppLog 隐私。
 
 当前 WebKitGTK 2.52.5 的 W3C touch Actions 会挂起，因此 Linux 门明确请求可信 `mouse` Pointer Actions，逐次核对真实命中、`isTrusted`、左右点按 / 横拖、媒体误开、纵向意图、宽表双向内部滚动与双向边界移交，并记录请求与实际 `pointerType`。该门只算可信自动化指针与主线程性能证据，不冒充实体触摸；PCT-AL10 自动滑动、SurfaceFlinger presentation 与用户自然手指触摸分别保留真实目标证据边界。
 
@@ -191,7 +199,7 @@ Kindle 当前最低 Bash 检查为 `mise exec -- cargo test --locked -p atha-bac
 
 ### 离线词典入口门槛
 
-`scripts/check-dictionary-source.sh` 运行公共边界测试、私有 MDict / MDD 与经典 Kindle 真实英文输出、release benchmark 和 workspace 回归；忽略目录中的 schema 1 清单固定至少三组英文查询及归一化纯文本释义 SHA-256，门禁只读取预期值，不能由本次结果自更新。富文本公共测试另外固定语义结构保留、活动节点删除、未知元素降级、来源属性清除与普通文本包装。Linux GUI 与 PCT 原生基准的既有结果仍是历史证据；再次验收前把对应 opt-in 场景迁入同一 Bash 入口。当前 Linux WebKitGTK 不提供闭合 Shadow DOM 的可用选区对象，因此自动化不能冒充真实选区点击；Tauri / WebView 的真实长按、直接点击、抽屉、应用 PSS 与截图仍在 PCT-AL10 单独验收。
+`scripts/check-dictionary-source.sh` 运行公共边界测试，并可显式选用私有 MDict / MDD 与经典 Kindle 的英文输出和 release benchmark；忽略目录中的 schema 1 清单固定至少三组英文查询及归一化纯文本释义 SHA-256，门禁只读取预期值，不能由本次结果自更新。富文本公共测试另外固定语义结构保留、活动节点删除、未知元素降级、来源属性清除与普通文本包装。Linux `dictionary` 场景复用上述私有断言和隔离 WebDriver，使用清单中的英文词条驱动 Svelte 正文选区及查词卡；具体命令见[词典参考](../agents/references.md#mdict--kindle-离线词典)。PCT-AL10 长按、抽屉、触摸和应用 PSS 仍单独验收。
 
 ## 性能策略
 
@@ -204,7 +212,7 @@ Kindle 当前最低 Bash 检查为 `mise exec -- cargo test --locked -p atha-bac
 
 公式密集章节只对具有合法显式宽高的 SVG 公式启用延迟资源：合法 `width` / `height` 会显式投影为 `aspect-ratio`。Tauri 给待加载的 `img` 使用已解码的同源透明资源作为临时 `srcset`，让 WebView 使用图片尺寸而不是无 `src` 时的替代文字尺寸；公式在等待期间不绘制，固有尺寸提示沿用声明宽高，书源的 `em` 尺寸继续按字号计算。选区快照归档已校验的书源公式，剥离待加载状态和占位地址。首个稳定页和每次翻页优先当前页与下一页，横向收束期间向左额外覆盖一页，避免回划目标页落在加载范围外，其余公式进入相邻视口时再加载。稳定显式尺寸图片的可见性扫描缓存书内坐标，横向翻页不重复读取每张图片的 viewport geometry；布局或样式变化时整体失效。校验通过前不设置书源 `src`；SVG 获取、解析和安全校验完成后移除或替换临时 `srcset`，设置书源 `src` 并等待最多 50ms 的终态，透明资源完成不计为公式就绪，超时则公式保持同尺寸空白并由迟到 `load` / `error` 局部收尾。该 50ms 不约束前置 SVG 校验的 wall time。可见资源写入前捕获一次 Locator，并比较书页、资源及其父元素的前后几何；成功加载且几何不变时不重排，成功加载后几何变化或失败占位替换则走既有重排并恢复 Locator。迟到成功也只在几何变化时进入现有合并重排，迟到失败总是进入该入口；离开 live 章节即释放解码和几何状态，最多三个已校验 detached section 只保留重建 DOM 所需数据。基准已经否定普通正文图片、整页或整节等待全部资源的揭示闸门，因此空白占位只稳定单个公式资源盒。
 
-`scripts/check-reader-formula-performance.sh` 通过忽略目录中的私密 sidecar 锁定本地 EPUB 身份和章节，不把路径、标题、正文或哈希写入输出。它复用 Bash Linux Tauri 手势门，要求章节达到固定的公式数与页数下限，再对普通与重公式页面分别执行 5 次预热、20 次逐场景测量。正式门槛为横拖首次可观察 transform / scroll 页面状态更新 P95 不超过 33.4ms、拖动期间连续主线程 rAF 间隔 P95 不超过 25ms、最大间隔不超过 50ms、松手稳定 P95 不超过 400ms，以及点按松手到首次可观察页面状态更新 P95 不超过 50ms；少于 20 次的运行只作语义冒烟，不判定 P95。该 Linux 指标不是 compositor presentation、Android FPS 或实体触摸证据。
+`scripts/check-reader-formula-performance.sh` 通过忽略目录中的私密 sidecar 锁定本地 EPUB 身份和章节，不把路径、标题、正文或哈希写入输出。它要求现成 Linux 候选，仅运行该样本的 `formula` 场景。章节需达到 1000 个已收束公式和 10 页内容，再对该样本的普通及重公式目标分别执行每场景 5 次预热、20 次测量。公开 FB2 运动基线单独用 `gestures`。正式门槛为横拖首次可观察 transform / scroll 页面状态更新 P95 不超过 33.4ms、拖动期间连续主线程 rAF 间隔 P95 不超过 25ms、最大间隔不超过 50ms、松手稳定 P95 不超过 400ms，以及点按松手到首次可观察页面状态更新 P95 不超过 50ms；少于 20 次仍查语义和最大帧间隔，不判定 P95。该 Linux 指标不是 compositor presentation、Android FPS 或实体触摸证据。
 
 ## 位置与版本
 

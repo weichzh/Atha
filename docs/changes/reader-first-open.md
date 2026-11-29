@@ -6,7 +6,7 @@ description: 让首开与重开从已见的书架封面连续交接到实际纸�
 
 ## Status
 
-accepted
+implemented
 
 ## Problem
 
@@ -68,7 +68,7 @@ bash scripts/check-workflow.sh --base a7b63939
 - Review findings: 初审在 `c9926f0e` 从「最近在读」抽屉开书时使克隆图像保持未就绪。原生抽屉关闭后，来源封面变为零宽，克隆就绪也无法抬升；同一区域的封面色像素从 10,285 降到 1,033。
 - Repair: 原生抽屉按原路径关闭；仅在所选封面等待接手时，将同一 DOM 留作不可交互的画面，离开顶层后由开书的返回按钮获焦。克隆接手、取消或失败即释放画面；桌面跨文档路径不进入此状态。
 - Validation cases: 抽屉区等待前后均为 10,285 个封面色 CSS 像素，原图位置不变；释放慢图后原地抬升一次，读到原页、原 Locator。普通 Escape 关闭回焦、等待中用可点击的返回按钮取消再换书、坏图、减少动态通过。四个抽屉场景 8.3 秒，既有十个开书专项场景 19.7 秒，类型检查 4.1 秒、构建 3.7 秒。时间是本机检查的用时，不是开书延迟。
-- Remaining delta: 独立复核、Linux 原生跨文档入口与 PCT-AL10 原生抽屉交接。
+- Remaining delta: 独立复核及双端原生专项已完成，见下方收据。
 - Evidence level: Chromium 实际像素、焦点、取消、定位及单／双页；Svelte 类型和 Vite 构建。
 - Stop reason: 将独立修复提交交父任务复核，再合成一份真实目标候选。
 
