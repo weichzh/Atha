@@ -1611,6 +1611,7 @@
     min-width: 44px;
     min-height: 44px;
     padding-inline: 6px;
+    border-radius: var(--radius-xs);
     color: var(--ink-secondary);
     font-size: 15px;
     font-weight: 500;
@@ -1624,23 +1625,9 @@
     font-weight: 700;
   }
 
-  .shelf-tools :global(.range-tab:focus-visible) {
-    outline: 2px solid var(--accent);
-    outline-offset: -2px;
-    border-radius: var(--radius-xs);
-    background-color: transparent !important;
-  }
-
-  .shelf-tools :global(.range-tab[aria-selected="true"]:focus-visible) {
-    color: var(--accent) !important;
-  }
-
-  @media (forced-colors: active) {
-    .shelf-tools :global(.range-tab:focus-visible),
-    .shelf-tools :global(.range-tab[aria-selected="true"]:focus-visible) {
-      outline-color: Highlight;
-      color: ButtonText !important;
-    }
+  .shelf-tools :global(.range-tab:focus-visible:not(:active)) {
+    --control-focus-fill: var(--focus-cue);
+    color: var(--focus-cue-ink) !important;
   }
 
   .shelf-primary-action {

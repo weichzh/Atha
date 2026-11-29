@@ -61,13 +61,15 @@ Chromium 共用最终生产构建：
 - 360／1440 px 的网格与清单，进入和退出多选头部均为 97 CSS px，排序行和同册坐标保持；360 px 从实际末行坐标长按并点「完成」，在同一滚动位置恢复焦点，从末行开书返回也保留坐标和焦点。移出确认及最近在读继续通过。
 - Windows 驱动的 Chromium 夹具在四视口通过，含导入、收藏交集、回到带查询和反序的收藏清单、取消及确认移出。Android App Chromium mock 覆盖右键路由、触摸选择、键盘与输入。已查看 320／360 px、桌面和深滚动选择截图。
 
+收尾验收：320 px 实图暴露了范围标签的键盘描边，不符合无框线约定。改用已有高对比焦点填色，仍用字重表示已选；新断言在改前失败，改后在常规和强制色模式均通过。最终 Linux Tauri／WebKitGTK 隔离 `shelf` 专项通过真实导入、收藏与搜索交集、反向清单、开书返回及焦点归还。
+
 ## Review
 
 GitHub Codex 独立审查由父任务发起。
 
 ## Evidence And Residual Risks
 
-本机结果与截图在 `artifacts/local/shelf-favorites-switcher/`。搜索宽度过渡只在工具栏首行内改变布局，减少动态时关闭；实际测量确认下方排序行和同册坐标不动。该轮未跑 Linux WebKitGTK、Windows WebView2 或 PCT-AL10，未跑全量。原生复跑：
+本机结果与截图在 `artifacts/local/shelf-favorites-switcher/`。搜索宽度过渡只在工具栏首行内改变布局，减少动态时关闭；实际测量确认下方排序行和同册坐标不动。未跑 Windows WebView2、PCT-AL10 或全量。原生复跑：
 
 - **Linux：** `app=$(mise run linux:run -- --build-only)` 后用 `mise run reader:verify -- shelf --application "$app"`，同一候选验证隔离导入、收藏与查询交集、反向清单、从全部及收藏开书返回状态和焦点。需要广的书架持久化检查时，另选 `library` 场景，复用同一候选。
 - **Windows：** 用[已配置的 WebView2 与原生选择器专项](../agents/references.md#webview2)复跑同一导入、范围、反向清单、开书返回和移出链路。

@@ -113,10 +113,18 @@ async function exercise(browser, url, width, captures) {
       assert.ok(await favorites.evaluate((el) => {
         const style = getComputedStyle(el);
         const other = getComputedStyle(el.previousElementSibling);
-        return style.outlineStyle === "solid" && style.outlineWidth === "2px" &&
-          Number(style.fontWeight) > Number(other.fontWeight) && style.backgroundColor === "rgba(0, 0, 0, 0)";
+        return style.outlineStyle === "none" && style.borderTopWidth === "0px" &&
+          Number(style.fontWeight) > Number(other.fontWeight) &&
+          style.backgroundColor !== "rgba(0, 0, 0, 0)" && other.backgroundColor === "rgba(0, 0, 0, 0)";
       }));
       await page.screenshot({ path: join(captures, "mobile-320-keyboard.png") });
+      await page.emulateMedia({ forcedColors: "active" });
+      assert.ok(await favorites.evaluate((el) => {
+        const style = getComputedStyle(el);
+        return style.outlineStyle === "none" && style.forcedColorAdjust === "none" &&
+          style.backgroundColor !== getComputedStyle(el.previousElementSibling).backgroundColor;
+      }));
+      await page.emulateMedia({ forcedColors: "none" });
       await page.keyboard.press("ArrowLeft");
       await assertRange(page, "全部藏书");
       await assertOrder(page, [a, b, c, d, e]);
