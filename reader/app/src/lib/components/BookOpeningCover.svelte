@@ -5,7 +5,7 @@
   let { cover, frame, approach, turning, onPoised, onFinish }: {
     cover: OpeningCover;
     frame: ReturnType<typeof openingCoverFrame>;
-    approach: ReturnType<typeof openingPaperApproach>;
+    approach: ReturnType<typeof openingPaperApproach> | null;
     turning: boolean;
     onPoised: () => void;
     onFinish: () => void;
@@ -32,9 +32,9 @@
     style:--from-x={`${cover.rect.left - frame.left}px`}
     style:--from-y={`${cover.rect.top - frame.top}px`}
     style:--book-scale={frame.scale}
-    style:--book-to-x={`${approach.coverToX}px`}
-    style:--book-to-y={`${-frame.top}px`}
-    style:--book-to-scale={approach.coverToScale}
+    style:--book-to-x={approach ? `${approach.coverToX}px` : undefined}
+    style:--book-to-y={approach ? `${approach.coverToY}px` : undefined}
+    style:--book-to-scale={approach?.coverToScale}
     onanimationend={finishLift}
   >
     <div

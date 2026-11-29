@@ -11,7 +11,7 @@ description: 现代极简书房无框线前端的代码位置、结构、尺寸�
 | 文件                                                                                                        | 负责内容                                                                                                |
 | ----------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
 | `reader/app/src/main.ts`、`App.svelte`、`lib/data/back-stack.ts`                                            | 阅读入口、首屏外观预置、Android/Web 同文档开书、键盘与原生返回分发                                      |
-| `reader/app/src/lib/components/BookOpeningCover.svelte`、`lib/data/open-transition.ts`                      | 取可见封面、沿书脊翻开、等比放大真实正文；不改变排版与书内位置                                          |
+| `reader/app/src/lib/components/BookOpeningCover.svelte`、`lib/data/open-transition.ts`                      | 同文档开书：克隆封面解码后接替原图，测得真实纸幅才沿书脊翻开，等比放大正文及页眉页脚                    |
 | `reader/app/src/lib/components/NavRail.svelte`                                                              | 悬浮玻璃左侧导航轨（>= 900 px）与贴底的图标加标签导航（< 900 px）                                       |
 | `reader/app/src/lib/components/LibraryView.svelte`、`BookCover.svelte`                                      | 无框线极简书架、继续阅读条带、横向排序与筛选、网格/列表视图、崩溃恢复、拖放导入与桌面悬浮单书菜单       |
 | `reader/app/src/lib/components/MemoryView.svelte`、`SnapshotPreview.svelte`                                 | 跨书阅读记忆中心：全文检索、最近阅读投影、安全跳回原书与历史快照预览                                    |

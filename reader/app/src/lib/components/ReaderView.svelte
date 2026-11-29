@@ -55,10 +55,11 @@
     onBackToShelf: () => void;
     entryBlocked: boolean;
     openingTheme: "light" | "paper" | "dark";
-    onScreenState: (state: "ready" | "error", measure?: OpeningPaperMeasure) => void;
+    onScreenState: (state: "ready" | "error") => void;
+    onOpeningPaper?: (measure: OpeningPaperMeasure) => void;
   }
 
-  let { book, manifestPath, initialJump = null, onBackToShelf, entryBlocked, openingTheme, onScreenState }: Props = $props();
+  let { book, manifestPath, initialJump = null, onBackToShelf, entryBlocked, openingTheme, onScreenState, onOpeningPaper }: Props = $props();
 
   let paperEl = $state<HTMLElement | null>(null);
   let frameEl = $state<HTMLDivElement | null>(null);
@@ -175,14 +176,15 @@
     engine.preferences.book.readingMode === "paged");
   const readerOverlayOpen = $derived(progressOpen || settingsOpen || directoryOpen || dictOpen ||
     Boolean(engine.activeFootnote || engine.footnotePending || lightboxPayload || pendingDeleteRootId));
-  const quiet = $derived(!entryBlocked && engine.firstScreenReady && !engine.error &&
+  const showRunningMatter = $derived(engine.firstScreenReady && !engine.error &&
     !chromeOpen && !readerOverlayOpen && notesMode === "closed");
+  const quiet = $derived(!entryBlocked && showRunningMatter);
   const pullArmed = $derived(swipeY >= pullThreshold);
   const swipeUpArmed = $derived(-swipeY >= notesThreshold);
   const lampOn = $derived(engine.isBookmarked !== pullArmed);
 
   $effect(() => {
-    if (!quiet) return;
+    if (!showRunningMatter) return;
     const format = new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
     let timer: number;
     const update = () => {
@@ -223,20 +225,32 @@
 
   $effect(() => {
     const screen = engine.error ? "error" : engine.firstScreenReady ? "ready" : null;
-    if (screen) untrack(() => onScreenState(screen, screen === "ready" ? measureOpeningPaper() : undefined));
+    if (screen) untrack(() => onScreenState(screen));
   });
 
-  function measureOpeningPaper(): OpeningPaperMeasure | undefined {
-    if (!entryBlocked || !frameEl || !readerEl || !pageEl) return;
-    const frame = frameEl.getBoundingClientRect();
-    const page = pageEl.getBoundingClientRect();
-    const deviceScale = readerEl.getBoundingClientRect().width / readerEl.offsetWidth;
-    const padding = getComputedStyle(readerEl);
-    // The paper is the reading column and its own margins, not the whole desktop window.
-    const left = Math.max(frame.left, page.left - parseFloat(padding.paddingLeft) * deviceScale);
-    const right = Math.min(frame.right, page.right + parseFloat(padding.paddingRight) * deviceScale);
-    if (right > left) return { left, width: right - left };
-  }
+  $effect(() => {
+    const report = onOpeningPaper;
+    if (!report || !paperEl || !frameEl || !readerEl || !pageEl) return;
+    const paper = paperEl, frame = frameEl, reader = readerEl, page = pageEl;
+    const observer = new ResizeObserver(() => {
+      const bounds = frame.getBoundingClientRect();
+      const column = page.getBoundingClientRect();
+      const laidOut = reader.getBoundingClientRect();
+      // After an IME / safe-area resize the frame can lead the paginated reader.
+      if (!bounds.width || !bounds.height || !column.width || !column.height ||
+        Math.abs(laidOut.width - bounds.width) > 1 || Math.abs(laidOut.height - bounds.height) > 1) return;
+      const scale = laidOut.width / reader.offsetWidth;
+      const padding = getComputedStyle(reader);
+      // The paper includes the running head and foot, and the column's own margins.
+      const left = Math.max(bounds.left, column.left - parseFloat(padding.paddingLeft) * scale);
+      const right = Math.min(bounds.right, column.right + parseFloat(padding.paddingRight) * scale);
+      if (right > left) report({ left, top: paper.getBoundingClientRect().top, width: right - left });
+    });
+    observer.observe(frame);
+    observer.observe(reader);
+    observer.observe(page);
+    return () => observer.disconnect();
+  });
 
   $effect(() => {
     if (entryBlocked || (!engine.firstScreenReady && !engine.error)) return;
@@ -614,7 +628,7 @@
         </div>
       {/if}
 
-      {#if quiet}
+      {#if showRunningMatter}
         <header class="running-head">
           <button bind:this={runningChapter} type="button" class="running-chapter"
             aria-label={`${engine.chapterLabel}，打开目录`} onclick={() => openDirectory("toc")}>
