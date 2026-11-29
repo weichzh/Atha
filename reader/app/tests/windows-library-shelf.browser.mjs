@@ -465,7 +465,7 @@ async function verifyReaderDefaults(page, settings, screenshots) {
   const dialog = page.getByRole("dialog", { name: "阅读排版设置" });
   await button(dialog, "标准").tap();
   await page.waitForFunction((key) => JSON.parse(localStorage.getItem(key)).preferences.density === "standard", key);
-  await button(dialog, "关闭设置").tap();
+  await button(dialog, "收起排版设置").tap();
   await button(page, "返回书架").tap();
   await page.getByRole("tab", { name: "设置", exact: true }).tap();
   await openTypography();

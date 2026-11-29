@@ -5,6 +5,7 @@
     Bookmark,
     ChevronLeft,
     ChevronRight,
+    ChevronUp,
     Columns2,
     Gauge,
     ListTree,
@@ -77,6 +78,7 @@
   let quickActionsOpen = $state(false);
   let progressOpen = $state(false);
   let quickActionsTrigger = $state<HTMLButtonElement | null>(null);
+  let classicSettingsTrigger = $state<HTMLButtonElement>();
   let chapterTrigger = $state<HTMLButtonElement>();
   let lastDayTheme = $state<"light" | "paper">("paper");
   let changingTheme = $state(false);
@@ -503,9 +505,10 @@
     settingsOpen = true;
   }
 
-  function openProgress() {
-    quickActionsOpen = false;
-    progressOpen = true;
+  function finishReaderSettings() {
+    lastOverlayClosedAt = Date.now();
+    const trigger = minimalChrome ? quickActionsTrigger : classicSettingsTrigger;
+    (trigger ?? chapterTrigger ?? readerShell)?.focus({ preventScroll: true });
   }
 
   function finishProgress() {
@@ -544,7 +547,6 @@
       engine.dismissFootnote();
       return true;
     }
-    if (Date.now() - lastOverlayClosedAt < 120) return true;
     if (lightboxPayload) {
       lightboxPayload = null;
     } else if (pendingDeleteRootId) {
@@ -562,6 +564,9 @@
       finishProgress();
     } else if (quickActionsOpen) {
       quickActionsOpen = false;
+    } else if (Date.now() - lastOverlayClosedAt < 120) {
+      // Absorb duplicate dismissals, but never block a newly opened overlay.
+      return true;
     } else if (engine.selection) {
       engine.clearSelection();
     } else if (notesVisible) {
@@ -731,12 +736,7 @@
       {/snippet}
 
       {#snippet progressPanel()}
-        <Popover.ContentStatic class="reader-progress-panel glass-popover" aria-label="阅读进度"
-          onCloseAutoFocus={(event) => {
-            if (!minimalChrome) return;
-            event.preventDefault();
-            if (chromeOpen) quickActionsTrigger?.focus({ preventScroll: true });
-          }}>
+        <Popover.ContentStatic class="reader-progress-panel glass-popover" aria-label="阅读进度">
           <div class="progress-heading">
             <strong>阅读进度</strong>
             <button type="button" class="island-icon-btn" aria-label="关闭阅读进度"
@@ -765,6 +765,11 @@
             </button>
             <div class="island-right">
               {#if minimalChrome}
+                {#if !notesGestureAvailable}
+                  <button type="button" class="island-icon-btn" aria-label="打开笔记与对话" onclick={openNotesList}>
+                    <MessageSquare size={20} />
+                  </button>
+                {/if}
                 <Popover.Root bind:open={quickActionsOpen} onOpenChange={(next) => {
                   if (!next) lastOverlayClosedAt = Date.now();
                 }}>
@@ -774,20 +779,10 @@
                   <Popover.Content sideOffset={12} align="end" collisionPadding={12}
                     class="reader-quick-actions glass-popover" aria-label="更多阅读操作"
                     onCloseAutoFocus={(event) => {
-                      if (progressOpen || settingsOpen || !chromeOpen || !minimalChrome) event.preventDefault();
+                      if (settingsOpen || !chromeOpen || !minimalChrome) event.preventDefault();
                     }}>
-                    <button type="button" onclick={() => openDirectory("toc")}><ListTree size={18} />目录与搜索</button>
-                    <button type="button" onclick={() => { quickActionsOpen = false; void engine.toggleBookmark(); }}>
-                      <Bookmark size={18} fill={engine.isBookmarked ? "currentColor" : "none"} />
-                      {engine.isBookmarked ? "取消当前页书签" : "添加当前页书签"}
-                    </button>
-                    <button type="button" onclick={openNotesList}><MessageSquare size={18} />笔记与对话</button>
-                    <button type="button" onclick={openProgress}><Gauge size={18} />阅读进度 <span class="quick-percent">{engine.percent ?? 0}%</span></button>
-                    <button type="button" disabled={changingTheme} onclick={() => void toggleDayNight()}>
-                      {@render themeIcon(18)}{resolvedTheme === "dark" ? "切换日间模式" : "切换夜间模式"}
-                    </button>
-                    <button type="button" onclick={openReaderSettings}><Type size={18} />排版与主题设置</button>
-                    <button type="button" class="quick-switch" onclick={useClassicChrome}><Columns2 size={18} />切换经典双栏模式</button>
+                    <button type="button" onclick={openReaderSettings}><Type size={18} />样式设置</button>
+                    <button type="button" class="quick-switch" onclick={useClassicChrome}><Columns2 size={18} />退出极简模式</button>
                   </Popover.Content>
                 </Popover.Root>
               {:else}
@@ -803,10 +798,11 @@
             <Popover.Root bind:open={progressOpen} onOpenChange={(next) => { if (!next) finishProgress(); }}>
               {#if minimalChrome}
                 {@render progressControls(true)}
-                <div class="stats-strip tabular">
+                <Popover.Trigger class="minimal-progress tabular"
+                  aria-label={`进度：${engine.progressPosition}，${engine.percent ?? 0}%`}>
                   <span>{engine.progressPosition} <span class="dot-sep" aria-hidden="true">·</span> {engine.percent ?? 0}%</span>
-                  {#if notesGestureAvailable}<span class="notes-hint">上滑打开笔记</span>{/if}
-                </div>
+                  <ChevronUp size={13} aria-hidden="true" />
+                </Popover.Trigger>
               {:else}
                 <div class="classic-dock-row">
                   <button type="button" class="dock-action" aria-label="目录与全书搜索" onclick={() => openDirectory("toc")}>
@@ -821,7 +817,8 @@
                     disabled={changingTheme} onclick={() => void toggleDayNight()}>
                     {@render themeIcon(21)}<span>{resolvedTheme === "dark" ? "日间" : "夜间"}</span>
                   </button>
-                  <button type="button" class="dock-action" aria-label="排版与主题设置" onclick={openReaderSettings}>
+                  <button type="button" class="dock-action" bind:this={classicSettingsTrigger}
+                    aria-label="排版与主题设置" onclick={openReaderSettings}>
                     <Type size={21} /><span>样式</span>
                   </button>
                 </div>
@@ -917,7 +914,7 @@
   <!-- C2 Reader Settings Dialog -->
   <ReaderSettingsDialog
     bind:open={settingsOpen}
-    onClosed={() => (lastOverlayClosedAt = Date.now())}
+    onClosed={finishReaderSettings}
     {engine}
     bookTitle={book.title}
     portalTarget={readerRoot}
@@ -1501,16 +1498,8 @@
     flex: none;
   }
 
-  .quick-percent {
-    margin-inline-start: auto;
-    color: var(--ink-secondary);
-    font-variant-numeric: tabular-nums;
-  }
-
   .quick-switch {
     color: var(--accent);
-    /* A permanent separator, independent of press or focus. */
-    box-shadow: inset 0 1px 0 var(--bg-well-active);
   }
 
   .island-chapter {
@@ -1639,8 +1628,36 @@
     text-overflow: ellipsis;
   }
 
-  .notes-hint {
-    color: var(--accent);
+  .reader-controls[data-chrome="minimal"] .bottom-island {
+    gap: 0;
+  }
+
+  .bottom-island :global(.minimal-progress) {
+    display: inline-flex;
+    align-items: center;
+    align-self: center;
+    gap: 5px;
+    min-height: 24px;
+    max-width: 100%;
+    padding-inline: 12px;
+    border-radius: var(--radius-pill);
+    color: var(--ink-secondary);
+    font-size: 12px;
+  }
+
+  .bottom-island :global(.minimal-progress > span) {
+    text-overflow: ellipsis;
+    overflow: hidden;
+    white-space: nowrap;
+  }
+
+  .bottom-island :global(.minimal-progress > svg) {
+    flex: none;
+  }
+
+  .bottom-island :global(.minimal-progress:is(:hover, [aria-expanded="true"])) {
+    background: var(--bg-well);
+    color: var(--ink-primary);
   }
 
   .dot-sep {
