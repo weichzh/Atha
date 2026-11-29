@@ -895,7 +895,12 @@ if ($null -ne $resolvedBook) {
 
     $importXPath = "//node[@package='$package' and @class='android.widget.Button' and @text='导入']"
     $fileXPath = "//node[@package='$documentsPackage' and @resource-id='android:id/title' and @text='$remoteName']/.."
-    $bookXPath = "//node[@package='$package' and @text='书籍']//node[@class='android.widget.Button' and @clickable='true' and not(starts-with(@text,'从书架移除'))][1]"
+    $catalogBooksXPath = "//node[@package='$package' and (@text='全部藏书' or @content-desc='全部藏书')]//node[@class='android.widget.Button' and @clickable='true' and (normalize-space(@text)!='' or normalize-space(@content-desc)!='')]"
+    $bookXPath = "($catalogBooksXPath)[1]"
+    if ($VerifyLibraryShelfUi) {
+        # This scenario always starts with an isolated, clean catalog and imports one fixture.
+        $bookXPath = "($catalogBooksXPath)[last()=1]"
+    }
     $shelfPssKiB = if ($bookFormat -eq 'cbz' -or $VerifyMarkdownText) {
         Get-AppPssKiB -ProcessId $firstLaunch.ProcessId
     }
@@ -1263,10 +1268,12 @@ if ($null -ne $resolvedBook) {
         Invoke-Adb shell input keyevent 111 | Out-Null
         Wait-UiNode -XPath $bookXPath | Out-Null
 
+        $shelfButton = "//node[@package='$package' and (@class='android.widget.Button' or @class='android.widget.ToggleButton') and @clickable='true']"
         foreach ($sortName in @('进度', '作者', '书名')) {
-            $sortXPath = "//node[@package='$package' and @class='android.widget.Button' and @text='$sortName' and @clickable='true']"
+            $sortXPath = "$shelfButton[(@text='$sortName' or @content-desc='$sortName')]"
             Assert-UiNodeTouchTarget -XPath $sortXPath
             Invoke-UiNode -XPath $sortXPath
+            Wait-UiNode -XPath "$sortXPath[@checked='true']" -Stage 'shelf-sort-selected' | Out-Null
             Wait-UiNode -XPath $bookXPath | Out-Null
             Assert-AppHealthy -ExpectedProcessId $shelfLaunch.ProcessId
         }
@@ -1275,7 +1282,6 @@ if ($null -ne $resolvedBook) {
         Start-Sleep -Seconds 2
         Save-UiScreenshot -Name 'library-android-default'
 
-        $shelfButton = "//node[@package='$package' and @class='android.widget.Button' and @clickable='true']"
         $selectXPath = "$shelfButton[(@text='选择' or @content-desc='选择')]"
         $selectAllXPath = "$shelfButton[@text='全选']"
         $doneXPath = "$shelfButton[(@text='完成' or @text='退出选择' or @content-desc='退出选择')]"
@@ -1308,7 +1314,7 @@ if ($null -ne $resolvedBook) {
             throw 'Android shelf UI logs exposed picker, book, or search details.'
         }
         $libraryShelfUiResult = 'passed'
-        $libraryShelfOrderingResult = 'not-asserted-single-book-emulator'
+        $libraryShelfOrderingResult = 'selected-control-verified-single-book'
     }
 
     $evidenceDirectory = Join-Path $repoRoot 'artifacts/local/android'

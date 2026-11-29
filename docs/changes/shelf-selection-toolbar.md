@@ -56,7 +56,7 @@ none
 
 ## Review
 
-待父任务安排独立审查。
+Astra 独立审查 `538068ea` 后准入 Linux／PCT 复验。审查发现专用 AVD 的书目定位器仍指向已删除的旧区域，且仅凭书目存在不能证明排序已选中；已改用「全部藏书」中唯一夹具和选中控件断言。通过 PowerShell AST 及脱离设备的 XML 正反例；未运行 AVD。
 
 ## Evidence And Residual Risks
 
