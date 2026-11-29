@@ -986,6 +986,11 @@ async function run() {
       return;
     }
 
+    if (process.argv.includes("--reader-workspace")) {
+      await verifyReaderWorkspaceNavigation(browser, previewUrl);
+      return;
+    }
+
     if (!shelfEntryOnly) {
       await verifyReadingMemoryRecent(browser, previewUrl);
       await verifyReaderWorkspaceNavigation(browser, previewUrl);

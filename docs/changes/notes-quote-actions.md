@@ -20,6 +20,7 @@ none
 
 - 已保存的根引文是实际可点、可触摸和可用键盘激活的回跳入口；待发草稿仍为静态摘录。
 - 使用该根消息的当前 canonical Locator。笔记遮住或隐藏正文时，成功回跳直接显露原文；并排可见时保留工作区。
+- 回看原文期间保留当前对话和未发送内容。再次打开笔记直接回到该对话；不自动发送或写入草稿，主动关闭与离开阅读器的行为不变。
 - 历史快照只从同一根引文的更多菜单打开。只开合菜单不跳页；弹窗显示该根消息的原有存档版本，关闭后焦点回更多按钮。
 - hover、按下、键盘焦点和菜单高亮用填色区分，不画状态框线。
 
@@ -63,14 +64,21 @@ none
 - Evidence level: Linux WebKitGTK 独立 X11 环境。
 - Stop reason: 原生专项通过，进入提审。
 
+- Iteration: 3。Codex 审查发现，回跳时自动关闭工作区会卸载编辑器，丢失未发送的回复或修订。旧候选在 1000 CSS px 回跳后只能重新打开笔记列表，复现失败。
+- Repair: 回看原文时隐藏当前对话但保留其编辑器；再次打开笔记恢复同一对话。真正关闭仍释放编辑器，不增加草稿存储。
+- Validation cases: Chromium 在触屏与中宽分别验证回复目标、可视编辑文本、Markdown 源码及修订目标完整恢复；Linux WebKitGTK 的 `source-return` 复验窄屏显露原文、焦点归还与 Markdown 回复恢复。标注专项与类型检查通过。
+- Remaining delta: 修订审查及统一包 Android 真机验证。
+- Evidence level: Chromium 生产产物、Linux WebKitGTK 独立 X11 环境。
+- Stop reason: 回归通过，交由 Codex 复审。
+
 ## Review
 
-父任务提审，由 GitHub Codex 独立审查。
+GitHub Codex 对 `29da285a` 提出草稿丢失问题，修复与复验见 Iteration 3。
 
 ## Evidence And Residual Risks
 
-基底/候选的截图与运行记录位于 `artifacts/local/notes-quote-actions/{baseline,candidate}/`。复用原有公开工作区多页夹具、可见 Range 断言和标注脚本；无需添加新命令。
+基底/候选的截图与运行记录位于 `artifacts/local/notes-quote-actions/{baseline,candidate}/`。使用 `node reader/app/tests/reader-app.browser.mjs --reader-workspace` 复用公开多页夹具和可见 Range 断言，不运行其他浏览器场景。标注验证沿用其独立入口。
 
-Linux WebKitGTK 隔离窗口复用 `reader:verify -- source-return --application "$app"`。360 CSS px 下，从同章下一页打开「笔记」和原线程；查看历史快照后按 Escape，确认存盘 Locator 未变，焦点返回「更多原文操作」。点击引文后笔记收起，唯一原文高亮实际可见，焦点返回阅读区。收据位于 `artifacts/local/notes-quote-actions/native/source-return.json`。
+Linux WebKitGTK 隔离窗口复用 `reader:verify -- source-return --application "$app"`。360 CSS px 下，从同章下一页打开「笔记」和原线程；快照关闭后 Locator 未变，焦点返回「更多原文操作」。输入未发送的 Markdown 回复，再点引文，唯一原文高亮实际可见，焦点返回阅读区；重开笔记，原回复仍在。收据位于 `artifacts/local/notes-quote-actions/draft-repair/source-return.json`。
 
 宽屏保留对话由 Chromium 验证。PCT-AL10 在同一个统一试装包复验触摸和系统返回。

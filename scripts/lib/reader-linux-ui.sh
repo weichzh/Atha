@@ -978,14 +978,27 @@ return {menu:document.activeElement?.getAttribute("aria-label") === "更多原�
         '.menu and (.modal | not)' 'closing quote history did not return focus to its trigger' >/dev/null
       wait_for_script "$reader_position_script" "$same_quote_locator" \
         'viewing quote history moved the reader' >/dev/null
+      local unsent_quote_reply="$marker-未发送"
+      open_markdown_editor
+      set_text_input '.pane-c .markdown-textarea' "$unsent_quote_reply"
       webdriver_click_element '.pane-c .quote-jump' || die 'could not click the saved quote'
       wait_for_script '
-return {closed:!document.querySelector(".pane-c"), focus:document.activeElement === document.querySelector(".reader-shell")};' \
+return {closed:!document.querySelector(".pane-c")?.getClientRects().length,
+  focus:document.activeElement === document.querySelector(".reader-shell")};' \
         '.closed and .focus' 'quote jump did not reveal the compact reader and return its focus' >/dev/null
       wait_for_script "$reader_highlight_script" "$visible_source_highlight" \
         'clicking the quote did not return to the visible source text' "$note_args" >/dev/null
       capture_public_ui authoring-quote-return
-      say 'saved quote returned from a different page; history stayed in place and restored focus'
+      webdriver_key n || die 'could not resume notes after reading the quoted source'
+      wait_for_script '
+const draft = document.querySelector(".pane-c .markdown-textarea");
+return {restored:draft?.value === arguments[0] && draft.getClientRects().length > 0};' \
+        '.restored' 'quote jump did not preserve the unsent Markdown reply' \
+        "$(jq -cn --arg draft "$unsent_quote_reply" '[$draft]')" >/dev/null
+      webdriver_click_element '.pane-c button[aria-label="关闭笔记工作区"]' || die 'could not close the resumed conversation'
+      wait_for_script "$reader_highlight_script" "$visible_source_highlight" \
+        'closing the resumed conversation hid the original text' "$note_args" >/dev/null
+      say 'saved quote returned from a different page; history restored focus, and notes resumed the draft'
     fi
     viewports=$(jq -cn --argjson prior "$viewports" --argjson requestedWidth "$width" \
       --argjson actualWidth "$(jq .width <<<"$jump")" --argjson page "$(jq .page <<<"$restored")" \
@@ -1003,7 +1016,7 @@ return {memory: Boolean(document.querySelector(".memory-shell")), results: docum
       freshMemoryEmpty:true, selectedPage:$selectedPage, wrongPageRejected:$wrongPageRejected,
       searchHits:2, jumpToSource:true, sameEdition:true, sameSection:true, viewports:$viewports,
       mediumSingleParagraphReply:true, followUpSent:true,
-      compactQuoteReturn:true, quoteHistoryKeptPositionAndFocus:true}')
+      compactQuoteReturn:true, quoteHistoryKeptPositionAndFocus:true, compactQuoteDraftResumed:true}')
 }
 
 verify_single_paragraph_reply() {

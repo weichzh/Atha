@@ -36,7 +36,7 @@
 
   interface Props {
     engine: ReaderEngine;
-    mode: "closed" | "list" | "thread";
+    mode: "closed" | "list" | "thread" | "reading-source";
     selectedRootId: string | null;
     pendingDraft: Awaited<ReturnType<ReaderEngine["captureSelectionDraft"]>>;
     viewportWidth: number;
@@ -112,11 +112,10 @@
   let workspaceEl = $state<HTMLDivElement>();
   let listEl = $state<HTMLElement>();
 
-  const showPaneB = $derived(
-    mode !== "closed" &&
-      (isCompact ? mode === "list" : true),
-  );
-  const showPaneC = $derived(mode === "thread");
+  const viewingSource = $derived(mode === "reading-source");
+  const showPaneB = $derived(mode === "list" || (mode === "thread" && !isCompact));
+  // Keep the live editor and its draft in the same thread while reading the source.
+  const showPaneC = $derived(mode === "thread" || viewingSource);
 
   $effect(() => {
     if (!snapshotOpen && !quoteMenuRootId) return;
@@ -425,6 +424,7 @@
     class:compact={isCompact}
     class:medium={isMediumLandscape}
     class:wide={isWideLandscape}
+    hidden={viewingSource}
     bind:this={workspaceEl}
   >
     {#if showPaneB}
@@ -933,6 +933,10 @@
 
   .workspace-overlay.medium {
     flex: none;
+  }
+
+  .workspace-overlay[hidden] {
+    display: none;
   }
 
   .pane-b,

@@ -266,6 +266,21 @@ async function verifyAtWidth(browser, url, width, height, threePanes, verifyRetu
       }
       const jump = thread.getByRole("button", { name: `跳回原文：${quote}`, exact: true });
       if (touch || threePanes) await verifyQuoteMenu(page, thread, jump, width, touch, later);
+      const draft = "未发送：再读一次原文。";
+      const composer = thread.locator(".ProseMirror");
+      const markdown = thread.getByRole("textbox", { name: "Markdown 源码" });
+      if (!threePanes) {
+        await thread.getByRole("button", { name: "消息操作" }).first().click();
+        await page.getByRole("menuitem", { name: touch ? "回复这条消息" : "编辑正文" }).click();
+        if (touch) {
+          await composer.fill(draft);
+          await thread.getByRole("button", { name: "取消回复" }).waitFor();
+        } else {
+          await thread.getByRole("button", { name: "排版工具" }).click();
+          await thread.getByRole("button", { name: "切换 Markdown 源码模式" }).click();
+          await markdown.fill(`**${draft}**\n\n下一段`);
+        }
+      }
       if (touch) await jump.getByText(quote, { exact: true }).tap();
       else if (threePanes) await jump.press("Space");
       else await jump.getByText(quote, { exact: true }).click();
@@ -285,6 +300,19 @@ async function verifyAtWidth(browser, url, width, height, threePanes, verifyRetu
         });
       }
       if (threePanes) {
+        await close();
+        await waitForOriginal(page);
+      } else {
+        assert.equal(await page.evaluate(() => localStorage.getItem("atha.demo.messages.v1").includes("未发送：")), false);
+        await page.keyboard.press("n");
+        await thread.waitFor({ timeout: 2000 });
+        if (touch) {
+          assert.equal(await composer.innerText(), draft);
+          await thread.getByRole("button", { name: "取消回复" }).waitFor();
+        } else {
+          assert.equal(await markdown.inputValue(), `**${draft}**\n\n下一段`);
+          await thread.getByRole("button", { name: "保存修订" }).waitFor();
+        }
         await close();
         await waitForOriginal(page);
       }

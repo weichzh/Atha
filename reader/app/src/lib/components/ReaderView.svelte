@@ -19,7 +19,7 @@
     X,
   } from "@lucide/svelte";
   import { Dialog, Popover, Slider } from "bits-ui";
-  import { onDestroy, onMount, tick, untrack } from "svelte";
+  import { onDestroy, onMount, tick, untrack, type ComponentProps } from "svelte";
   import { fade, scale } from "svelte/transition";
   import { prefersReducedMotion as reducedMotion } from "svelte/motion";
   import { cubicOut } from "svelte/easing";
@@ -94,7 +94,8 @@
   let bookSearchInput = $state("");
 
   // Notes Workspace C1 state
-  let notesMode = $state<"closed" | "list" | "thread">("closed");
+  let notesMode = $state<ComponentProps<typeof NotesWorkspace>["mode"]>("closed");
+  const notesVisible = $derived(notesMode === "list" || notesMode === "thread");
   let selectedRootId = $state<string | null>(null);
   let focusThread = $state(false);
   let pendingDraft = $state<Awaited<ReturnType<ReaderEngine["captureSelectionDraft"]>>>(null);
@@ -177,7 +178,7 @@
   const readerOverlayOpen = $derived(progressOpen || settingsOpen || directoryOpen || dictOpen ||
     Boolean(engine.activeFootnote || engine.footnotePending || lightboxPayload || pendingDeleteRootId));
   const showRunningMatter = $derived(engine.firstScreenReady && !engine.error &&
-    !chromeOpen && !readerOverlayOpen && notesMode === "closed");
+    !chromeOpen && !readerOverlayOpen && !notesVisible);
   const quiet = $derived(!entryBlocked && showRunningMatter);
   const pullArmed = $derived(swipeY >= pullThreshold);
   const swipeUpArmed = $derived(-swipeY >= notesThreshold);
@@ -204,7 +205,7 @@
     const bodyReady = !entryBlocked && engine.firstScreenReady && !engine.error &&
       !settingsOpen && !directoryOpen && !dictOpen && !engine.activeFootnote && !lightboxPayload &&
       !pendingDeleteRootId;
-    syncSystemBarsMode(bodyReady && !chromeOpen && notesMode === "closed", resolvedTheme === "dark");
+    syncSystemBarsMode(bodyReady && !chromeOpen && !notesVisible, resolvedTheme === "dark");
     // A stored highlight is an Atha affordance, not an active WebView text selection.
     setNativeSelectionSuppressed(
       bodyReady && !hideReaderA && !pendingDraft && Boolean(engine.selection && !engine.selection.existingRootId),
@@ -462,12 +463,12 @@
 
   function openNotesList() {
     hideChrome();
-    if (notesMode === "closed") {
+    if (notesMode === "reading-source") {
+      notesMode = "thread";
+    } else if (notesMode === "closed") {
       notesMode = "list";
     } else {
-      notesMode = "closed";
-      focusThread = false;
-      pendingDraft = null;
+      closeNotesWorkspace();
     }
   }
 
@@ -481,7 +482,7 @@
     const selected = selectedRootId;
     if (await engine.jumpToLocator(canonicalLocator) &&
       notesMode === "thread" && selectedRootId === selected && (isCompact || hideReaderA)) {
-      closeNotesWorkspace();
+      notesMode = "reading-source";
       readerShell?.focus({ preventScroll: true });
     }
   }
@@ -558,14 +559,12 @@
       quickActionsOpen = false;
     } else if (engine.selection) {
       engine.clearSelection();
-    } else if (notesMode !== "closed") {
+    } else if (notesVisible) {
       if (notesMode === "thread" && isCompact) {
         notesMode = "list";
         pendingDraft = null;
       } else {
-        notesMode = "closed";
-        focusThread = false;
-        pendingDraft = null;
+        closeNotesWorkspace();
       }
     } else if (chromeOpen) {
       hideChrome();
