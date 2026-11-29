@@ -63,16 +63,17 @@ mise run reader:verify -- source-return --application "$app"
 - Review findings: 基线 `beb85cc3` 的普通工具条仍显示动作文字和「对话」强调色；Chromium 149 在 320 CSS px、左右安全区分别为 52 / 40 CSS px 时，第四项复制被遮掉一部分。Android 菜单夹具在基线切入记忆时也因未 mock `list_library_books` 而报错。
 - Repair: 复用 Lucide、原浮层定位与全局焦点／按下状态；图标 18 CSS px、按钮桌面 36 / 粗指针 44 CSS px。按钮用原名称作为 `aria-label` 和桌面提示；保留复制的主指针防塌缩。Linux 驱动改用准确的可访问名称；Android 菜单夹具的两个书架 API 共享同一测试书列表。
 - Validation cases: 基线两项回归分别在图标名称／显示文字、320 宽第四个命中目标处失败；候选均转绿。实际渲染的新选区无默认高亮，已标注保留删除。鼠标查词、对话草稿放弃、标注保存、已有标注回跳／删除、宿主返回、Tab 顺序及 Enter 写入 Chromium 剪贴板通过；粗指针四项可达，触控复制的拒绝／重试、重选竞态与显式换行通过。Android 菜单路由、Linux 词典驱动预检、互动单测与 Svelte 类型、Vite 生产构建、Shell 语法和工作流门通过。
-- Remaining delta: 独立审查、Linux WebKitGTK 真壳与系统剪贴板；Android 原生手柄、返回与外部粘贴留到统一候选。
+- Remaining delta: GitHub Codex 审查；Android 原生手柄、返回与外部粘贴留到统一候选。
 - Evidence level: 本地 Chromium（浏览器真实剪贴板；Android IPC 为 mock）、源码、静态与定向单测。
 - Stop reason: 把本地候选交父任务安排原生验收和提审。
 
 ## Review
 
 - 与 #41 `aa0901bb`、#45 `0cc3d2fb`、#48 `0d67be7a` 分别试合，无文本冲突。累计试合时只有 #41 与 #45 本身在 `docs/ACTIVE.md` 的插入冲突；保留两个指针后 #48 可自动合并。#41 同触阅读 UI 文档与标注夹具，集成时复验菜单和设置后的返回；#45 影响原文定位，#48 扩展同一 `source-return` 驱动，合成候选复用该场景同时覆盖新按钮选择器和回跳。
-- 独立审查待父任务安排。
+- 按 GitHub Flow 交 GitHub Codex 审查；Android 真机随整批合成候选验收。
 
 ## Evidence And Residual Risks
 
 - 红绿日志及 320 截图在 `artifacts/local/reader-selection-icon-toolbar/`；两种工具条及键盘焦点截图在 `artifacts/local/reader-annotation/`。
+- 同一份 Linux WebKitGTK 候选（代码 `a1af2531`）通过 `clipboard` 与 `source-return`。从隔离 X11 剪贴板读回的文本与实际选区一致；在 Wayland 用原创 EPUB 保存消息、回复并回到实际可见原文，360、1000、1600 CSS px 均通过。两个场景的 AppLog 隐私检查通过。收据见 `artifacts/local/reader-selection-icon-toolbar/native/`。
 - 直接扩展已有标注夹具测真实鼠标和键盘，复用 Android 复制夹具同时测窄屏命中、写入失败／重试及异步选区竞态；Linux 继续共用原 EPUB、鼠标驱动与候选产物，不重复建设单独的工具条 runner。
