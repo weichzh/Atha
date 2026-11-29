@@ -51,10 +51,11 @@ function scrollSwipeDirection(startY, endY, atStart, atEnd) {
  * @typedef {(phase: "move" | "end" | "cancel", deltaY: number) => void} VerticalSwipe
  * @param {{reader: any, content: any, navigation: any, pagination: any,
  *   onCenter: (point: {clientX: number, clientY: number}, contentAction: boolean) => void,
+ *   onTextTap?: (point: {clientX: number, clientY: number}) => boolean,
  *   beginVerticalSwipe?: () => VerticalSwipe | undefined,
  *   assert: (condition: boolean, code: string) => void, fail: (code: string) => void}} options
  */
-export function createInteraction({ reader, content, navigation, pagination, onCenter, beginVerticalSwipe, assert, fail }) {
+export function createInteraction({ reader, content, navigation, pagination, onCenter, onTextTap, beginVerticalSwipe, assert, fail }) {
   const wheel = createWheelDetector();
   const counts = {
     keyboard: 0,
@@ -447,7 +448,7 @@ export function createInteraction({ reader, content, navigation, pagination, onC
       cancelVerticalSwipe(start);
       const deltaY = event.clientY - start.y;
       if (start.type !== "touch" && Math.hypot(event.clientX - start.x, deltaY) <= CLICK_DRIFT) {
-        onCenter(event, start.contentAction);
+        handleCenterTap(event, event, start.contentAction);
       }
       return;
     }
@@ -478,6 +479,9 @@ export function createInteraction({ reader, content, navigation, pagination, onC
       suppressCompatibilityClick(event);
       return;
     }
+    // A short tap directly on an annotation wins over the page-edge shortcut.
+    // Links, media, native selection and drags were handled above.
+    if (claimTextTap(event, event, start.contentAction)) return;
     const ratio = (event.clientX - start.rect.left) / start.rect.width;
     const kind = start.type === "mouse" ? "mouse" : "touch";
     if (ratio < 0.35) {
@@ -487,6 +491,14 @@ export function createInteraction({ reader, content, navigation, pagination, onC
       suppressCompatibilityClick(event);
       run(1, kind);
     } else if (!start.media && !start.table) onCenter(event, start.contentAction);
+  }
+
+  function claimTextTap(event, point, contentAction) {
+    return !contentAction && onTextTap && event.composedPath().includes(content.book) && onTextTap(point);
+  }
+
+  function handleCenterTap(event, point, contentAction) {
+    if (!claimTextTap(event, point, contentAction)) onCenter(point, contentAction);
   }
 
   function onCompatibilityEventCapture(event) {
@@ -563,7 +575,7 @@ export function createInteraction({ reader, content, navigation, pagination, onC
     else if (
       performance.now() - start.startedAt < TOUCH_HOLD_MS &&
       Math.hypot(point.clientX - start.x, point.clientY - start.y) <= CLICK_DRIFT
-    ) onCenter(point, Boolean(matchingPath(event, "img[role='button'], table, pre, svg")));
+    ) handleCenterTap(event, point, Boolean(matchingPath(event, "img[role='button'], table, pre, svg")));
   }
 
   function onTouchMove(event) {

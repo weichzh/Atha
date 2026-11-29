@@ -846,12 +846,6 @@
       onDiscuss={() => void handleDiscussSelection()}
       onLookup={() => void handleLookupSelection()}
       onCopy={() => void handleCopySelection()}
-      onReselect={engine.selection.existingRootId
-        ? () => {
-            engine.clearSelection();
-            engine.refreshMessages();
-          }
-        : undefined}
       onDelete={engine.selection.existingRootId
         ? () => {
             pendingDeleteRootId = engine.selection?.existingRootId ?? null;

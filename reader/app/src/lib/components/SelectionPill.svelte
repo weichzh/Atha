@@ -1,6 +1,6 @@
 <script lang="ts">
   import { autoUpdate, computePosition, flip, offset, shift } from "@floating-ui/dom";
-  import { BookOpen, Copy, Highlighter, MessageSquarePlus, RefreshCw, Trash2 } from "@lucide/svelte";
+  import { BookOpen, Copy, Highlighter, MessageSquarePlus, Trash2 } from "@lucide/svelte";
   import { prefersReducedMotion as reducedMotion } from "svelte/motion";
   import { scale } from "svelte/transition";
   import { cubicOut } from "svelte/easing";
@@ -12,7 +12,6 @@
     onDiscuss: () => void;
     onLookup: () => void;
     onCopy: () => void;
-    onReselect?: () => void;
     onDelete?: () => void;
   }
 
@@ -22,7 +21,6 @@
     onDiscuss,
     onLookup,
     onCopy,
-    onReselect,
     onDelete,
   }: Props = $props();
 
@@ -71,12 +69,6 @@
       <MessageSquarePlus size={15} />
       <span>对话</span>
     </button>
-    {#if onReselect}
-      <button type="button" class="cap-btn" onclick={onReselect}>
-        <RefreshCw size={15} />
-        <span>更新</span>
-      </button>
-    {/if}
     <button type="button" class="cap-btn" onclick={onLookup}>
       <BookOpen size={15} />
       <span>查词</span>
