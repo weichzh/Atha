@@ -1,0 +1,304 @@
+import assert from "node:assert/strict";
+import { mkdir } from "node:fs/promises";
+import { join } from "node:path";
+import { buildDemoMessageSeed } from "../src/lib/data/demo-seed.ts";
+
+const editionId = "a".repeat(64);
+const rootId = "1".repeat(32);
+const replyId = "2".repeat(32);
+const missingId = "3".repeat(32);
+const title = "潮间带观测手记";
+const missingTitle = "旧版航海手记";
+const query = "潮汐线";
+const selectedText = "涨潮时，北岸的石阶仍然露出水面。";
+const replyText = "北岸的风向与湿度观察。".repeat(18) + "潮汐线每日让水位一日两次越过台阶，需再测一次。";
+const missingText = "潮汐线旧稿：渡口更靠北。";
+
+async function verifyAndroidMemory(browser, url, evidenceDir) {
+  const page = await browser.newPage({
+    viewport: { width: 320, height: 640 },
+    deviceScaleFactor: 1,
+    hasTouch: true,
+    isMobile: true,
+    userAgent: "Atha Android browser test",
+    reducedMotion: "reduce",
+  });
+  page.setDefaultTimeout(5000);
+  const errors = [];
+  page.on("pageerror", error => errors.push(error.message));
+  const [sampleCapture] = Object.values(buildDemoMessageSeed().captures)[0];
+  await page.addInitScript((fixture) => {
+    const { editionId, rootId, replyId, missingId, title, missingTitle, query,
+      selectedText, replyText, missingText, sampleCapture } = fixture;
+    const root = {
+      messageId: rootId, rootMessageId: rootId, conversationId: "4".repeat(32), editionId, title,
+      authors: [], section: "ch1", canonicalLocator: "{}", selectedText, text: "", updatedAt: 1_700_000_000_000,
+    };
+    const reply = { ...root, messageId: replyId, text: replyText, updatedAt: root.updatedAt + 60000 };
+    const missing = {
+      ...root, messageId: missingId, rootMessageId: missingId, conversationId: "5".repeat(32),
+      editionId: "b".repeat(64), title: missingTitle, text: missingText, updatedAt: reply.updatedAt + 60000,
+    };
+    const capture = (hit, text, current = true) => ({
+      ...sampleCapture, current, source: { ...sampleCapture.source, id: hit.messageId + String(current) },
+      snapshot: { ...sampleCapture.snapshot, fragmentHtml: `<p>${text}</p>`, resources: [] },
+    });
+    const calls = { queries: [], copies: [], pending: {}, failCopy: false, failSearch: true };
+    window.memoryFixture = calls;
+    window.AthaSystemBars = { onmessage: null, postMessage() {} };
+    localStorage.setItem("atha.reader.statistics.v1", JSON.stringify({
+      schema: 1, days: [{ date: "2026-08-13", durationMs: 90000 }],
+      books: [{ contentVersion: editionId, durationMs: 90000, lastReadDate: "2026-08-13" }],
+    }));
+    window.__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener() {} };
+    window.__TAURI_INTERNALS__ = {
+      metadata: { currentWindow: { label: "main" }, currentWebview: { label: "main" } },
+      transformCallback: () => 1,
+      unregisterCallback() {},
+      async invoke(command, args) {
+        switch (command) {
+          case "list_library_books": return [{
+            id: editionId, title, authors: [], prepared: true, hasCover: false, hasCustomCover: false, importedAt: 0,
+          }];
+          case "pending_library_book_deletions": return [];
+          case "plugin:event|listen": return 1;
+          case "reading_memory_search": {
+            calls.queries.push(args);
+            if (args.query === "迟到请求") {
+              return new Promise(resolve => { calls.pending.search = () => resolve([root]); });
+            }
+            if (args.query === "" || args.query === " ") {
+              if (args.filter === "annotation") return [root];
+              if (args.filter === "conversation") return [missing, reply];
+              return [missing, reply, root];
+            }
+            if (args.query === query) {
+              if (calls.failSearch) {
+                calls.failSearch = false;
+                throw "fixture-search-failed";
+              }
+              if (args.filter === "annotation") return [];
+              return args.sort === "recent" ? [missing, reply] : [reply, missing];
+            }
+            return [];
+          }
+          case "reading_memory_source_captures":
+            if (args.rootMessageId === rootId) {
+              return new Promise(resolve => {
+                calls.pending.snapshot = () => resolve([capture(root, "这条旧请求应被忽略")]);
+              });
+            }
+            return [capture(missing, "这是缺书的当前快照"), capture(missing, "这是缺书的历史快照", false)];
+          case "plugin:clipboard-manager|write_text":
+            calls.copies.push(args.text);
+            if (calls.failCopy) throw "fixture-clipboard-failed";
+            return null;
+          case "plugin:clipboard-manager|read_text":
+            throw new Error("Memory must not read the clipboard");
+          default: return null;
+        }
+      },
+    };
+  }, { editionId, rootId, replyId, missingId, title, missingTitle, query, selectedText, replyText, missingText, sampleCapture });
+
+  const tab = name => page.getByRole("tab", { name, exact: true });
+  const memory = page.getByRole("main", { name: "记忆" });
+  const search = memory.getByRole("searchbox");
+  const sort = memory.getByRole("combobox", { name: "记忆排序" });
+  const ids = () => memory.locator(".hit-row").evaluateAll(rows => rows.map(row => row.dataset.messageId));
+  const row = id => memory.locator(`[data-message-id="${id}"]`);
+  const ready = () => page.locator('.memory-hits[aria-busy="false"]').waitFor();
+  const filter = name => memory.getByRole("group", { name: "记忆筛选" }).getByRole("button", { name });
+  const take = name => page.screenshot({ path: join(evidenceDir, `${name}.png`), animations: "disabled" });
+  const nav = page.getByRole("navigation", { name: "主导航" });
+  const select = () => memory.getByRole("button", { name: "选择记忆" }).click();
+  const finish = () => memory.getByRole("button", { name: "退出选择" }).click();
+  const copy = memory.getByRole("button", { name: "复制所选" });
+  try {
+    await page.goto(url);
+    for (const width of [320, 360, 390, 1440]) {
+      await page.setViewportSize({ width, height: width === 320 ? 640 : 844 });
+      const shelf = page.getByRole("main", { name: "书架" });
+      const measure = async (scope, toggle) => {
+        const [heading, input, control] = await Promise.all([
+          scope.getByRole("heading", { level: 1 }).boundingBox(),
+          scope.getByRole("searchbox").boundingBox(),
+          scope.locator(toggle).boundingBox(),
+        ]);
+        return { left: heading.x, headingY: heading.y, headingHeight: heading.height,
+          searchX: input.x, searchY: input.y, searchHeight: input.height,
+          controlY: control.y, controlHeight: control.height, controlRight: control.x + control.width };
+      };
+      const baseline = await measure(shelf, ".select-trigger");
+      await tab("记忆").click();
+      await ready();
+      assert.deepEqual(await measure(memory, ".select-trigger"), baseline, `${width}px matches shelf toolbar`);
+      assert.ok(await search.evaluate(el => [el, el.closest(".search-pill")].every(node =>
+        getComputedStyle(node).borderTopWidth === "0px" && getComputedStyle(node).boxShadow === "none")));
+      const refine = memory.locator(".refine-bar");
+      const before = await refine.boundingBox();
+      await select();
+      await copy.waitFor();
+      assert.deepEqual(await refine.boundingBox(), before, `${width}px selection must not move filters`);
+      assert.ok(await memory.locator('input[type="search"]').evaluate(el => {
+        el.focus();
+        return el.closest(".search-field")?.inert && document.activeElement !== el;
+      }), "collapsed search is inert");
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+      await finish();
+      await tab("书架").click();
+    }
+
+    await tab("记忆").click();
+    await ready();
+    assert.equal(await sort.inputValue(), "recent");
+    assert.deepEqual(await ids(), [missingId, replyId, rootId]);
+    assert.ok(await memory.getByRole("region", { name: "最近阅读" }).getByRole("button", { name: new RegExp(title) }).isVisible());
+    const detailed = memory.getByRole("button", { name: "切换到简约视图" });
+    assert.equal(await detailed.getAttribute("data-view"), "detailed");
+    await take("1440-detailed");
+    await detailed.click();
+    const compact = memory.getByRole("button", { name: "切换到详细视图" });
+    assert.equal(await compact.getAttribute("data-view"), "compact");
+    assert.equal(await row(replyId).locator(".hit-note").count(), 0);
+    assert.ok(await row(replyId).locator("time").isVisible());
+
+    // One input burst should run only its final query; the issued request may still complete late.
+    await search.evaluate(el => {
+      el.value = "不应发出";
+      el.dispatchEvent(new InputEvent("input", { bubbles: true }));
+      el.value = "迟到请求";
+      el.dispatchEvent(new InputEvent("input", { bubbles: true }));
+    });
+    await page.waitForFunction(() => window.memoryFixture.pending.search);
+    assert.ok(await page.evaluate(() => !window.memoryFixture.queries.some(args => args.query === "不应发出")));
+    await search.fill("短词");
+    await ready();
+    assert.equal(await sort.inputValue(), "recent");
+    assert.ok(await sort.isDisabled(), "LIKE results have no FTS rank");
+    await search.fill(query);
+    await memory.getByText("暂时无法读取记忆。", { exact: true }).waitFor();
+    await memory.getByRole("button", { name: "重试" }).click();
+    await ready();
+    assert.equal(await sort.inputValue(), "relevance");
+    assert.deepEqual(await ids(), [replyId, missingId]);
+    await page.evaluate(() => window.memoryFixture.pending.search());
+    assert.deepEqual(await ids(), [replyId, missingId], "a stale search may not replace the current result");
+    assert.match(await row(replyId).locator(".hit-snippet").textContent(), /潮汐线/);
+    await sort.selectOption("recent");
+    await ready();
+    assert.deepEqual(await ids(), [missingId, replyId]);
+    await filter("标注").click();
+    await memory.getByText("没有符合条件的记忆。").waitFor();
+    await memory.getByRole("button", { name: "清空搜索" }).click();
+    await ready();
+    assert.deepEqual(await ids(), [rootId]);
+    await filter("全部").click();
+    await ready();
+
+    await page.setViewportSize({ width: 320, height: 640 });
+    await select();
+    await row(replyId).getByRole("checkbox").check();
+    assert.equal(await row(rootId).getByRole("checkbox").isChecked(), false, "reply and root have independent identities");
+    await memory.getByRole("button", { name: "全选", exact: true }).click();
+    await memory.getByText("已选 3 条", { exact: true }).waitFor();
+    await filter("对话").click();
+    await ready();
+    await memory.getByText("已选 2 条", { exact: true }).waitFor();
+    await filter("全部").click();
+    await ready();
+    assert.equal(await row(rootId).getByRole("checkbox").isChecked(), false);
+    await page.evaluate(() => { window.memoryFixture.failCopy = true; });
+    await copy.click();
+    await memory.getByText("复制失败，请重试。", { exact: true }).waitFor();
+    await memory.getByText("已选 2 条", { exact: true }).waitFor();
+    await take("320-compact-selection");
+    await page.evaluate(() => { window.memoryFixture.failCopy = false; });
+    await copy.click();
+    await memory.getByText("已复制 2 条", { exact: true }).waitFor();
+    const expectedCopy = `${missingTitle}\n${selectedText}\n${missingText}\n\n${title}\n${selectedText}\n${replyText}`;
+    assert.deepEqual(await page.evaluate(() => window.memoryFixture.copies), [expectedCopy, expectedCopy]);
+
+    const host = { top: 16, right: 0, left: 0, bottom: 20, hostWidth: 320, hostHeight: 640, imeVisible: false };
+    const send = msg => page.evaluate(geometry => window.AthaSystemBars.onmessage({ data: JSON.stringify(geometry) }), msg);
+    await send(host);
+    await memory.getByRole("button", { name: "展开搜索" }).tap();
+    await page.waitForFunction(() => document.activeElement?.matches('.memory-shell input[type="search"]'));
+    await page.setViewportSize({ width: 320, height: 420 });
+    await send({ ...host, bottom: 0, imeVisible: true });
+    await nav.waitFor({ state: "hidden" });
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send("Input.imeSetComposition", { text: query, selectionStart: query.length, selectionEnd: query.length });
+    await cdp.send("Input.insertText", { text: query });
+    await ready();
+    assert.equal(await search.inputValue(), query);
+    assert.ok(await search.evaluate(el => el === document.activeElement && el.getBoundingClientRect().bottom < innerHeight));
+    await take("320-android-ime");
+    await send(host);
+    assert.equal(await nav.isVisible(), false, "bridge close alone must not expose nav over the shrunken viewport");
+    await page.setViewportSize({ width: 320, height: 640 });
+    await nav.waitFor();
+    assert.equal(await search.inputValue(), query);
+    assert.equal(await search.evaluate(el => el === document.activeElement), false);
+    await memory.getByRole("button", { name: "收起搜索" }).click();
+    await memory.getByText("已选 2 条", { exact: true }).waitFor();
+    await finish();
+    assert.equal(await search.inputValue(), query);
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    await send({ ...host, hostWidth: 390, hostHeight: 844 });
+    await memory.getByRole("button", { name: "清空搜索" }).click();
+    await ready();
+    await row(rootId).getByRole("button", { name: "历史快照" }).click();
+    const dialog = page.getByRole("dialog", { name: "原文历史快照" });
+    await dialog.getByText("正在读取存档快照…").waitFor();
+    await page.keyboard.press("Escape");
+    await dialog.waitFor({ state: "hidden" });
+    assert.ok(await row(rootId).getByRole("button", { name: "历史快照" }).evaluate(el => el === document.activeElement));
+    assert.equal(await row(missingId).getByRole("button", { name: "跳回原书" }).count(), 0);
+    await row(missingId).getByRole("button", { name: "历史快照" }).click();
+    await dialog.getByText("这是缺书的当前快照").waitFor();
+    await dialog.getByText("这是缺书的历史快照").waitFor();
+    await page.evaluate(() => window.memoryFixture.pending.snapshot());
+    assert.equal(await dialog.getByText("这条旧请求应被忽略").count(), 0);
+    assert.equal(await dialog.getByText(missingTitle, { exact: true }).count(), 1);
+    await take("390-missing-snapshot");
+    assert.deepEqual(errors, []);
+  } finally {
+    await page.close();
+  }
+}
+
+async function verifyBrowserClipboardAndRecent(browser, url, evidenceDir) {
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  await context.grantPermissions(["clipboard-read", "clipboard-write"], { origin: new URL(url).origin });
+  const page = await context.newPage();
+  page.setDefaultTimeout(6000);
+  try {
+    await page.goto(url);
+    await page.getByRole("tab", { name: "记忆" }).click();
+    const memory = page.getByRole("main", { name: "记忆" });
+    await memory.locator(".hit-row").first().waitFor();
+    const recent = memory.getByRole("region", { name: "最近阅读" }).getByRole("button").first();
+    await page.screenshot({ path: join(evidenceDir, "390-demo-detailed.png"), animations: "disabled" });
+    await recent.click();
+    await page.locator(".reader-root[data-screen-ready=true]").waitFor();
+    assert.equal(await page.evaluate(() => window.__athaHandleBack()), true);
+    await recent.waitFor();
+    const first = memory.locator(".hit-row").first();
+    const expected = (await first.locator(".hit-book, .hit-quote, .hit-note").allTextContents()).join("\n");
+    await memory.getByRole("button", { name: "选择记忆" }).click();
+    await first.getByRole("checkbox").check();
+    await memory.getByRole("button", { name: "复制所选" }).click();
+    await memory.getByText("已复制 1 条", { exact: true }).waitFor();
+    assert.equal(await page.evaluate(() => navigator.clipboard.readText()), expected);
+  } finally {
+    await context.close();
+  }
+}
+
+export async function verifyMemoryPage(browser, url, evidenceDir) {
+  await mkdir(evidenceDir, { recursive: true });
+  await verifyAndroidMemory(browser, url, evidenceDir);
+  await verifyBrowserClipboardAndRecent(browser, url, evidenceDir);
+}

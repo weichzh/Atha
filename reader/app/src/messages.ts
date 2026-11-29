@@ -114,6 +114,9 @@ export interface MessageSearchHit {
   text: string;
 }
 
+export type ReadingMemoryFilter = "all" | "annotation" | "conversation";
+export type ReadingMemorySort = "relevance" | "recent";
+
 export interface ReadingMemoryHit {
   messageId: string;
   rootMessageId: string;
@@ -225,8 +228,8 @@ export const messageClient = Object.freeze({
 });
 
 export const readingMemoryClient = Object.freeze({
-  search: (query: string) =>
-    invoke<ReadingMemoryHit[]>("reading_memory_search", { query }),
+  search: (query: string, filter?: ReadingMemoryFilter, sort?: ReadingMemorySort) =>
+    invoke<ReadingMemoryHit[]>("reading_memory_search", { query, filter, sort }),
   sourceCaptures: (rootMessageId: string) =>
     invoke<SourceCaptureView[]>("reading_memory_source_captures", { rootMessageId }),
   snapshotResource: (sourceId: string, sourcePath: string) =>

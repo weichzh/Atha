@@ -270,8 +270,21 @@ impl MessageStore {
         &self,
         query: &str,
     ) -> Result<Vec<ReadingMemoryHit>, MessageError> {
-        let (source, filter, order, term) = if query.trim().is_empty() {
-            ("message m", "", "m.updated_at_ms DESC, m.id", None)
+        self.reading_memory_search_with(
+            query,
+            ReadingMemoryFilter::All,
+            ReadingMemorySort::Relevance,
+        )
+    }
+
+    pub fn reading_memory_search_with(
+        &self,
+        query: &str,
+        filter: ReadingMemoryFilter,
+        sort: ReadingMemorySort,
+    ) -> Result<Vec<ReadingMemoryHit>, MessageError> {
+        let (source, predicate, term, relevance_available) = if query.trim().is_empty() {
+            ("message m", "", None, false)
         } else {
             let text = validate_search_text(query)?;
             let source = "message_search
@@ -281,17 +294,29 @@ impl MessageStore {
                     source,
                     "AND (message_search.selected_text LIKE ?1 ESCAPE '\\'
                        OR message_search.plain_text LIKE ?1 ESCAPE '\\')",
-                    "m.updated_at_ms DESC, message_search.message_id",
                     Some(format!("%{}%", escape_like(text))),
+                    false,
                 )
             } else {
                 (
                     source,
                     "AND message_search MATCH ?1",
-                    "rank, m.updated_at_ms DESC, message_search.message_id",
                     Some(format!("\"{}\"", text.replace('"', "\"\""))),
+                    true,
                 )
             }
+        };
+        let kind = match filter {
+            ReadingMemoryFilter::All => "",
+            ReadingMemoryFilter::Annotation => {
+                "AND m.id = root.id AND revision.kind = 'source-only'"
+            }
+            ReadingMemoryFilter::Conversation => "AND revision.kind = 'text'",
+        };
+        let rank = if relevance_available && sort == ReadingMemorySort::Relevance {
+            "rank, "
+        } else {
+            ""
         };
         let sql = format!(
             "SELECT lower(hex(m.id)), lower(hex(root.id)), lower(hex(c.id)),
@@ -307,8 +332,8 @@ impl MessageStore {
                ON root.id = c.root_message_id AND root.conversation_id = c.id
              JOIN source_anchor anchor
                ON anchor.id = root.current_source_anchor_id AND anchor.message_id = root.id
-             WHERE m.deleted_at_ms IS NULL AND root.deleted_at_ms IS NULL {filter}
-             ORDER BY {order}
+             WHERE m.deleted_at_ms IS NULL AND root.deleted_at_ms IS NULL {predicate} {kind}
+             ORDER BY {rank}m.updated_at_ms DESC, m.id
              LIMIT 200"
         );
         let connection = self.connect()?;

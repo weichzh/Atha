@@ -380,7 +380,7 @@ return {heading: results?.querySelector("h2")?.textContent,
   recent: [...document.querySelectorAll(".recent-chip .chip-title")].map(el => el.textContent),
   overflow: document.documentElement.scrollWidth > innerWidth};'
   recent_predicate='.heading == "最近记忆片段" and .ready and (.failed | not) and .hits == 4 and .recent == ["Atha FB2 Gate"] and (.overflow | not)'
-  nav_tab '阅读记忆'
+  nav_tab '记忆'
   wait_for_script "$recent_state" "$recent_predicate" \
     'opening native reading memory did not show the four recent fragments' >/dev/null
   set_text_input '.memory-shell input[type=search]' '公共记忆'
@@ -765,13 +765,13 @@ verify_authoring_cycle() {
   printf '%s\n' "$fixture" "$(basename -- "$fixture")" 'Atha Linux Source Return' "$anchor" "$marker" >>"$privacy_file"
   open_library "$expected_books"
   set_window_size 360 760
-  nav_tab '阅读记忆'
+  nav_tab '记忆'
   wait_for_script '
 const results = document.querySelector(".memory-hits");
 return {heading: results?.querySelector("h2")?.textContent,
   ready: results?.getAttribute("aria-busy") === "false",
   empty: results?.querySelector(".empty-memory p")?.textContent};' \
-    '.heading == "最近记忆片段" and .ready and .empty == "还没有阅读记忆。"' \
+    '.heading == "最近记忆片段" and .ready and .empty == "还没有记忆。"' \
     'a fresh native message store did not show the recent-memory empty state' >/dev/null
   say 'fresh native message store showed the recent-memory empty state'
   nav_tab '书架'
@@ -856,7 +856,7 @@ return {messages:messages.length, long: messages.some(el => el.textContent.lengt
     ((width != 1600)) || height=900
     open_library "$expected_books"
     set_window_size "$width" "$height"
-    nav_tab '阅读记忆'
+    nav_tab '记忆'
     set_text_input '.memory-shell input[type=search]' "$marker"
     wait_for_script '
 const rows = [...document.querySelectorAll(".hit-row")];
@@ -943,7 +943,7 @@ verify_single_paragraph_reply() {
   followup="$marker-继续发送"
   open_library "$expected_books"
   set_window_size 1000 760
-  nav_tab '阅读记忆'
+  nav_tab '记忆'
   set_text_input '.memory-shell input[type=search]' "$marker"
   wait_for_script 'return {hits: document.querySelectorAll(".hit-row .jump-btn").length};' \
     '.hits == 2' 'the single-reply stress case could not find its two saved messages' >/dev/null

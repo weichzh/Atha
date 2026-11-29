@@ -351,7 +351,7 @@
     });
   }
 
-  async function openMemoryBook(book: LibraryBook, jump: ReadingMemoryJump) {
+  async function openMemoryBook(book: LibraryBook, jump: ReadingMemoryJump | null) {
     if (readerLaunchInFlight || activeRoute !== "memory") return;
     readerLaunchInFlight = true;
     const revision = tabRevision;
@@ -361,14 +361,22 @@
       entryActive = true;
     }
     try {
-      await launchReadingMemoryHit(
-        jump,
-        (_id, manifest) => {
+      const canActivate = () => activeRoute === "memory" && tabRevision === revision;
+      if (jump) {
+        await launchReadingMemoryHit(jump, (_id, manifest) => {
           memoryOpeningFocus = null;
           openReader(book, manifest, jump);
-        },
-        () => activeRoute === "memory" && tabRevision === revision,
-      );
+        }, canActivate);
+      } else if (inPlace) {
+        const href = await prepareShelfReaderHref(book.id);
+        if (canActivate()) {
+          memoryOpeningFocus = null;
+          openReader(book, activateShelfReader(href));
+        }
+      } else {
+        saveReaderLaunchLabel({ bookId: book.id, title: book.title, author: book.authors.join(" · ") });
+        await openBook(book.id);
+      }
     } catch (error) {
       if (tabRevision === revision) throw error;
     } finally {
@@ -472,7 +480,7 @@
       <MemoryView
         active={activeRoute === "memory"}
         launchBlocked={readerLaunchInFlight}
-        onOpenReaderJump={openMemoryBook}
+        onOpenReader={openMemoryBook}
       />
     {:else}
       <AppSettingsView />
@@ -499,7 +507,7 @@
     bind:this={openingBack}
     type="button"
     class="icon-btn opening-back"
-    aria-label={activeTab === "memory" ? "返回阅读记忆" : "返回书架"}
+    aria-label={activeTab === "memory" ? "返回记忆" : "返回书架"}
     onclick={backFromOpening}
   >
     <ArrowLeft size={19} strokeWidth={1.8} />

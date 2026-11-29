@@ -120,7 +120,7 @@ try {
   await batch.getByText("已选 1 册").waitFor();
   await page.keyboard.press("Escape");
   await batch.waitFor({ state: "hidden" });
-  await page.getByRole("tab", { name: "阅读记忆" }).click();
+  await page.getByRole("tab", { name: "记忆" }).click();
   const search = page.getByRole("searchbox", { name: "搜索笔记与回复" });
   await right("memory search", search);
   await record("ContextMenu", () => search.press("ContextMenu"), keyboardMenu("ContextMenu"));

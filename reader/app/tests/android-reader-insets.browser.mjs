@@ -446,7 +446,7 @@ async function run() {
   }
   await nav.getByRole("tab", { name: "书架" }).focus();
   await page.keyboard.press("Tab");
-  const memory = nav.getByRole("tab", { name: "阅读记忆" });
+  const memory = nav.getByRole("tab", { name: "记忆" });
   assert.equal(await memory.evaluate(el => el.matches(":focus-visible") &&
     getComputedStyle(el).outlineStyle === "solid"), true);
   await page.keyboard.press("Enter");

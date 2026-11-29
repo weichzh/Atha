@@ -72,7 +72,7 @@ test('Reading-memory fixture resets after optional reading without loosening the
     'reseed in each reopened memory viewport');
   const source = readFileSync(ui, 'utf8');
   const start = source.indexOf('  statistics=$(jq -cn', source.indexOf('verify_reading_memory()'));
-  const end = source.indexOf("  nav_tab '阅读记忆'", start);
+  const end = source.indexOf("  nav_tab '记忆'", start);
   assert(start > 0 && end > start, 'seed the isolated fixture before opening memory');
   const memory = source.slice(start, source.indexOf('\nreader_progress()', end));
   assert(memory.includes('.recent == ["Atha FB2 Gate"]'), 'do not relax the one-book memory contract');

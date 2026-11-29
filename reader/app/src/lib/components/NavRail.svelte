@@ -13,7 +13,7 @@
 
   const items: { id: Exclude<AppRoute, "reader">; label: string; icon: typeof Library }[] = [
     { id: "library", label: "书架", icon: Library },
-    { id: "memory", label: "阅读记忆", icon: Sparkles },
+    { id: "memory", label: "记忆", icon: Sparkles },
     { id: "settings", label: "设置", icon: Settings },
   ];
 </script>

@@ -5,7 +5,9 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { preview as startPreview } from "vite";
 import { verifyConversationEditor } from "./conversation-editor.browser.mjs";
-import { verifyReaderWorkspaceNavigation } from "./reader-workspace-navigation.browser.mjs";
+import { verifyReadingMemoryJump, verifyReaderWorkspaceNavigation } from "./reader-workspace-navigation.browser.mjs";
+
+import { verifyMemoryPage } from "./memory-page.browser.mjs";
 
 const require = createRequire(import.meta.url);
 const { chromium } = require("playwright");
@@ -678,7 +680,7 @@ async function verifyGraphiteShell(browser, previewUrl) {
       await assertNoHorizontalOverflow(page, `graphite-settings-${width}`);
       await page.screenshot({ path: path.join(screenshotDir, `graphite-settings-${width}.png`), animations: "disabled" });
 
-      const memory = navigation.getByRole("tab", { name: "阅读记忆" });
+      const memory = navigation.getByRole("tab", { name: "记忆" });
       await memory.click();
       await page.locator(".memory-shell").waitFor();
       assert.equal(await frame.evaluate((node) => getComputedStyle(node).backgroundColor), "rgb(21, 21, 22)");
@@ -871,19 +873,19 @@ async function verifyReadingMemoryRecent(browser, previewUrl) {
     };
   });
   try {
-    const tab = page.getByRole("tab", { name: "阅读记忆" });
+    const tab = page.getByRole("tab", { name: "记忆" });
     const search = page.getByRole("searchbox", { name: "搜索笔记与回复" });
     const results = page.getByRole("region", { name: "记忆检索结果" });
     const ready = page.locator('.memory-hits[aria-busy="false"]');
     const recentTitle = results.getByRole("heading", { name: "最近记忆片段" });
     const notes = results.locator(".hit-note");
-    const recentNotes = ["跨书检索夹具", "纯原文标注，尚无后续回应"];
+    const recentNotes = ["跨书检索夹具", "仅原文标注"];
 
     await page.goto(previewUrl);
     await tab.click();
     await ready.waitFor();
     assert.equal(await recentTitle.count(), 1, "empty queries are labeled as recent memory");
-    await results.getByText("还没有阅读记忆。").waitFor();
+    await results.getByText("还没有记忆。").waitFor();
     assert.equal(await results.getByRole("button", { name: "重试" }).count(), 0);
 
     await page.evaluate(() => {
@@ -950,6 +952,7 @@ async function verifyDemoShelfEntry(page) {
 
 async function run() {
   const shelfEntryOnly = process.argv.includes("--shelf-entry");
+  const memoryOnly = process.argv.includes("--memory");
   await fs.mkdir(screenshotDir, { recursive: true });
 
   // 1. Verify production dist/index.html has zero inline scripts (CSP compliance)
@@ -972,6 +975,14 @@ async function run() {
       headless: true,
       args: ["--no-sandbox", "--disable-gpu"],
     });
+
+    if (memoryOnly) {
+      await verifyReadingMemoryRecent(browser, previewUrl);
+      await verifyMemoryPage(browser, previewUrl, path.join(repoRoot, "artifacts/local/memory-page-selection-search"));
+      await verifyReadingMemoryJump(browser, previewUrl);
+      console.log("Memory page: query, selection, clipboard, snapshots, geometry, IME and original passage passed");
+      return;
+    }
 
     if (!shelfEntryOnly) {
       await verifyReadingMemoryRecent(browser, previewUrl);
@@ -1265,7 +1276,7 @@ async function run() {
     await page.waitForTimeout(300);
 
     // 8. Reading Memory (06-memory-light-1440.png)
-    await page.getByRole("tab", { name: "阅读记忆" }).click();
+    await page.getByRole("tab", { name: "记忆" }).click();
     await page.waitForSelector(".memory-shell");
     await page.waitForTimeout(350);
     await assertNoHorizontalOverflow(page, "memory-light-1440");
@@ -1332,7 +1343,7 @@ async function run() {
     await memorySearch.fill("失败请求");
     await page.waitForFunction(() => globalThis.testMemoryPending("失败请求"));
     await page.evaluate(() => globalThis.finishTestMemory("失败请求", true));
-    await page.getByText("暂时无法读取阅读记忆。").waitFor();
+    await page.getByText("暂时无法读取记忆。").waitFor();
     await page.getByRole("button", { name: "重试" }).click();
     await page.waitForFunction(() => globalThis.testMemoryPending("失败请求"));
     await page.evaluate(() => globalThis.finishTestMemory("失败请求"));
