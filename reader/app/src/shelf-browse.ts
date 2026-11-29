@@ -7,11 +7,12 @@ export const shelfSorts = [
   ["author", "作者", "A–Z", "Z–A"],
   ["progress", "进度", "由高到低", "由低到高"],
   ["added", "最近添加", "由新到旧", "由旧到新"],
-  ["favorite", "收藏", "收藏在前", "未收藏在前"],
 ] as const;
 export type ShelfSort = (typeof shelfSorts)[number][0];
 export type ShelfOrder = { field: ShelfSort; reversed: boolean };
 export type ShelfLayout = "grid" | "list";
+export const shelfRanges = [["all", "全部藏书"], ["favorites", "收藏"]] as const;
+export type ShelfRange = (typeof shelfRanges)[number][0];
 
 export function chooseShelfSort(current: ShelfOrder, field: ShelfSort): ShelfOrder {
   return { field, reversed: current.field === field && !current.reversed };
@@ -56,6 +57,10 @@ export function indexShelf(books: LibraryBook[], reading: ReadonlyMap<string, Sh
   });
 }
 export type ShelfEntry = ReturnType<typeof indexShelf>[number];
+
+export function shelfRangeEntries(entries: ShelfEntry[], range: ShelfRange): ShelfEntry[] {
+  return range === "favorites" ? entries.filter(({ book }) => book.favorite) : entries;
+}
 
 function titleOrder(left: ShelfEntry, right: ShelfEntry): number {
   return shelfLetters.indexOf(left.initial) - shelfLetters.indexOf(right.initial)
@@ -103,7 +108,6 @@ export function browseShelf(entries: ShelfEntry[], query: string, order: ShelfOr
           break;
         }
         case "added": primary = right.book.importedAt - left.book.importedAt; break;
-        case "favorite": primary = Number(Boolean(right.book.favorite)) - Number(Boolean(left.book.favorite)); break;
       }
       // Reversing a field never reverses its tie-breaks.
       return primary * direction || stableTitleOrder(left, right);

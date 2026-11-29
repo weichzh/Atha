@@ -32,6 +32,13 @@ return [...document.querySelectorAll("[aria-label=书架排序] .sort-option[ari
     die 'requested shelf sort did not activate'
 }
 
+choose_shelf_range() {
+  click_label '[aria-label="藏书范围"] [role=tab]' "$1"
+  [[ $(execute_sync '
+return document.querySelector("[aria-label=藏书范围] [aria-selected=true]")?.textContent.trim() === arguments[0];' \
+    "$(jq -cn --arg label "$1" '[$label]')") == true ]] || die 'requested shelf range did not activate'
+}
+
 set_shelf_query() {
   set_text_input 'main[aria-label="书架"] input[type=search]' "$1"
 }
@@ -50,7 +57,7 @@ const valid = rows.every(row => {
     title.right <= outer.right + 1 && author.right <= outer.right + 1 &&
     title.top <= author.top && thumb.bottom <= outer.bottom + 1;
 });
-const controls = [...document.querySelectorAll(".search-pill input, .bar-controls button, .import-btn, [aria-label=书架排序] button")];
+const controls = [...document.querySelectorAll(".search-pill input, .bar-controls button, .import-btn, .range-tab, [aria-label=书架排序] button")];
 return { width: innerWidth, count: rows.length, valid, controls: controls.length,
   clipped: controls.some(el => el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 1),
   overflow: document.documentElement.scrollWidth > innerWidth };' \
@@ -200,16 +207,10 @@ return {favorite: Boolean(document.querySelector(".book-card:has([title=ShelfGat
   wait_for_script '
 return {favorite: Boolean(document.querySelector(".book-card:has([title=ShelfGateRoundTrip]) [aria-label=已收藏]"))};' \
     '.favorite' 'favorite did not survive reload' >/dev/null
-  choose_shelf_sort '收藏'
+  choose_shelf_range '收藏'
   wait_for_script '
-const cards = [...document.querySelectorAll(".shelf-catalog [data-shelf-open]")];
-return {count: cards.length, first: cards[0]?.title};' \
-    ".count == $((expected_books + 1)) and .first == \"ShelfGateRoundTrip\"" 'favorite order excluded or misplaced a book' >/dev/null
-  choose_shelf_sort '收藏'
-  wait_for_script '
-const cards = [...document.querySelectorAll(".shelf-catalog [data-shelf-open]")];
-return {count: cards.length, last: cards.at(-1)?.title};' \
-    ".count == $((expected_books + 1)) and .last == \"ShelfGateRoundTrip\"" 'reversed favorite order excluded or misplaced a book' >/dev/null
+return {titles: Array.from(document.querySelectorAll(".shelf-catalog [data-shelf-open]"), el => el.title)};' \
+    '.titles == ["ShelfGateRoundTrip"]' 'favorite range should only show the favorited book' >/dev/null
   for term in 原生验收标签 原生验收主题 原生验收系列; do
     set_shelf_query "$term"
     wait_for_script '
@@ -220,8 +221,14 @@ return {titles: [...document.querySelectorAll(".shelf-catalog [data-shelf-open]"
   wait_for_script '
 return {titles: [...document.querySelectorAll(".shelf-catalog [data-shelf-open]")].map(el => el.title),
   conditions: document.querySelectorAll(".search-chip").length};' \
-    '.titles == ["Atha FB2 Gate"] and .conditions == 1' 'favorite sort must not hide other search results' >/dev/null
+    '.titles == [] and .conditions == 1' 'a non-favorite leaked into the favorite search' >/dev/null
+  choose_shelf_range '全部藏书'
+  wait_for_script '
+return {titles: Array.from(document.querySelectorAll(".shelf-catalog [data-shelf-open]"), el => el.title)};' \
+    '.titles == ["Atha FB2 Gate"]' 'all books did not keep the search query' >/dev/null
   set_shelf_query '原生验收系列'
+  choose_shelf_range '收藏'
+  choose_shelf_sort '最近添加'
   choose_shelf_sort '书名'
   choose_shelf_sort '书名'
   webdriver_click_element 'button[aria-label="清单列表"]' || die 'could not switch to the searched list'
@@ -246,11 +253,12 @@ return {exact: [...document.querySelectorAll(".directory-dialog button")].some(e
 const button = document.querySelector(".book-list [data-shelf-open][title=ShelfGateRoundTrip]");
 const order = document.querySelector("[aria-label=书架排序] .sort-option[aria-pressed=true]");
 return {query: document.querySelector("main[aria-label=书架] input[type=search]")?.value,
+  range: document.querySelector("[aria-label=藏书范围] [aria-selected=true]")?.textContent.trim(),
   sort: order?.textContent.trim(), direction: order?.title,
   focused: Boolean(button && document.activeElement === button),
   cards: document.querySelectorAll(".book-list [data-shelf-open]").length};' \
-    '.query == "原生验收系列" and .sort == "书名" and .direction == "Z–A" and .focused and .cards == 1' \
-    'return did not preserve query, list, sort direction and focus' >/dev/null
+    '.query == "原生验收系列" and .range == "收藏" and .sort == "书名" and .direction == "Z–A" and .focused and .cards == 1' \
+    'return did not preserve range, query, list, sort direction and focus' >/dev/null
 
   local recent='button[data-shelf-recent-return][aria-haspopup=dialog]'
   wait_for_script '
@@ -270,6 +278,7 @@ const button = document.querySelector("[data-shelf-recent-return]");
 return {focused: Boolean(button && document.activeElement === button), closed: !document.querySelector(".recent-drawer[open]")};' \
     '.focused and .closed' 'return from recent reading did not restore the drawer trigger' >/dev/null
 
+  choose_shelf_range '全部藏书'
   webdriver_click_element 'button[aria-label="清空搜索"]' || die 'could not clear the shelf search'
   # The active title sort is reversed; clicking it again restores A–Z.
   choose_shelf_sort '书名'

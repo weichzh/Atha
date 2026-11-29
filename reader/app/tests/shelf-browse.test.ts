@@ -3,7 +3,7 @@ import test from "node:test";
 import type { LibraryBook } from "../src/library.ts";
 import type { ShelfReading } from "../src/shelf-reading.ts";
 import {
-  browseShelf, chooseShelfSort, indexShelf, parseOrganizationField, recentShelf, shelfInitial, type ShelfSort,
+  browseShelf, chooseShelfSort, indexShelf, parseOrganizationField, recentShelf, shelfInitial, shelfRangeEntries, type ShelfSort,
 } from "../src/shelf-browse.ts";
 
 const books: LibraryBook[] = [
@@ -40,7 +40,7 @@ test("两向保留拼音和数字自然排序，同名、同作者及匿名项�
 });
 
 test("方向只翻转当前字段；切换字段即使用默认方向", () => {
-  for (const field of ["title", "author", "progress", "added", "favorite"] as const) {
+  for (const field of ["title", "author", "progress", "added"] as const) {
     const initial = { field, reversed: false };
     const reversed = chooseShelfSort(initial, field);
     assert.deepEqual(reversed, { field, reversed: true });
@@ -57,12 +57,16 @@ test("进度按对应百分比，零值有效；同百分比和未知项不随�
   assert.deepEqual(order("added", true), ["1", "2", "7", "3", "4", "5", "6"]);
 });
 
-test("收藏双向保留全架，只用布尔值；搜索跨元数据，续读仍保留日期精度", () => {
-  assert.deepEqual(order("favorite"), ["3", "1", "2", "7", "5", "4", "6"]);
-  assert.deepEqual(order("favorite", true), ["2", "7", "5", "4", "6", "3", "1"]);
+test("收藏与查询取交集，沿用当前排序；续读仍保留日期精度", () => {
+  const favoriteOrder = (field: ShelfSort, reversed = false, query = "") =>
+    ids(browseShelf(shelfRangeEntries(entries, "favorites"), query, { field, reversed }));
+  assert.deepEqual(favoriteOrder("title"), ["3", "1"]);
+  assert.deepEqual(favoriteOrder("title", true), ["1", "3"]);
+  assert.deepEqual(favoriteOrder("title", false, "卡夫卡 日本 文学"), ["1"]);
+  assert.deepEqual(favoriteOrder("title", false, "传记"), []);
+  assert.deepEqual(order("title", false, "传记"), ["4"]);
   assert.deepEqual(order("title", false, "卡夫卡 日本 文学"), ["1"]);
   assert.deepEqual(order("progress", false, "a 2 世界文学"), ["3"]);
-  assert.deepEqual(order("favorite", false, "传记"), ["4"]);
   assert.deepEqual(ids(recentShelf(entries)), ["2", "1"]);
   assert.deepEqual(parseOrganizationField(" 小说 \n小说\r\n  \n文学、语言\n"), ["小说", "文学、语言"]);
 });

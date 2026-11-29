@@ -9,7 +9,10 @@ import { seedBrowserShelf, shelfSortSeed, shelfSortSeries } from "./fixtures/she
 const [a, b, c, d, e] = shelfSortSeed.map(({ title }) => title);
 const cards = ".shelf-catalog [data-shelf-open]";
 const key = "atha.app.shelf.session.v1";
-const labels = ["书名", "作者", "进度", "最近添加", "收藏"];
+const labels = ["书名", "作者", "进度", "最近添加"];
+const ranges = (page) => page.getByRole("tablist", { name: "藏书范围" });
+const range = (page, name) => ranges(page).getByRole("tab", { name, exact: true });
+const focused = (control) => control.evaluate((el) => el === document.activeElement);
 const group = (page) => page.getByRole("group", { name: "书架排序" });
 const option = (page, name) => group(page).getByRole("button", { name, exact: true });
 const query = (page) => page.getByRole("searchbox");
@@ -23,6 +26,32 @@ async function assertSort(page, name, direction) {
   assert.equal(await group(page).getByRole("status").textContent().then((value) => value.trim()), `${name}：${direction}`);
   assert.ok(await option(page, name).evaluate((el) =>
     document.getElementById(el.getAttribute("aria-describedby"))?.textContent.includes(el.title)));
+}
+
+async function assertRange(page, name) {
+  const tab = range(page, name);
+  assert.equal(await tab.getAttribute("aria-selected"), "true");
+  assert.equal(await ranges(page).locator('[tabindex="0"]').count(), 1);
+  const panel = page.getByRole("tabpanel", { name, exact: true });
+  assert.equal(await panel.getAttribute("id"), await tab.getAttribute("aria-controls"));
+  assert.equal(await tab.getAttribute("id"), await panel.getAttribute("aria-labelledby"));
+  assert.equal(await page.getByRole("tabpanel").count(), 1);
+}
+
+async function assertToolbarsFit(page) {
+  const bound = await page.locator(".shelf-header").evaluate((header) => {
+    const box = (selector) => header.querySelector(selector).getBoundingClientRect();
+    const [tabs, search, add, sort, view, select] = [
+      ".range-tabs", ".search-pill", ".import-btn", ".sort-strip", ".shelf-layout-toggle", ".select-trigger",
+    ].map(box);
+    return document.documentElement.scrollWidth <= innerWidth &&
+      tabs.left >= 0 && tabs.right <= search.left && search.right <= add.left && add.right <= innerWidth &&
+      tabs.y === search.y && search.y === add.y &&
+      sort.right <= view.left && view.right <= select.left && select.right <= innerWidth &&
+      Math.abs((sort.top + sort.bottom) / 2 - (view.top + view.bottom) / 2) < 1 && view.y === select.y && search.bottom <= sort.top &&
+      [tabs, search, add, view, select].every((rect) => rect.height >= 44);
+  });
+  assert.ok(bound, "the two rows fit, with non-overlapping tools and a fixed pair on the right");
 }
 
 async function exercise(browser, url, width, captures) {
@@ -43,52 +72,74 @@ async function exercise(browser, url, width, captures) {
     assert.equal(await group(page).getByRole("tab").count(), 0);
     assert.equal(await page.locator(".filter-trigger,.quick-facets,.active-conditions").count(), 0);
     await assertSort(page, "书名", "A–Z");
+    await assertRange(page, "全部藏书");
+    await assertToolbarsFit(page);
+    assert.match(await page.locator("main.library-shell").ariaSnapshot(), /heading "书架"/u);
+    assert.ok(await page.getByRole("heading", { name: "书架", exact: true }).evaluate(
+      (el) => el.getBoundingClientRect().height === 1,
+    ));
     const widths = () => group(page).getByRole("button").evaluateAll((buttons) =>
       buttons.map((el) => Math.round(el.getBoundingClientRect().width * 100)));
     const initialWidths = await widths();
     if (width === 360) {
       await page.screenshot({ path: join(captures, "mobile-360.png") });
       await page.setViewportSize({ width: 320, height: 800 });
+      await assertToolbarsFit(page);
       const strip = group(page);
-      assert.ok(await strip.evaluate((el) => el.scrollWidth > el.clientWidth && el.scrollLeft === 0));
-      const box = await strip.boundingBox();
-      const session = await page.context().newCDPSession(page);
-      try {
-        const point = (dx) => [{ x: Math.round(box.x + box.width - 30 - dx), y: Math.round(box.y + box.height / 2) }];
-        await session.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: point(0) });
-        for (const dx of [12, 24, 54, 84]) {
-          await session.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: point(dx) });
+      if (await strip.evaluate((el) => el.scrollWidth > el.clientWidth)) {
+        const box = await strip.boundingBox();
+        const session = await page.context().newCDPSession(page);
+        try {
+          const point = (dx) => [{ x: Math.round(box.x + box.width - 30 - dx), y: Math.round(box.y + box.height / 2) }];
+          const viewX = (await page.getByRole("button", { name: "清单列表" }).boundingBox()).x;
+          await session.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: point(0) });
+          for (const dx of [12, 24, 54, 84]) {
+            await session.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: point(dx) });
+          }
+          await session.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+          await page.waitForFunction(() => document.querySelector(".sort-strip").scrollLeft > 0);
+          assert.equal((await page.getByRole("button", { name: "清单列表" }).boundingBox()).x, viewX);
+          await assertSort(page, "书名", "A–Z");
+        } finally {
+          await session.detach();
         }
-        await session.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
-        await page.waitForFunction(() => document.querySelector(".sort-strip").scrollLeft > 0);
-        await assertSort(page, "书名", "A–Z");
-      } finally {
-        await session.detach();
       }
-      await page.getByRole("button", { name: "选择", exact: true }).focus();
-      for (const control of [page.getByRole("searchbox"), page.getByRole("button", { name: "导入", exact: true })]) {
-        await page.keyboard.press("Tab");
-        assert.ok(await control.evaluate(el => el === document.activeElement));
-      }
-      for (const label of labels) {
-        await page.keyboard.press("Tab");
-        assert.ok(await option(page, label).evaluate((el) => el === document.activeElement));
-      }
-      await page.waitForFunction(() => {
-        const el = document.activeElement;
-        const strip = el.closest(".sort-strip");
-        if (!strip) return false;
-        const bounds = strip.getBoundingClientRect();
-        const rect = el.getBoundingClientRect();
-        return strip.scrollLeft > 0 && rect.left >= bounds.left - 1 && rect.right <= bounds.right + 1;
-      });
-      await page.keyboard.press("Space");
-      await assertSort(page, "收藏", "收藏在前");
-      await assertOrder(page, [a, c, b, d, e]);
+      await range(page, "全部藏书").focus();
+      await page.keyboard.press("ArrowRight");
+      await assertRange(page, "收藏");
+      await assertOrder(page, [a, c]);
+      const favorites = range(page, "收藏");
+      assert.ok(await focused(favorites));
+      assert.ok(await favorites.evaluate((el) => {
+        const style = getComputedStyle(el);
+        const other = getComputedStyle(el.previousElementSibling);
+        return style.outlineStyle === "solid" && style.outlineWidth === "2px" &&
+          Number(style.fontWeight) > Number(other.fontWeight) && style.backgroundColor === "rgba(0, 0, 0, 0)";
+      }));
       await page.screenshot({ path: join(captures, "mobile-320-keyboard.png") });
+      await page.keyboard.press("ArrowLeft");
+      await assertRange(page, "全部藏书");
+      await assertOrder(page, [a, b, c, d, e]);
+
+      for (const control of [query(page), page.getByRole("button", { name: "导入", exact: true }),
+        ...labels.map((label) => option(page, label)),
+        page.getByRole("button", { name: "清单列表" }), page.getByRole("button", { name: "选择", exact: true })]) {
+        await page.keyboard.press("Tab");
+        assert.ok(await focused(control), "Tab follows the visual rows");
+      }
+      await page.keyboard.press("Shift+Tab");
+      await page.keyboard.press("Shift+Tab");
+      assert.ok(await focused(option(page, "最近添加")));
+      assert.ok(await option(page, "最近添加").evaluate((el) => {
+        const strip = el.closest(".sort-strip").getBoundingClientRect();
+        const option = el.getBoundingClientRect();
+        return option.left >= strip.left - 1 && option.right <= strip.right + 1;
+      }));
+      await page.keyboard.press("Space");
+      await assertSort(page, "最近添加", "由新到旧");
+      await assertOrder(page, [e, d, c, b, a]);
       await page.setViewportSize({ width, height: 800 });
       await option(page, "书名").tap();
-      await assertSort(page, "书名", "A–Z");
     }
 
     await option(page, "书名").click();
@@ -99,7 +150,6 @@ async function exercise(browser, url, width, captures) {
       ["作者", "A–Z", "Z–A", [b, d, c, a, e], [a, c, b, d, e]],
       ["最近添加", "由新到旧", "由旧到新", [e, d, c, b, a], [a, b, c, d, e]],
       ["进度", "由高到低", "由低到高", [a, b, d, c, e], [b, d, a, c, e]],
-      ["收藏", "收藏在前", "未收藏在前", [a, c, b, d, e], [b, d, e, a, c]],
     ]) {
       await option(page, label).click();
       await assertSort(page, label, forward);
@@ -144,35 +194,66 @@ async function exercise(browser, url, width, captures) {
       await query(page).fill(term);
       await assertOrder(page, [a]);
     }
-    await option(page, "收藏").click();
-    await option(page, "收藏").click();
-    await assertSort(page, "收藏", "未收藏在前");
-    await query(page).fill(shelfSortSeries);
-    await assertOrder(page, [b, d, e, a, c]);
+    for (const reversed of [false, true]) {
+      await page.evaluate(({ key, reversed, term }) => sessionStorage.setItem(key, JSON.stringify({
+        layout: "list", sort: { field: "favorite", reversed }, query: term, filters: { favorite: true },
+      })), { key, reversed, term: shelfSortSeries });
+      await page.reload();
+      await page.locator(".book-list").waitFor();
+      await assertRange(page, "全部藏书");
+      await assertSort(page, "书名", "A–Z");
+      assert.equal(await query(page).inputValue(), shelfSortSeries);
+      await assertOrder(page, [a, b, c, d, e]);
+    }
+
     await option(page, "进度").click();
     await option(page, "进度").click();
     await assertOrder(page, [b, d, a, c, e]);
+    await range(page, "收藏").click();
+    await assertRange(page, "收藏");
+    await assertSort(page, "进度", "由低到高");
+    assert.equal(await query(page).inputValue(), shelfSortSeries);
+    await assertOrder(page, [a, c]);
+    await query(page).fill("Alpha 10");
+    await assertOrder(page, []);
+    await range(page, "全部藏书").click();
+    await assertOrder(page, [b]);
+    await range(page, "收藏").click();
+    await page.getByRole("button", { name: "显示全部收藏" }).click();
+    await assertOrder(page, [a, c]);
+    await query(page).fill(shelfSortSeries);
+    await page.waitForFunction((key) => JSON.parse(sessionStorage.getItem(key))?.range === "favorites", key);
+    await page.reload();
+    await page.locator(".book-list").waitFor();
+    await assertRange(page, "收藏");
+    await assertSort(page, "进度", "由低到高");
+    assert.equal(await query(page).inputValue(), shelfSortSeries);
+    await assertOrder(page, [a, c]);
 
-    await page.locator(`${cards}[title="${a}"]`).click();
-    await page.waitForFunction(() => document.querySelector(".reader-root")?.dataset.screenReady === "true" &&
+    const waitForReader = () => page.waitForFunction(() => document.querySelector(".reader-root")?.dataset.screenReady === "true" &&
       !document.querySelector(".opening-art, .opening-back"));
+    await page.locator(`${cards}[title="${a}"]`).click();
+    await waitForReader();
     assert.equal(await page.locator(".reader-route [role=alert]").count(), 0);
-    // Change another book's matched reading fact while away so the originating
-    // row must actually move when the shelf refreshes after the reader closes.
+    // A saved position changes while the reader is open; the focused book must
+    // follow its new position in the favorite results.
     await page.evaluate((id) => {
       const key = `atha.reader.reading.${id}.v1`;
       const fact = JSON.parse(localStorage.getItem(key));
       const { locator } = JSON.parse(localStorage.getItem(`atha.reader.progress.${id.slice(0, 16)}.v1`));
       localStorage.setItem(key, JSON.stringify({ ...fact, locator, percent: 20 }));
     }, "3".repeat(64));
-    const back = page.getByRole("button", { name: "返回书架" });
-    if (!await back.isVisible()) await page.locator(".reader-content-host").click();
-    await back.click();
+    async function returnToShelf() {
+      const back = page.getByRole("button", { name: "返回书架" });
+      if (!await back.isVisible()) await page.locator(".reader-content-host").click();
+      await back.click();
+    }
+    await returnToShelf();
     await page.locator(".book-list").waitFor();
     await page.waitForFunction((title) => {
       const rows = [...document.querySelectorAll(".book-list [data-shelf-open]")];
-      return document.activeElement === rows[3] &&
-        document.activeElement?.title === title && rows[2]?.querySelector(".list-percent")?.textContent === "20%";
+      return document.activeElement === rows[1] &&
+        document.activeElement?.title === title && rows[0]?.querySelector(".list-percent")?.textContent === "20%";
     }, a).catch(async (error) => {
       console.error(await page.locator(cards).evaluateAll((rows) => ({
         rows: rows.map((row) => [row.title, row.querySelector(".list-percent")?.textContent]),
@@ -183,7 +264,24 @@ async function exercise(browser, url, width, captures) {
     });
     assert.equal(await query(page).inputValue(), shelfSortSeries);
     await assertSort(page, "进度", "由低到高");
+    await assertRange(page, "收藏");
+    await assertOrder(page, [c, a]);
+    await range(page, "全部藏书").click();
     await assertOrder(page, [b, d, c, a, e]);
+    await range(page, "收藏").click();
+
+    await page.locator(`${cards}[title="${a}"]`).click();
+    await waitForReader();
+    await page.evaluate((title) => {
+      const key = "atha.demo.books.v1";
+      const rows = JSON.parse(localStorage.getItem(key));
+      rows.find((book) => book.title === title).favorite = false;
+      localStorage.setItem(key, JSON.stringify(rows));
+    }, a);
+    await returnToShelf();
+    await page.waitForFunction(() => document.activeElement?.matches('[role="tab"][data-value="favorites"]'));
+    await assertRange(page, "收藏");
+    await assertOrder(page, [c]);
     await page.getByRole("button", { name: "清空搜索" }).click();
     await page.getByRole("button", { name: "展开最近在读" }).click();
     await page.locator(".recent-drawer[open] .recent-book").first().waitFor();
@@ -197,7 +295,7 @@ async function exercise(browser, url, width, captures) {
 }
 
 const appRoot = fileURLToPath(new URL("../", import.meta.url));
-const captures = fileURLToPath(new URL("../../../artifacts/local/shelf-bidirectional-sort/", import.meta.url));
+const captures = fileURLToPath(new URL("../../../artifacts/local/shelf-favorites-switcher/", import.meta.url));
 const server = await preview({ root: appRoot, preview: { host: "127.0.0.1", port: 0, strictPort: true } });
 let browser;
 try {

@@ -17,8 +17,10 @@ const loadTimeout = 30_000;
 const button = (scope, name) => scope.getByRole("button", { name, exact: true });
 const shelf = (page) => page.locator("main.library-shell[aria-busy=false]");
 const search = (page) => shelf(page).getByRole("searchbox");
+const range = (page, name) => shelf(page).getByRole("tablist", { name: "藏书范围" })
+  .getByRole("tab", { name, exact: true });
 const sort = (page) => shelf(page).getByRole("group", { name: "书架排序" });
-const selectionHeader = (page) => shelf(page).getByRole("toolbar", { name: "批量选择" });
+const selectionHeader = (page) => shelf(page).getByRole("group", { name: "批量选择", exact: true });
 const select = (page) => shelf(page).getByRole("group", { name: "选中书籍操作" });
 const card = (page, id) => shelf(page).locator(`${cardSelector}[data-shelf-open="${id}"]`);
 
@@ -187,13 +189,15 @@ export async function exerciseShelf(page, target, control, { native = false } = 
     await page.getByText("已收藏 1 册", { exact: true }).waitFor();
     await select(page).waitFor({ state: "hidden" });
 
-    const favorite = button(sort(page), "收藏");
+    const favorite = range(page, "收藏");
     await favorite.click();
-    await waitForOrder(page, [target.id, control.id]);
-    assert.equal(await favorite.getAttribute("title"), "收藏在前");
+    await waitForOrder(page, [target.id]);
+    assert.equal(await favorite.getAttribute("aria-selected"), "true");
+    await range(page, "全部藏书").click();
+    await waitForOrder(page, [...ascending].reverse());
     await favorite.click();
-    await waitForOrder(page, [control.id, target.id]);
-    assert.equal(await favorite.getAttribute("title"), "未收藏在前");
+    await waitForOrder(page, [target.id]);
+    assert.equal(await button(sort(page), "书名").getAttribute("title"), "Z–A");
   });
 
   await stage("open book and return to shelf", async () => {
@@ -219,8 +223,9 @@ export async function exerciseShelf(page, target, control, { native = false } = 
     await waitForOrder(page, [target.id]);
     await page.waitForFunction((id) => document.activeElement?.dataset.shelfOpen === id, target.id, { timeout });
     assert.equal(await search(page).inputValue(), target.title);
-    assert.equal(await button(sort(page), "收藏").getAttribute("aria-pressed"), "true");
-    assert.equal(await button(sort(page), "收藏").getAttribute("title"), "未收藏在前");
+    assert.equal(await range(page, "收藏").getAttribute("aria-selected"), "true");
+    assert.equal(await button(sort(page), "书名").getAttribute("aria-pressed"), "true");
+    assert.equal(await button(sort(page), "书名").getAttribute("title"), "Z–A");
     if (native) assert.equal(page.url(), "https://tauri.localhost/");
   });
 
@@ -240,7 +245,10 @@ export async function exerciseShelf(page, target, control, { native = false } = 
     await confirmation.waitFor({ state: "hidden" });
     await select(page).waitFor({ state: "hidden" });
     await expectNoMatches(page);
-    await button(shelf(page), "显示全部藏书").click();
+    await button(shelf(page), "显示全部收藏").click();
+    await shelf(page).getByText("还没有收藏的书籍。", { exact: true }).waitFor();
+    await waitForOrder(page, []);
+    await range(page, "全部藏书").click();
     await waitForOrder(page, [control.id]);
     await page.reload();
     await waitForOrder(page, [control.id]);
@@ -281,7 +289,7 @@ async function verifyResponsive(page, screenshots) {
   const openGeometry = () => page.evaluate(() => {
     const grid = document.querySelector(".book-grid.shelf-catalog");
     const controls = [...document.querySelectorAll(
-      ".search-pill, .shelf-layout-toggle, .select-trigger, .import-btn, .sort-option",
+      ".range-tab, .search-pill, .shelf-layout-toggle, .select-trigger, .import-btn, .sort-option",
     )];
     const sizes = controls.map((element) => {
       const rect = element.getBoundingClientRect();
@@ -289,7 +297,7 @@ async function verifyResponsive(page, screenshots) {
     });
     return {
       withinViewport: document.documentElement.scrollWidth <= innerWidth + 1,
-      controlsValid: sizes.length === 9 && sizes.every(Boolean),
+      controlsValid: sizes.length === 10 && sizes.every(Boolean),
       columns: getComputedStyle(grid).gridTemplateColumns.split(" ").length,
       books: grid.querySelectorAll("[data-shelf-open]").length,
     };

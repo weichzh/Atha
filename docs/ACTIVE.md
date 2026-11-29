@@ -1,6 +1,7 @@
 # 当前工作
 
 - `change`：按范围验收与 Linux 候选复用 → `docs/changes/scoped-reader-checks.md`
+- `change`：全部藏书与收藏范围切换 → `docs/changes/shelf-favorites-switcher.md`
 - `change`：桌面对页与笔记分栏试用 → `docs/changes/desktop-facing-pages.md`
 - `change`：长章节卷页 → `docs/changes/long-section-curl.md`
 - `change`：桌面右键菜单 → `docs/changes/desktop-context-menu.md`

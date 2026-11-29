@@ -240,7 +240,7 @@ async function verifyShelfToolbarGeometry(pages, previewUrl) {
       await pill.evaluate(el => {
         el.dataset.shelfProbe = "";
         el.addEventListener("transitionrun", event => {
-          if (event.propertyName !== "flex-grow") return;
+          if (event.propertyName !== "width") return;
           requestAnimationFrame(() => {
             el.dataset.shelfProbe = String(el.getBoundingClientRect().width);
           });
@@ -273,8 +273,12 @@ async function verifyShelfToolbarGeometry(pages, previewUrl) {
       await page.screenshot({ path: path.join(screenshotDir, `shelf-toolbar-${width}-select-${layout}.png`), animations: "disabled" });
       const during = await sample();
 
+      await expand.focus();
       await page.keyboard.press("Tab");
-      assert.ok(await focused(expand), "the inert input must not intercept the next Tab");
+      assert.ok(await focused(page.getByRole("button", { name: "全选", exact: true })),
+        "the inert input must not intercept the next Tab");
+      await page.keyboard.press("Shift+Tab");
+      assert.ok(await focused(expand));
       await page.keyboard.press("Space");
       await search.waitFor();
       assert.ok(await focused(search));
@@ -310,7 +314,7 @@ async function verifyShelfSelection(browser, previewUrl) {
   const first = "宋版书刻与江南纸坊考";
   const second = "建筑的现象学与安静空间";
   const third = "海风集：二十四节气散文选";
-  const selectionCount = (page, count) => page.getByRole("toolbar", { name: "批量选择" }).getByText(`已选 ${count} 册`, { exact: true }).waitFor();
+  const selectionCount = (page, count) => page.getByRole("group", { name: "批量选择", exact: true }).getByText(`已选 ${count} 册`, { exact: true }).waitFor();
   const booksAt = (page) => page.evaluate(() => JSON.parse(localStorage.getItem("atha.demo.books.v1")));
 
   try {
@@ -413,7 +417,7 @@ async function verifyShelfSelection(browser, previewUrl) {
     await shelfNav.waitFor();
     await phone.getByRole("searchbox").fill("潮汐");
     await phone.getByRole("button", { name: "选择", exact: true }).tap();
-    const selectionHeader = phone.getByRole("toolbar", { name: "批量选择" });
+    const selectionHeader = phone.getByRole("group", { name: "批量选择", exact: true });
     await phone.getByRole("button", { name: "展开搜索" }).tap();
     assert.equal(await phone.getByRole("searchbox").inputValue(), "潮汐");
     await phone.screenshot({ path: path.join(screenshotDir, "shelf-toolbar-360-search-expanded.png"), animations: "disabled" });
@@ -454,6 +458,13 @@ async function verifyShelfSelection(browser, previewUrl) {
     await phone.screenshot({ path: path.join(screenshotDir, "shelf-toolbar-360-deep.png"), animations: "disabled" });
     await phone.touchscreen.tap(doneBox.x + doneBox.width / 2, doneBox.y + doneBox.height / 2);
     await shelfNav.waitFor();
+    assert.equal(await phone.evaluate(() => window.scrollY), deepScroll);
+    assert.equal((await lastCard.boundingBox()).y, deep.y);
+    assert.ok(await lastCard.evaluate(el => document.activeElement === el));
+    await lastCard.tap();
+    await waitForReaderEntry(phone);
+    assert.equal(await phone.evaluate(() => window.__athaHandleBack()), true);
+    await lastCard.waitFor();
     assert.equal(await phone.evaluate(() => window.scrollY), deepScroll);
     assert.equal((await lastCard.boundingBox()).y, deep.y);
     assert.ok(await lastCard.evaluate(el => document.activeElement === el));
@@ -783,7 +794,7 @@ async function verifyCompactShelfToolbar(browser, previewUrl) {
     const searchBox = await search.boundingBox();
     const importBox = await phone.getByRole("button", { name: "导入", exact: true }).boundingBox();
     assert.ok(Math.abs(searchBox.y + searchBox.height / 2 - importBox.y - importBox.height / 2) < 2);
-    assert.equal(await order.getByRole("button").count(), 5);
+    assert.equal(await order.getByRole("button").count(), 4);
     assert.equal(await order.getByRole("tab").count(), 0);
     await phone.screenshot({ path: path.join(screenshotDir, "shelf-toolbar-360.png"), animations: "disabled" });
 
@@ -797,12 +808,11 @@ async function verifyCompactShelfToolbar(browser, previewUrl) {
     await title.click();
     assert.equal(await cards.first().getAttribute("title"), first);
     const count = await cards.count();
-    const favorite = order.getByRole("button", { name: "收藏", exact: true });
+    const favorite = phone.getByRole("tab", { name: "收藏", exact: true });
     await favorite.tap();
-    assert.equal(await favorite.getAttribute("title"), "收藏在前");
-    await favorite.tap();
-    assert.equal(await favorite.getAttribute("title"), "未收藏在前");
-    assert.equal(await cards.count(), count);
+    assert.equal(await favorite.getAttribute("aria-selected"), "true");
+    assert.ok(await cards.count() > 0 && await cards.count() < count);
+    assert.equal(await title.getAttribute("title"), "A–Z");
     await search.fill("潮汐");
     assert.equal(await cards.count(), 1);
     assert.equal(await phone.evaluate(() => window.__athaHandleBack()), true);
@@ -817,7 +827,8 @@ async function verifyCompactShelfToolbar(browser, previewUrl) {
     await waitForReaderEntry(phone);
     assert.equal(await phone.evaluate(() => window.__athaHandleBack()), true);
     await favorite.waitFor();
-    assert.equal(await favorite.getAttribute("title"), "未收藏在前");
+    assert.equal(await favorite.getAttribute("aria-selected"), "true");
+    assert.equal(await title.getAttribute("title"), "A–Z");
   } finally {
     await phone.close();
   }
@@ -932,14 +943,15 @@ async function verifyDemoShelfEntry(page) {
   const byTitle = await cardIds();
   assert.ok(byTitle.length > 1);
 
-  const sort = page.getByRole("group", { name: "书架排序" });
-  const favorite = sort.getByRole("button", { name: "收藏", exact: true });
-  for (let i = 0; i < 2; i++) {
-    await favorite.click();
-    assert.equal(await favorite.getAttribute("aria-pressed"), "true");
-    assert.deepEqual((await cardIds()).sort(), [...byTitle].sort(), "收藏排序不隐藏任何藏书");
-  }
-  await sort.getByRole("button", { name: "书名", exact: true }).click();
+  const ranges = page.getByRole("tablist", { name: "藏书范围" });
+  const favorite = ranges.getByRole("tab", { name: "收藏", exact: true });
+  const favorites = await page.evaluate(() => JSON.parse(localStorage.getItem("atha.demo.books.v1"))
+    .filter((book) => book.favorite).map((book) => book.id));
+  assert.ok(favorites.length > 0 && favorites.length < byTitle.length);
+  await favorite.click();
+  assert.equal(await favorite.getAttribute("aria-selected"), "true");
+  assert.deepEqual(await cardIds(), byTitle.filter((id) => favorites.includes(id)));
+  await ranges.getByRole("tab", { name: "全部藏书" }).click();
   assert.deepEqual(await cardIds(), byTitle);
 
   await page.getByRole("button", { name: "清单列表" }).click();
@@ -1019,7 +1031,7 @@ async function run() {
       await verifyShelfSelection(browser, previewUrl);
       await verifyRecentAndShelfLayout(browser, previewUrl);
       assert.deepEqual(pageErrors, []);
-      console.log("Demo shelf layout, selection toolbar, bidirectional favorites and recent reading entry passed.");
+      console.log("Demo shelf layout, selection toolbar, favorite range and recent reading entry passed.");
       return;
     }
     await page.waitForTimeout(450);
