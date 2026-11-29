@@ -25,6 +25,7 @@
     basicSetup: typeof import("codemirror")["basicSetup"];
     EditorView: typeof import("codemirror")["EditorView"];
     css: typeof import("@codemirror/lang-css")["css"];
+    syntaxColors: ReturnType<typeof import("@codemirror/language")["syntaxHighlighting"]>;
   }> | null = null;
 
   const modules = $derived(engine.preferences.book.styleModules);
@@ -35,10 +36,13 @@
     cmSetupPromise ??= Promise.all([
       import("codemirror"),
       import("@codemirror/lang-css"),
-    ]).then(([cm, langCss]) => ({
+      import("@codemirror/language"),
+      import("@lezer/highlight"),
+    ]).then(([cm, langCss, language, highlight]) => ({
       basicSetup: cm.basicSetup,
       EditorView: cm.EditorView,
       css: langCss.css,
+      syntaxColors: language.syntaxHighlighting(highlight.classHighlighter),
     }));
     return cmSetupPromise;
   }
@@ -58,7 +62,7 @@
     }
     let cancelled = false;
     let localView: CmEditorView | null = null;
-    void loadCodeMirrorModules().then(({ basicSetup, EditorView, css }) => {
+    void loadCodeMirrorModules().then(({ basicSetup, EditorView, css, syntaxColors }) => {
       if (cancelled || !mountNode.isConnected) return;
       localView = new EditorView({
         doc:
@@ -67,6 +71,7 @@
         extensions: [
           basicSetup,
           css(),
+          syntaxColors,
           EditorView.updateListener.of((update) => {
             if (!update.docChanged || ignoreCmChange || !activeModule) return;
             const nextCss = update.state.doc.toString();
@@ -172,6 +177,7 @@
       <div class="master-sub">所有样式均受安全边界校验，禁止 @import、url() 与 :host。</div>
     </div>
     <Switch.Root
+      aria-label="启用用户 CSS 模块"
       checked={userStylesEnabled}
       onCheckedChange={(checked) => void engine.updatePreferences("book", { userStylesEnabled: checked })}
       class="atha-switch"
@@ -253,7 +259,7 @@
 
         <div class="cm-shell" bind:this={cmMountEl}></div>
 
-        <div class="validation-status" class:invalid={Boolean(validationError)}>
+        <div class="validation-status" class:invalid={Boolean(validationError)} aria-live="polite">
           {#if validationError}
             <AlertCircle size={14} />
             <span>{validationError}</span>
@@ -372,8 +378,7 @@
   .cm-shell {
     border-radius: var(--radius-md);
     overflow: hidden;
-    background: var(--bg-surface);
-    box-shadow: var(--shadow-xs);
+    background: var(--bg-well);
     min-height: 180px;
     max-height: 260px;
   }
@@ -385,17 +390,31 @@
   }
 
   .cm-shell :global(.cm-editor.cm-focused) { outline: none; }
-  .cm-shell:has(:global(.cm-content:focus-visible)) { background: var(--focus-fill); }
+  .cm-shell:focus-within { outline: 2px solid var(--focus-cue); }
+
+  .cm-shell :global(.cm-gutters) {
+    background: var(--bg-well);
+    color: var(--ink-secondary);
+    border-color: var(--bg-well-active);
+  }
+
+  .cm-shell :global(:is(.cm-activeLine, .cm-activeLineGutter)) { background: var(--bg-well-active); }
+  .cm-shell :global(.cm-content) { caret-color: var(--ink-primary); }
+  .cm-shell :global(.cm-cursor) { border-color: var(--ink-primary); }
+  .cm-shell :global(.cm-editor .cm-selectionLayer .cm-selectionBackground) { background: var(--focus-fill); }
+  .cm-shell :global(.tok-comment) { color: var(--ink-secondary); }
+  .cm-shell :global(:is(.tok-keyword, .tok-propertyName)) { color: var(--accent); }
+  .cm-shell :global(:is(.tok-string, .tok-number, .tok-literal)) { color: var(--focus-cue); }
 
   .validation-status {
     display: flex;
     align-items: center;
     gap: 6px;
     font-size: 12px;
-    color: var(--success);
+    color: var(--ink-secondary);
   }
 
   .validation-status.invalid {
-    color: var(--danger);
+    color: var(--accent);
   }
 </style>

@@ -163,10 +163,10 @@ try {
   await page.waitForSelector('.reader[data-theme="dark"]');
   await button(page, "排版与主题设置").click();
   const settings = page.getByRole("dialog", { name: "阅读排版设置" });
-  await settings.getByRole("tab", { name: "本书覆盖" }).click();
+  await settings.getByRole("tab", { name: "本书", exact: true }).click();
   await button(settings, "连续滚动").click();
   await page.waitForSelector('.reader[data-reading-mode="scroll"]');
-  await button(settings, "关闭设置").click();
+  await button(settings, "收起排版设置").click();
   await page.keyboard.press("h");
   const visible = await textBox(page, "#target");
   await page.mouse.move(visible.x + visible.width / 2, visible.y + visible.height / 2);

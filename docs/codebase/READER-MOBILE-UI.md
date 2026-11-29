@@ -19,7 +19,7 @@ description: 现代极简书房无框线前端的代码位置、结构、尺寸�
 | `reader/app/src/lib/components/AppSettingsView.svelte`、`ConfirmDialog.svelte`                              | 分组设置、应用外观、全书阅读默认重置、离线词典与完整 `.atha-data` 备份/恢复/存储分类统计                |
 | `reader/app/src/lib/components/ReaderView.svelte`                                                           | 经典与极简阅读控件、独立进度浮层、`directory` 目录/书签/搜索工作区与快捷键响应                          |
 | `reader/app/src/lib/components/NotesWorkspace.svelte`、`MessageComposer.svelte`、`MessageActionMenu.svelte` | 竖屏两页/横屏 `A+B` / `A+B+C` 笔记对话工作区、按需 Tiptap/Markdown 输入器与 `@floating-ui/dom` 消息菜单 |
-| `reader/app/src/lib/components/ReaderSettingsDialog.svelte`、`CssModulesPanel.svelte`                       | 全书默认、本书覆盖与 32 模块 CSS 管理/CodeMirror 实时编辑弹窗                                           |
+| `reader/app/src/lib/components/ReaderSettingsDialog.svelte`、`CssModulesPanel.svelte`                       | 定高排版面板：默认、本书覆盖与 CodeMirror CSS 模块实时编辑                                              |
 | `reader/app/src/lib/components/SelectionPill.svelte`、`DictionaryCard.svelte`、`StructuredLightbox.svelte`  | 正文选区悬浮动作胶囊、离线查词浮卡与图片/公式/表格/代码安全灯箱查看器                                   |
 | `reader/app/src/lib/engine/reader-engine.svelte.ts`、`preferences.ts`、`kernel-globals.ts`                  | `ReaderEngine` 状态机与 `reader/web/*.mjs` 内核最小 DOM 桥接、阅读偏好同步与遥测上报                    |
 | `reader/app/src/lib/data/{runtime.ts,library-adapter.ts,message-adapter.ts,demo-seed.ts}`                   | Tauri 原生 IPC 与浏览器预览演示数据的双模式适配器                                                       |
@@ -74,7 +74,8 @@ tauri://localhost/index.html?manifest=...&state=...（或打开书籍后切换�
 - 最近在读：`RecentReadingDrawer.svelte` 在有真实阅读记录且不在多选时显示 56 CSS px 浮动按钮。窄屏与底部导航共用高度 token，宽屏的抽屉沿右侧对齐。原生模态背景静态模糊；胶囊只在自身区域捕捉下滑，书带自行横向滚动。关闭后恢复按钮焦点与书带位置。打开书且克隆图未就绪时，抽屉退出顶层，仅保留不可交互的原位画面，焦点交给开书返回。
 - 书架布局偏好：列数、密度和封面文字仅作用于当前设备。
 - 设置：桌面同时显示可搜索分组与当前设置，窄屏在列表与子页间切换；返回保留查询、位置和进入按钮的焦点。数据操作仍以原确认和备份适配器为准。
-- 阅读控件：经典底栏是目录、笔记、进度、日夜和样式；进度入口打开翻页、进度滑杆和阅读统计。极简顶栏是返回、章节与三点菜单，底栏是切章与进度。沉浸栏显示章节、时间、页码和可读到的 Android 电量。分页下拉可预览书签，极简分页可上滑打开笔记。
+- 阅读控件：经典底栏是目录、笔记、进度、日夜和样式；进度入口打开翻页、进度滑杆和阅读统计。极简顶栏是返回、章节目录与三点菜单；菜单只提供样式设置和退出极简模式，底栏的进度文字可打开同一进度浮层。极简分页可上滑打开笔记；连续滚动或关闭上滑时，展开的顶栏显示笔记按钮。两种控件都支持 N 快捷键。沉浸栏显示章节、时间、页码和可读到的 Android 电量；分页下拉可预览书签。
+- 书内排版：「默认／本书／CSS」切换只替换定高面板的滚动内容；顶部把手、Escape 和宿主 Back 收起面板并归还入口焦点。CSS 在首次进入时加载，换标签保留当前编辑与验证提示。全书默认仍为所有书籍共用，本书覆盖和 CSS 仍按书写入；分页动效由所有分页书籍共用。
 - 应用设置：分组卡片显示当前值，按需展开搜索。窄屏进入独立子页，返回恢复搜索与入口焦点；桌面并列展示。全局控件样式和分页动效不改变某本书的连续滚动。
 - 记忆：工具槽与书架对齐，搜索保留原生输入法信号，选择时可收起再展开。按消息身份选择当前结果，复制原文和笔记／回复；失败不清除选择。同文档返回或恢复历史页面时按原条件重读书架与消息。只有当前请求能更新检索或快照结果；读取失败保留条件以便重试。
 - Android：书架、阅读控件和浮层使用宿主给出的同一安全区。软键盘由宿主避让；收起仅让搜索失焦，不清查询。正文选区让 Atha 菜单接管时保留原生手柄，编辑器菜单保持平台行为。

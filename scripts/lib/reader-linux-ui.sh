@@ -653,7 +653,7 @@ return {progress: Number(document.querySelector(".scrubber-wrap [role=slider]")?
     webdriver_click_element 'button[aria-label="排版与主题设置"]' || die 'could not open reading settings'
     capture_public_ui reader-quick-settings
     if ((width == 1000)); then
-      click_label '.reader-settings-dialog [role=tab]' '本书覆盖'
+      click_label '.reader-settings-dialog [role=tab]' '本书'
       click_label '.reader-settings-dialog [aria-label="阅读方式"] button' '连续滚动'
       wait_for_script '
 const r = document.querySelector(".reader");
@@ -670,7 +670,7 @@ return {scroll: r?.dataset.readingMode === "scroll",
 return {paged: document.querySelector(".reader")?.dataset.readingMode === "paged",
   changeReady: [...document.querySelectorAll("[aria-label=阅读方式] button")].every(button => !button.disabled)};' \
         '.paged and .changeReady' 'could not restore paged reading' >/dev/null
-      click_label '.reader-settings-dialog [role=tab]' '全书阅读默认'
+      click_label '.reader-settings-dialog [role=tab]' '默认'
     fi
     local size
     size=$(execute_sync 'const slider = document.querySelector("[aria-label=页面字号] [role=slider]"); slider?.focus(); return Number(slider?.getAttribute("aria-valuenow"));')

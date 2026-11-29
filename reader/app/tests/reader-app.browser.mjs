@@ -642,9 +642,9 @@ async function verifySettingsSections(browser, previewUrl) {
     await waitForReaderEntry(phone);
     await phone.keyboard.press("h");
     await phone.getByRole("button", { name: "更多阅读操作" }).click();
-    await phone.getByRole("button", { name: "排版与主题设置" }).click();
+    await phone.getByRole("button", { name: "样式设置", exact: true }).click();
     const readerSettings = phone.getByRole("dialog", { name: "阅读排版设置" });
-    await readerSettings.getByRole("tab", { name: "本书覆盖" }).click();
+    await readerSettings.getByRole("tab", { name: "本书", exact: true }).click();
     assert.equal(await readerSettings.getByRole("button", { name: "覆盖", exact: true }).getAttribute("aria-pressed"), "true");
     assert.equal(await phone.locator(".reader").getAttribute("data-reading-mode"), "paged");
   } finally {
@@ -978,6 +978,12 @@ async function run() {
       args: ["--no-sandbox", "--disable-gpu"],
     });
 
+    if (process.argv.includes("--settings-sections")) {
+      await verifySettingsSections(browser, previewUrl);
+      console.log("Application settings sections, Back, and scoped reader controls passed.");
+      return;
+    }
+
     if (memoryOnly) {
       await verifyReadingMemoryRecent(browser, previewUrl);
       await verifyMemoryPage(browser, previewUrl, path.join(repoRoot, "artifacts/local/memory-page-selection-search"));
@@ -1105,12 +1111,12 @@ async function run() {
     await page.waitForTimeout(200);
 
     // Inspect CSS Modules tab (lazy CodeMirror 6)
-    await page.getByRole("tab", { name: "CSS 模块" }).click();
+    await page.getByRole("tab", { name: "CSS", exact: true }).click();
     await page.getByRole("button", { name: "新建模块" }).click();
     await page.waitForSelector(".cm-editor", { timeout: 10000 });
 
     // Switch back to Global Defaults tab for clear screenshot 03
-    await page.getByRole("tab", { name: "全书阅读默认" }).click();
+    await page.getByRole("tab", { name: "默认", exact: true }).click();
     await page.waitForTimeout(250);
     await page.screenshot({
       path: path.join(screenshotDir, "03-reader-chrome-settings-1440.png"),

@@ -7,16 +7,24 @@ import { preview as startPreview } from "vite";
 
 const { chromium } = createRequire(import.meta.url)("playwright");
 const appRoot = fileURLToPath(new URL("../", import.meta.url));
-const artifacts = new URL("../../../artifacts/local/audits/reader-chrome-v2/", import.meta.url);
-const screenshot = (page, name) => page.screenshot({ path: fileURLToPath(new URL(name + ".png", artifacts)) });
+const artifacts = new URL("../../../artifacts/local/audits/reader-settings-minimal-controls/", import.meta.url);
+const screenshot = (page, name) => page.screenshot({
+  path: fileURLToPath(new URL(name + ".png", artifacts)),
+  animations: "disabled",
+});
 const preview = await startPreview({ root: appRoot, preview: { host: "127.0.0.1", port: 0, strictPort: true } });
 const base = `http://127.0.0.1:${preview.httpServer.address().port}/`;
 
 async function open(page) {
   await page.goto(base);
-  await page.locator('[data-shelf-area="catalog"]').first().click();
-  await page.waitForFunction(() => document.querySelector(".reader-root")?.dataset.screenReady === "true" &&
+  const book = page.locator('[data-shelf-area="catalog"]').first();
+  const version = await book.getAttribute("data-book-id");
+  assert.match(version, /^[0-9a-f]{64}$/);
+  await book.click();
+  await page.waitForFunction(() => document.documentElement.dataset.status === "pass" &&
+    document.querySelector(".reader-root")?.dataset.screenReady === "true" &&
     !document.querySelector(".opening-cover, .opening-back"));
+  return version.slice(0, 16);
 }
 
 async function verticalTouch(page) {
@@ -49,11 +57,139 @@ async function regionGeometry(page) {
 const runningStatus = page => page.locator(".running-foot");
 const settings = page => page.getByRole("dialog", { name: "阅读排版设置" });
 const more = page => page.getByRole("button", { name: "更多阅读操作" });
+const menu = page => page.locator(".reader-quick-actions");
+const settingsHandle = page => settings(page).getByRole("button", { name: "收起排版设置" });
+const classicSettings = page => page.getByRole("button", { name: "排版与主题设置" });
+const notes = page => page.getByRole("button", { name: "打开笔记与对话" });
+const scope = (page, name) => settings(page).getByRole("tab", { name, exact: true });
 const pane = page => page.locator(".pane-b");
 const back = page => page.evaluate(() => window.__athaHandleBack());
 const lamp = page => page.locator(".bookmark-lamp");
 const markedPage = page => page.locator(".running-head svg[aria-label='当前页已加书签']");
 const settle = page => page.waitForFunction(() => !document.querySelector(".reader.pulling"));
+const appKey = "atha.reader.application.v1";
+const expectFocus = button => button.evaluate(el => el === document.activeElement).then(assert.ok);
+
+async function verifySettings(page, label, motion, key) {
+  const dialog = settings(page);
+  const handle = settingsHandle(page);
+  const bookKey = `atha.reader.book.${key}.v1`;
+  const progressKey = `atha.reader.progress.${key}.v1`;
+  const readerData = () => page.evaluate(keys => keys.map(key => localStorage.getItem(key)),
+    [appKey, bookKey, progressKey]);
+  const captureGeometry = () => Promise.all([
+    dialog.boundingBox(), handle.boundingBox(), dialog.getByRole("tablist").boundingBox(),
+  ]);
+  const before = await readerData();
+  assert.ok(JSON.parse(before[2])?.locator, "requires a saved reading position");
+
+  await classicSettings(page).click();
+  await dialog.waitFor();
+  await dialog.evaluate(async el => {
+    await Promise.all(el.getAnimations().map(animation => animation.finished));
+  });
+  const original = await captureGeometry();
+  assert.ok(original[1].height >= 44 && original[1].width >= 44);
+  await screenshot(page, label + "-default");
+
+  await scope(page, "默认").focus();
+  await page.keyboard.press("ArrowRight");
+  assert.equal(await scope(page, "本书").getAttribute("aria-selected"), "true");
+  await expectFocus(scope(page, "本书"));
+  assert.deepEqual(await captureGeometry(), original);
+  const body = dialog.getByRole("tabpanel");
+  const animation = () => body.locator(".scope-content").evaluate(el => getComputedStyle(el).animationName);
+  assert.equal((await animation()) !== "none", motion);
+  assert.equal(await dialog.getByRole("tabpanel").count(), 1);
+  await screenshot(page, label + "-book");
+
+  await page.keyboard.press("ArrowRight");
+  assert.equal(await scope(page, "CSS").getAttribute("aria-selected"), "true");
+  await expectFocus(scope(page, "CSS"));
+  assert.deepEqual(await captureGeometry(), original);
+  const newModule = dialog.getByRole("button", { name: "新建模块" });
+  await newModule.waitFor();
+  assert.deepEqual(await captureGeometry(), original, "loading CSS must not size the outer panel");
+  assert.deepEqual(await readerData(), before, "changing scopes must not write to reader state");
+  await screenshot(page, label + "-css-tools");
+
+  await newModule.click();
+  const editor = dialog.locator(".cm-content");
+  await editor.waitFor();
+  await editor.click();
+  await editor.press("Control+a");
+  const css = ["/* 本书作用域夹具 */", ".book p { text-align: start; }",
+    ...Array.from({ length: 18 }, (_, index) => `/* 测试编辑器滚动 ${index + 1} */`)].join("\n");
+  await page.keyboard.insertText(css);
+  await page.waitForFunction(({ bookKey, css }) =>
+    JSON.parse(localStorage.getItem(bookKey))?.preferences?.styleModules?.[0]?.css === css,
+  { bookKey, css });
+  const book = (await readerData())[1];
+  assert.ok(book);
+  assert.equal((await readerData())[0], before[0]);
+  await editor.press("Control+End");
+  await page.keyboard.insertText('\n@import "fixture.css";');
+  await dialog.locator(".validation-status.invalid").waitFor();
+  assert.equal((await readerData())[1], book, "invalid edits must not write book preferences");
+  await dialog.locator(".validation-status").scrollIntoViewIfNeeded();
+  const cssScroll = await body.evaluate(el => el.scrollTop);
+  assert.ok(cssScroll > 0, "the CSS panel must provide its own scrollport");
+  await scope(page, "本书").click();
+  assert.equal(await editor.isVisible(), false);
+  assert.equal(await dialog.getByRole("tabpanel").count(), 1);
+  await scope(page, "CSS").click();
+  await dialog.locator(".validation-status.invalid").waitFor();
+  assert.match(await editor.innerText(), /fixture\.css/);
+  assert.equal(await body.evaluate(el => el.scrollTop), cssScroll);
+  assert.deepEqual(await captureGeometry(), original);
+
+  // The keyboard may shorten the host viewport; only the inner panel scrolls.
+  const viewport = page.viewportSize();
+  const locatorBeforeResize = (await readerData())[2];
+  if (!motion) {
+    await editor.click();
+    await page.setViewportSize({ ...viewport, height: 482 });
+    const clip = await body.boundingBox();
+    assert.ok(clip.height > 0 && clip.y + clip.height <= 482, JSON.stringify(clip));
+    await expectFocus(editor);
+    assert.match(await editor.innerText(), /fixture\.css/);
+    await page.setViewportSize(viewport);
+  }
+  await dialog.locator(".validation-status").scrollIntoViewIfNeeded();
+  assert.deepEqual(await captureGeometry(), original);
+  await screenshot(page, label + "-css");
+
+  await scope(page, "本书").click();
+  const reset = dialog.getByRole("button", { name: "恢复本书默认覆盖" });
+  await reset.click();
+  const confirmation = page.getByRole("alertdialog", { name: "恢复本书覆盖设置？" });
+  await confirmation.waitFor();
+  assert.equal(await back(page), true);
+  await confirmation.waitFor({ state: "hidden" });
+  assert.ok(await dialog.isVisible());
+  assert.equal((await readerData())[1], book, "Back must cancel, not reset");
+  await reset.click();
+  await confirmation.waitFor();
+  await confirmation.getByRole("button", { name: "取消" }).click();
+  await confirmation.waitFor({ state: "hidden" });
+
+  await scope(page, "默认").click();
+  const brightness = dialog.locator('[aria-label="画面亮度"] [role="slider"]');
+  await brightness.press("ArrowLeft");
+  await page.waitForFunction(key => JSON.parse(localStorage.getItem(key))?.preferences?.brightness === 95, appKey);
+  assert.equal((await readerData())[1], book, "default preference changes must not write the book record");
+  await brightness.press("ArrowRight");
+  await page.waitForFunction(key => JSON.parse(localStorage.getItem(key))?.preferences?.brightness === 100, appKey);
+  const beforeClose = await readerData();
+  assert.equal(beforeClose[2], locatorBeforeResize, "editing and viewport recovery must preserve the reading Locator");
+  if (motion) await page.keyboard.press("Escape");
+  else await handle.tap();
+  await dialog.waitFor({ state: "hidden" });
+  await expectFocus(classicSettings(page));
+  assert.deepEqual(await readerData(), beforeClose, "closing without changes must preserve the Locator and preferences");
+  console.log(JSON.stringify({ label, viewport, panel: original[0], tabMotion: motion }));
+}
+
 
 let browser;
 try {
@@ -63,12 +199,12 @@ try {
   const phone = await browser.newPage({
     viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, hasTouch: true, reducedMotion: "reduce",
   });
-  const desktop = await browser.newPage({ viewport: { width: 1280, height: 820 }, reducedMotion: "reduce" });
+  const desktop = await browser.newPage({ viewport: { width: 1280, height: 820 }, reducedMotion: "no-preference" });
   for (const page of [phone, desktop]) {
     page.setDefaultTimeout(7000);
     page.on("pageerror", error => errors.push(error.message));
   }
-  await open(phone);
+  const phoneKey = await open(phone);
   assert.match(await runningStatus(phone).textContent(), /本节 \d+\/\d+ 页/);
   assert.match(await phone.locator(".running-foot time").textContent(), /\d{1,2}:\d{2}/);
   assert.equal(await phone.locator(".battery-status").count(), 0);
@@ -154,15 +290,14 @@ try {
   await phone.waitForSelector('.reader-root[data-reader-theme="paper"]');
   await settings(phone).getByRole("radio", { name: "夜间" }).tap();
   await phone.waitForSelector('.reader-root[data-reader-theme="dark"]');
-  await settings(phone).getByRole("button", { name: "关闭设置" }).tap();
+  await settings(phone).getByRole("button", { name: "收起排版设置" }).tap();
+  await phone.waitForFunction(key => JSON.parse(localStorage.getItem(key))?.preferences?.theme === "dark", appKey);
+  await verifySettings(phone, "phone-dark", false, phoneKey);
   await phone.getByRole("button", { name: "切换日间模式" }).tap();
   await phone.waitForSelector('.reader-root[data-reader-theme="paper"]');
   await phone.getByRole("button", { name: "排版与主题设置" }).tap();
   await settings(phone).getByRole("button", { name: "极简", exact: true }).tap();
-  const settingsBox = await settings(phone).boundingBox();
-  assert.equal(settingsBox.height, directoryBox.height);
-  await screenshot(phone, "settings-phone");
-  await settings(phone).getByRole("button", { name: "关闭设置" }).tap();
+  await settings(phone).getByRole("button", { name: "收起排版设置" }).tap();
   await phone.locator('[data-chrome="minimal"]').waitFor();
   assert.deepEqual(await regionGeometry(phone), startFrame);
   const top = phone.locator(".top-island button");
@@ -173,24 +308,34 @@ try {
 
   // Android Back closes the anchored actions first, then controls; Escape agrees.
   await more(phone).tap();
-  await phone.getByRole("button", { name: "笔记与对话", exact: true }).waitFor();
+  await menu(phone).waitFor();
+  assert.deepEqual((await menu(phone).getByRole("button").allTextContents()).map(text => text.trim()),
+    ["样式设置", "退出极简模式"]);
+  assert.equal(await phone.locator(".bottom-island").getByText("上滑打开笔记").count(), 0);
+  assert.equal(await notes(phone).count(), 0, "the gesture remains the touch entry in paginated mode when enabled");
   await screenshot(phone, "minimal-menu-phone");
-  await phone.getByRole("button", { name: /^阅读进度/ }).tap();
+  await menu(phone).getByRole("button", { name: "样式设置", exact: true }).tap();
+  await settings(phone).waitFor();
+  assert.equal(await back(phone), true);
+  await settings(phone).waitFor({ state: "hidden" });
+  await expectFocus(more(phone));
+  const minimalProgress = phone.getByRole("button", { name: /^进度：/ });
+  await minimalProgress.tap();
   await progress.waitFor();
   assert.equal(await back(phone), true);
   await progress.waitFor({ state: "hidden" });
-  await phone.waitForFunction(() => document.activeElement?.getAttribute("aria-label") === "更多阅读操作");
+  await expectFocus(minimalProgress);
   await more(phone).tap();
-  const switchClassic = phone.getByRole("button", { name: "切换经典双栏模式" });
+  const switchClassic = menu(phone).getByRole("button", { name: "退出极简模式", exact: true });
   await switchClassic.tap();
   await phone.locator('[data-chrome="classic"]').waitFor();
   assert.deepEqual(await regionGeometry(phone), startFrame);
   await phone.getByRole("button", { name: "排版与主题设置" }).tap();
   await settings(phone).getByRole("button", { name: "极简", exact: true }).tap();
-  await settings(phone).getByRole("button", { name: "关闭设置" }).tap();
+  await settings(phone).getByRole("button", { name: "收起排版设置" }).tap();
   await more(phone).tap();
   assert.equal(await back(phone), true);
-  await phone.getByRole("button", { name: "笔记与对话", exact: true }).waitFor({ state: "hidden" });
+  await menu(phone).waitFor({ state: "hidden" });
   assert.equal(await more(phone).getAttribute("aria-expanded"), "false");
   await more(phone).tap();
   await phone.keyboard.press("Escape");
@@ -217,13 +362,25 @@ try {
   // Changing the mode in a scroll book does not force it to repaginate.
   await phone.keyboard.press("h");
   await more(phone).tap();
-  await phone.getByRole("button", { name: "排版与主题设置" }).tap();
-  await settings(phone).getByRole("tab", { name: "本书覆盖" }).tap();
+  await menu(phone).getByRole("button", { name: "样式设置", exact: true }).tap();
+  await scope(phone, "本书").tap();
   await settings(phone).getByRole("button", { name: "连续滚动" }).tap();
   await phone.waitForSelector('.reader[data-reading-mode="scroll"]');
-  await settings(phone).getByRole("tab", { name: "全书阅读默认" }).tap();
+  await phone.waitForFunction(key => JSON.parse(localStorage.getItem(`atha.reader.book.${key}.v1`))
+    ?.preferences?.readingMode === "scroll", phoneKey);
+  await settingsHandle(phone).tap();
+  await notes(phone).tap();
+  await pane(phone).waitFor();
+  await screenshot(phone, "minimal-scroll-notes");
+  assert.equal(await back(phone), true);
+  await pane(phone).waitFor({ state: "hidden" });
+  assert.equal(await phone.locator(".reader").getAttribute("data-reading-mode"), "scroll");
+  await phone.keyboard.press("h");
+  await more(phone).tap();
+  await menu(phone).getByRole("button", { name: "样式设置", exact: true }).tap();
+  await scope(phone, "默认").tap();
   await settings(phone).getByRole("button", { name: "经典", exact: true }).tap();
-  await settings(phone).getByRole("button", { name: "关闭设置" }).tap();
+  await settings(phone).getByRole("button", { name: "收起排版设置" }).tap();
   await phone.locator('[data-chrome="classic"]').waitFor();
   await phone.keyboard.press("h");
   await runningStatus(phone).waitFor();
@@ -244,7 +401,7 @@ try {
       return attach.call(this, this.classList.contains("reader-content-host") ? { ...options, mode: "open" } : options);
     };
   });
-  await open(desktop);
+  const desktopKey = await open(desktop);
   const select = () => desktop.locator(".reader-content-host").evaluate(host => {
     const paragraph = host.shadowRoot.querySelector("p");
     const range = document.createRange();
@@ -274,8 +431,24 @@ try {
   await desktop.keyboard.press("h");
   await regionGeometry(desktop);
   await screenshot(desktop, "classic-desktop");
+  await verifySettings(desktop, "desktop-light", true, desktopKey);
+
+  const noGesture = await browser.newPage({ viewport: { width: 360, height: 800 }, hasTouch: true });
+  noGesture.on("pageerror", error => errors.push(error.message));
+  await noGesture.addInitScript(() => localStorage.setItem("atha.ui.prefs.v1",
+    JSON.stringify({ readerChromeStyle: "minimal", gestureSwipeUpNotes: false })));
+  await open(noGesture);
+  assert.equal(await notes(noGesture).count(), 0, "there must be no persistent touch entry with controls closed");
+  await noGesture.keyboard.press("h");
+  await notes(noGesture).tap();
+  await pane(noGesture).waitFor();
+  assert.equal(await back(noGesture), true);
+  await pane(noGesture).waitFor({ state: "hidden" });
+  await noGesture.keyboard.press("n");
+  await pane(noGesture).waitFor();
+  assert.equal(await noGesture.locator(".reader").getAttribute("data-reading-mode"), "paged");
   assert.deepEqual(errors, []);
-  console.log("Reader rails, modes, TOC, native/Escape Back, chapter navigation, vertical touch and clipboard passed.");
+  console.log("Reader controls, fixed scopes, CSS editing, storage scope, Back/focus, touch and clipboard passed.");
 } finally {
   await browser?.close();
   await new Promise(resolve => preview.httpServer.close(resolve));
