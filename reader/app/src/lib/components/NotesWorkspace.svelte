@@ -176,7 +176,8 @@
     void tick().then(() => {
       if (mode !== "list" || paneBEl !== list || key !== searchKey) return;
       list.scrollTop = top;
-      if (saved) {
+      if (saved && searchReturn === saved) {
+        searchReturn = undefined;
         list.querySelector<HTMLButtonElement>(`[data-result-key="${CSS.escape(saved.itemKey)}"]`)
           ?.focus({ preventScroll: true });
       }
@@ -259,21 +260,18 @@
     .filter((r) => chapterFilter === allChapters || rootSection(r) === chapterFilter)
     .sort((a, b) => b.updatedAt - a.updatedAt));
 
-  const activeRoot = $derived(
-    selectedRootId
-      ? engine.roots.find((r) => r.id === selectedRootId) ?? null
-      : filteredRoots[0] ?? null,
-  );
-  const activeConversation = $derived(
-    engine.conversations.find((c) => c.id === activeRoot?.conversationId &&
-      c.messages[0]?.id === activeRoot?.id && !c.messages[0]?.deleted) ?? null,
-  );
+  // A search can find a live conversation outside the bounded root list.
+  const activeRootId = $derived(selectedRootId ?? filteredRoots[0]?.id ?? null);
+  const activeConversation = $derived(activeRootId ? engine.conversations.find((c) => {
+    const root = c.messages[0];
+    return c.editionId === editionId && root?.id === activeRootId && !root.deleted && Boolean(root.source);
+  }) ?? null : null);
   const missingSelectedThread = $derived(selectedRootId !== null && !activeConversation);
   const editingMessage = $derived(
-    !pendingDraft && editingTarget?.rootId === activeRoot?.id ? editingTarget?.message ?? null : null,
+    !pendingDraft && editingTarget?.rootId === activeRootId ? editingTarget?.message ?? null : null,
   );
   const activeReply = $derived(
-    !pendingDraft && replyTarget?.rootId === activeRoot?.id ? replyTarget : null,
+    !pendingDraft && replyTarget?.rootId === activeRootId ? replyTarget : null,
   );
   let refreshingThread = $state(false);
 
@@ -297,7 +295,7 @@
       const root = conv.messages[0];
       if (!root || root.deleted || !root.source) return false;
       if (threadScope === "chapter") {
-        return root.source.section === (activeRoot ? rootSection(activeRoot) : engine.currentSectionId);
+        return root.source.section === (activeConversation?.messages[0]?.source?.section ?? engine.currentSectionId);
       }
       return true;
     });
@@ -387,7 +385,7 @@
     const itemKey = hitKey(hit);
     const isCurrent = () => request === openRequest && mode === oldMode && selectedRootId === oldRoot &&
       pendingDraft === oldDraft && key === searchKey;
-    const projected = () => engine.roots.some((r) => r.id === hit.target.rootMessageId) &&
+    const projected = () =>
       matchesTarget(engine.conversations.find((c) => c.id === hit.conversationId), hit, edition);
     openingHit = itemKey;
     searchNotice = undefined;
@@ -482,9 +480,10 @@
       return true;
     }
     const edit = editingMessage;
-    const targetRoot = activeRoot;
+    const targetRootId = activeRootId;
+    const conversation = activeConversation;
     const scrollAtSubmit = threadScrollEl;
-    if (!targetRoot || !activeConversation) return false;
+    if (!targetRootId || !conversation) return false;
     if (edit) {
       await client.revise(edit.id, edit.revisionId, payload.text, payload.richText);
       if (editingMessage === edit) editingTarget = null;
@@ -492,8 +491,8 @@
       const reply = activeReply;
       const references = referenceItems;
       await client.reply({
-        conversationId: targetRoot.conversationId,
-        replyToMessageId: reply?.id ?? targetRoot.id,
+        conversationId: conversation.id,
+        replyToMessageId: reply?.id ?? targetRootId,
         text: payload.text,
         richText: payload.richText,
         referenceIds: references.map((ref) => ref.id),
@@ -506,7 +505,7 @@
       if (!edit) {
         await tick();
         if (mode === "thread" && !pendingDraft && threadScope === "current" &&
-          activeRoot?.id === targetRoot.id && scrollAtSubmit && threadScrollEl === scrollAtSubmit) {
+          activeRootId === targetRootId && scrollAtSubmit && threadScrollEl === scrollAtSubmit) {
           threadScrollEl.scrollTop = threadScrollEl.scrollHeight;
         }
       }
@@ -519,7 +518,7 @@
 
   // Reset on navigation, not when a refresh replaces the same projected messages.
   const threadViewKey = $derived(JSON.stringify([
-    pendingDraft?.anchor.canonicalLocator ?? activeRoot?.id,
+    pendingDraft?.anchor.canonicalLocator ?? activeRootId,
     threadScope,
     threadScope === "current" ? null : threadSort,
   ]));
@@ -528,7 +527,7 @@
   });
 
   function activateMessageThread(rootId: string) {
-    if (rootId !== activeRoot?.id || threadScope !== "current") openRootFromList(rootId);
+    if (rootId !== activeRootId || threadScope !== "current") openRootFromList(rootId);
   }
 
   async function openSnapshotForRoot(rootMessageId: string) {
@@ -624,11 +623,11 @@
                     <Download size={14} />
                     <span>导出全书笔记</span>
                   </button>
-                  {#if activeRoot}
+                  {#if activeConversation}
                     <button
                       type="button"
                       class="menu-item"
-                      onclick={() => handleExport(activeRoot.conversationId)}
+                      onclick={() => handleExport(activeConversation.id)}
                     >
                       <MessageSquare size={14} />
                       <span>导出当前对话</span>
@@ -776,7 +775,7 @@
             </div>
           {:else}
             {#each filteredRoots as root (root.id)}
-              {@const active = mode === "thread" && activeRoot?.id === root.id}
+              {@const active = mode === "thread" && activeRootId === root.id}
               <button
                 type="button"
                 class="note-index-row"
@@ -996,7 +995,7 @@
         {#if pendingDraft || activeConversation}
           <div class="composer-dock">
             <MessageComposer
-              draftKey={pendingDraft?.anchor.canonicalLocator ?? editingMessage?.id ?? activeRoot?.id ?? ""}
+              draftKey={pendingDraft?.anchor.canonicalLocator ?? editingMessage?.id ?? activeRootId ?? ""}
               sealDraftOnSubmit={Boolean(pendingDraft || editingMessage)}
               initialText={editingMessage?.text ?? ""}
               initialContentJson={editingMessage?.contentJson ?? ""}

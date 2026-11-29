@@ -163,6 +163,59 @@ async function narrowCases(page) {
   assert.equal(await search(page).inputValue(), scrollTerm);
   assert.match(await panel(page).getByRole("combobox", { name: "按章节筛选" }).innerText(), /第一章/);
   assert.ok(await oldest.evaluate(el => document.activeElement === el));
+
+  await scroller.evaluate(el => { el.scrollTop = 0; });
+  await page.keyboard.press("Shift+Tab");
+  const previous = result(page, `${scrollTerm}第 1 份`);
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  assert.ok(await previous.evaluate(el => document.activeElement === el),
+    "after restoring the result, scrolling and keyboard navigation must be independent");
+}
+
+async function cappedRootCases(page) {
+  await openNotes(page);
+  const term = "旧档案里的专属回复";
+  // Simulate a thread outside the bounded root index without creating 1,000 entries.
+  // The mounted root store still reads the unchanged demo index on refresh.
+  await page.evaluate(({ storeKey, term }) => {
+    const { conversations } = JSON.parse(localStorage.getItem(storeKey));
+    const older = structuredClone(conversations[0]);
+    const [root, message] = older.messages;
+    older.id = "aa".repeat(16);
+    root.id = "bb".repeat(16);
+    message.id = "cc".repeat(16);
+    message.replyToMessageId = root.id;
+    message.text = term;
+    message.contentJson = "";
+    older.messages = [root, message];
+    const hit = {
+      messageId: message.id,
+      conversationId: older.id,
+      section: root.source.section,
+      selectedText: root.source.selectedText,
+      text: message.text,
+      target: {
+        kind: "message",
+        rootMessageId: root.id,
+        versionId: message.revisionId,
+        updatedAt: message.updatedAt,
+      },
+    };
+    window.__TAURI_INTERNALS__ = {
+      invoke(command, args) {
+        if (command === "message_search" && args.search.text === term) return Promise.resolve([hit]);
+        if (command === "message_conversation" && args.conversationId === older.id) return Promise.resolve(older);
+        if (command === "message_conversations") return Promise.resolve([...conversations, older]);
+        throw new Error(`Unexpected test IPC: ${command}`);
+      },
+    };
+  }, { storeKey, term });
+  await search(page).fill(term);
+  await result(page, term).click();
+  const match = thread(page).locator(`${reply}[data-notes-match]`, { hasText: term });
+  await match.or(panel(page).getByText("暂时无法定位这条结果，请重试。")).waitFor();
+  assert.equal(await match.count(), 1, "exact search hit must open even if its root is outside the list");
+  await assertLanded(page, reply, term);
 }
 
 async function raceAndImeCases(page) {
@@ -291,7 +344,8 @@ try {
   const desktop = { viewport: { width: 1440, height: 900 }, reducedMotion: "reduce" };
   const phone = { viewport: { width: 360, height: 760 }, hasTouch: true, isMobile: true, reducedMotion: "reduce" };
   for (const [run, options] of [
-    [wideCases, desktop], [narrowCases, phone], [raceAndImeCases, desktop], [staleTargetCases, desktop],
+    [cappedRootCases, desktop], [wideCases, desktop], [narrowCases, phone], [raceAndImeCases, desktop],
+    [staleTargetCases, desktop],
   ]) {
     const page = await browser.newPage(options);
     page.setDefaultTimeout(6000);

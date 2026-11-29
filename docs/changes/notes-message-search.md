@@ -55,19 +55,22 @@ bash scripts/check-workflow.sh --base origin/main
 
 基底 `beb85cc3` 的生产构建使用仓库自带 demo 书及消息夹具。输入「朱砂边注」时，旧 UI 显示「还没有笔记或标注」；独立搜索专项以未找到结果失败。候选用同一书和消息查得那条较早的回复：宽屏键盘打开，窄屏加长时间线后触摸打开，两边都断言实际气泡得到焦点且完全可见，窄屏同时断言线程实际滚动。
 
-| iteration | review findings                            | repair                                         | validation cases                                                               | remaining_delta          | evidence level               | stop reason    |
-| --------- | ------------------------------------------ | ---------------------------------------------- | ------------------------------------------------------------------------------ | ------------------------ | ---------------------------- | -------------- |
-| 1         | 基底遗漏早期回复，只按根列表筛选           | 使用 SQLite 的按列命中目标和按身份导航         | 公开夹具红测；SQLite 验两种匹配、墓碑、修订、Edition／章节及限额前去除重复引文 | 章节菜单可点、窄宽画面   | 生产资源的 Chromium、SQLite  | 修复后验证界面 |
-| 2         | 章节菜单被工作区遮挡；窄栏结果的元信息被裁 | 让原章节菜单浮到工作区上层，限制结果行内部列宽 | 窄宽实际画面；章节筛选、真实焦点和滚动、查询乱序、输入法、Back、过期修订和删除 | 原生、独立审查、合入 #43 | Chromium、Svelte、Tauri 编译 | 交父任务       |
+| iteration | review findings                            | repair                                         | validation cases                                                               | remaining_delta          | evidence level                    | stop reason    |
+| --------- | ------------------------------------------ | ---------------------------------------------- | ------------------------------------------------------------------------------ | ------------------------ | --------------------------------- | -------------- |
+| 1         | 基底遗漏早期回复，只按根列表筛选           | 使用 SQLite 的按列命中目标和按身份导航         | 公开夹具红测；SQLite 验两种匹配、墓碑、修订、Edition／章节及限额前去除重复引文 | 章节菜单可点、窄宽画面   | 生产资源的 Chromium、SQLite       | 修复后验证界面 |
+| 2         | 章节菜单被工作区遮挡；窄栏结果的元信息被裁 | 让原章节菜单浮到工作区上层，限制结果行内部列宽 | 窄宽实际画面；章节筛选、真实焦点和滚动、查询乱序、输入法、Back、过期修订和删除 | 原生、独立审查、合入 #43 | Chromium、Svelte、Tauri 编译      | 交父任务       |
+| 3         | 根列表截断后仍拒绝有效命中；回焦票据未消费 | 从当前对话验证和打开命中；返回只归还一次焦点   | 列表外命中在旧版被拒、修后精确定位；返回列表后手动滚动和 Shift+Tab 不夺焦      | PCT-AL10、合入 #43       | Chromium、Svelte、Linux WebKitGTK | 交 Codex 复审  |
 
 ## Review
 
-独立审查由父任务安排；本地实现完成，保留 `accepted` 直到后续验收。
+[PR #48](https://github.com/weichzh/Atha/pull/48) 的 Codex 审查发现两项问题，已在第 3 轮修复。根列表的 1,000 条上限不变；打开命中仍核对 Edition、对话、章节、根记录和当前修订。回到相同查询时消费回焦记录，不干预用户接下来的滚动和按键。保留 `accepted` 直到后续验收。
 
 ## Evidence And Residual Risks
 
 本机证据见 `artifacts/local/notes-message-search/`，包括基底红测、窄宽截图、搜索专项和 SQLite 日志。浏览器覆盖演示 Adapter，并用只读 IPC 夹具控制迟到响应。
 
 Linux WebKitGTK 用产品代码 `9979584b` 在公开 EPUB 的 `source-return` 场景通过原有回跳，并在 1000 CSS px 复验笔记搜索：用实际消息 IPC 保存早先的「朱砂边注」和后续回复，搜索只返回该消息，打开后焦点与可视区域都落在对应气泡；Escape 返回保留查询和结果焦点。收据见 `artifacts/local/notes-message-search/native/source-return.json`；PCT-AL10 留到统一试装。
+
+第 3 轮沿用同一 Linux 专项，WebKitGTK 真壳中的回复定位、返回焦点及 AppLog 隐私通过；收据见 `artifacts/local/notes-message-search/review-repair/source-return.json`。首次强制 X11 时，窗口缩放使 360 CSS px 的预检只得到 288 px；保留候选改用项目原有的 Wayland 路径通过，无需重编。根列表外命中由 Chromium 的分离索引夹具覆盖。
 
 对当前分支逐项试合：#46 `108a2379` 与 #47 `d2b93181` 各自无冲突；#43 `9f7af4a1` 有两处实际交叉。保留 #43 的 `saved-quote`、引文点击、快照菜单与 `reading-source`，在已保存引文外层加本次 source 命中的属性和 `tabindex="-1"`；返回分支保留 #43 的 `notesVisible`，线程关闭条件用 `isCompact || notesSearchThread` 回列表。组合后复跑按关键词命中的根引文、回原文、重新打开笔记及草稿恢复。
