@@ -61,4 +61,4 @@ none
 
 ## Evidence And Residual Risks
 
-本地红绿输出在 `artifacts/local/memory-source-anchor/`。Chromium 路由供应 EPUB 内的原创 XHTML 与插图，使用生产 Loader/ReaderEngine，未经过平台导入与 SQLite。Linux WebKitGTK 使用同一公开夹具的 `source-return` 继续确认正常原文回跳；Windows WebView2 和 Android 仍按目标独立验收。
+本地红绿输出在 `artifacts/local/memory-source-anchor/`。Chromium 路由供应 EPUB 内的原创 XHTML 与插图，使用生产 Loader/ReaderEngine；七个错锚、精确匹配及跨章场景均为浏览器 adapter 证据。Linux WebKitGTK 使用 `a3063ab4` 同源候选，在 360／1000／1600 CSS px 通过 `source-return`：真实导入与 SQLite、正常原文回跳、同章错页反例和 AppLog 隐私。收据在 `artifacts/local/memory-source-anchor/native/source-return.json`；PCT-AL10 统一试装。
