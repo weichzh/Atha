@@ -23,8 +23,9 @@ async function run() {
     url = `http://127.0.0.1:${preview.httpServer.address().port}/`;
   }
   browser = await chromium.launch({ headless: true, executablePath: process.env.CHROMIUM_PATH });
+  const portrait = { width: selectionCopyOnly ? 320 : 390, height: 844 };
   page = await browser.newPage({
-    viewport: { width: 390, height: 844 },
+    viewport: portrait,
     deviceScaleFactor: 2,
     hasTouch: true,
     userAgent: selectionCopyOnly ? "Atha Android browser test" : undefined,
@@ -58,7 +59,6 @@ async function run() {
       <aside id="note-text">不换页的脚注正文</aside>`),
   }));
 
-  const portrait = { width: 390, height: 844 };
   const landscape = { width: 740, height: 328 };
   const hostBounds = ({ width, height }) => ({ hostWidth: width * 2, hostHeight: height * 2 });
   const safe = { top: 96, right: 36, bottom: 48, left: 24, imeVisible: false, ...hostBounds(portrait) };
@@ -150,6 +150,11 @@ async function run() {
   await send(safe);
   if (selectionCopyOnly) {
     await openBook();
+    // Give the 320px viewport asymmetric side insets, the tighter case for
+    // the capsule anchored near a book's left margin.
+    const selectionSafe = { ...safe, left: 104, right: 80 };
+    await send(selectionSafe);
+    await page.waitForFunction(() => document.documentElement.style.getPropertyValue("--safe-area-left") === "52px");
     await page.evaluate(() => {
       window.clipboardCalls = [];
       window.__TAURI_INTERNALS__ = {
@@ -161,15 +166,34 @@ async function run() {
         },
       };
       window.addEventListener("pointerdown", (event) => {
-        if (event.target.closest(".selection-capsule button")?.textContent.trim() === "复制") {
+        if (event.target.closest('.selection-capsule button[aria-label="复制"]')) {
           window.copyPress = [event.pointerType, event.defaultPrevented];
         }
       });
     });
-    const copy = page.getByRole("toolbar", { name: "选区操作" }).getByRole("button", { name: "复制" });
+    const toolbar = page.getByRole("toolbar", { name: "选区操作" });
+    const copy = toolbar.getByRole("button", { name: "复制", exact: true });
     const toast = page.locator(".reader-toast");
     const expected = "\u00a0当前正文选区\u00a0";
     assert.equal(await selectBody(), expected);
+    await page.waitForFunction(() => Boolean(document.querySelector(".selection-capsule")?.style.top));
+    await capture("selection-toolbar-320");
+    const { fits, targets, coarse } = await toolbar.evaluate((element, insets) => {
+      const { left, right, top, bottom } = element.getBoundingClientRect();
+      return {
+        coarse: matchMedia("(pointer: coarse)").matches,
+        fits: left >= insets.left / 2 && right <= innerWidth - insets.right / 2 &&
+          top >= insets.top / 2 && bottom <= innerHeight - insets.bottom / 2,
+        targets: [...element.querySelectorAll("button")].map(item => {
+          const r = item.getBoundingClientRect();
+          const hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+          return r.width >= 44 && r.height >= 44 && r.left >= left && r.right <= right && item.contains(hit);
+        }),
+      };
+    }, selectionSafe);
+    assert.equal(coarse, true);
+    assert.equal(fits, true, "capsule must stay inside the narrow viewport's insets");
+    assert.deepEqual(targets, [true, true, true, true], "all four 44px touch targets must be visible and directly reachable");
     await copy.tap();
     const calls = () => page.evaluate(() => window.clipboardCalls);
     const expectedCall = { command: "plugin:clipboard-manager|write_text", args: { text: expected } };

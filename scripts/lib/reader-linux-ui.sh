@@ -812,7 +812,7 @@ verify_native_clipboard() {
   select_original_source
   center=$(jq -c '{x: ((.x + .endX) / 2), y: .y}' <<<"$original_source_point")
   perform_pointer_action "$center" context || die 'trusted context click failed on the selected text'
-  click_label '.selection-capsule button' '复制'
+  webdriver_click_element '.selection-capsule button[aria-label="复制"]' || die 'could not click selection copy'
   wait_for_script '
 return {copied: document.querySelector(".reader-toast")?.textContent?.trim() === "已复制",
   selection: Boolean(document.querySelector(".selection-capsule"))};' \
@@ -851,11 +851,11 @@ return {heading: results?.querySelector("h2")?.textContent,
   source_position=$original_source_position
   edition=$(jq -er .book <<<"$source_position")
   section=$(jq -er .locator.start.section <<<"$source_position")
-  click_label '.selection-capsule button' '查词'
+  webdriver_click_element '.selection-capsule button[aria-label="查词"]' || die 'could not click selection lookup'
   wait_for_script 'return {word: document.querySelector(".dict-body")?.textContent.trim().match(/“([^”]+)”/)?.[1]};' \
     ".word == $anchor_json" 'trusted drag did not select the exact unique EPUB anchor' >/dev/null
   webdriver_click_element 'button[aria-label="关闭词典"]' || die 'could not dismiss lookup'
-  click_label '.selection-capsule button' '对话'
+  webdriver_click_element '.selection-capsule button[aria-label="对话"]' || die 'could not click selection conversation'
   quote=$(wait_for_script '
 return {source: document.querySelector(".pane-c .source-quote p")?.textContent,
   editor: Boolean(document.querySelector(".pane-c .ProseMirror"))};' \

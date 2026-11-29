@@ -24,6 +24,10 @@ try {
   const errors = [];
   page.on("pageerror", error => errors.push(error.message));
   await page.addInitScript(() => {
+    const books = [{
+      id: "a".repeat(64), title: "右键测试样书", authors: [],
+      prepared: true, hasCover: false, hasCustomCover: false, importedAt: 0,
+    }];
     window.__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener() {} };
     window.__TAURI_INTERNALS__ = {
       metadata: { currentWindow: { label: "main" }, currentWebview: { label: "main" } },
@@ -31,11 +35,10 @@ try {
       unregisterCallback() {},
       async invoke(command) {
         switch (command) {
+          case "list_library_books":
+            return books;
           case "list_library_shelf":
-            return { grouping: { groups: [], members: [] }, books: [{
-              id: "a".repeat(64), title: "右键测试样书", authors: [],
-              prepared: true, hasCover: false, hasCustomCover: false, importedAt: 0,
-            }] };
+            return { grouping: { groups: [], members: [] }, books };
           case "pending_library_book_deletions":
           case "reading_memory_search":
           case "list_local_dictionaries":
