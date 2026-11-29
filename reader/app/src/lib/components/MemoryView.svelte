@@ -293,23 +293,7 @@
 
 <main class="memory-shell" class:selecting aria-label="记忆">
   <header class="memory-header">
-    <div class="header-titles">
-      <h1>记忆</h1>
-      <div class="bar-controls">
-        <button type="button" class="icon-btn view-toggle" data-view={compact ? "compact" : "detailed"}
-          aria-label={compact ? "切换到详细视图" : "切换到简约视图"}
-          title={compact ? "切换到详细视图" : "切换到简约视图"}
-          onclick={() => (compact = !compact)}>
-          {#if compact}<List size={17} />{:else}<Rows2 size={17} />{/if}
-        </button>
-        <button type="button" class="select-trigger" class:icon-btn={!selecting} class:accent-btn={selecting}
-          aria-label={selecting ? "退出选择" : "选择记忆"} title={selecting ? "完成选择" : "选择记忆"}
-          bind:this={selectionToggle} onclick={() => setSelecting(!selecting)}>
-          {#if selecting}完成{:else}<SquareCheckBig size={18} />{/if}
-        </button>
-      </div>
-    </div>
-
+    <h1 class="visually-hidden">记忆</h1>
     <div class="find-bar">
       <div class="well-input search-pill" class:search-open={searchOpen} class:has-query={!recentQuery}>
         {#if selecting}
@@ -334,23 +318,23 @@
           {/if}
         </div>
       </div>
-      {#if selecting && !searchOpen}
-        <div class="selection-scope">
-          <button type="button" class="pill-btn" title="选择当前结果" disabled={loading || loadError || copying || !hits.length}
-            onclick={() => {
-              selectedIds = new Set(allSelected ? [] : hits.map(hit => hit.messageId));
-              copyStatus = "";
-            }}>{allSelected ? "取消全选" : "全选"}</button>
-          <span role="status" class="selection-count tabular">已选 {selectedHits.length} 条</span>
-          <button type="button" class="pill-btn copy-btn" onclick={copySelected}
-            disabled={loading || loadError || copying || !selectedHits.length}>复制所选</button>
-        </div>
-      {/if}
+      <div class="bar-controls">
+        <button type="button" class="icon-btn view-toggle" data-view={compact ? "compact" : "detailed"}
+          aria-label={compact ? "切换到详细视图" : "切换到简约视图"}
+          title={compact ? "切换到详细视图" : "切换到简约视图"}
+          onclick={() => (compact = !compact)}>
+          {#if compact}<List size={17} />{:else}<Rows2 size={17} />{/if}
+        </button>
+        <button type="button" class="select-trigger" class:icon-btn={!selecting} class:accent-btn={selecting}
+          aria-label={selecting ? "退出选择" : "选择记忆"} title={selecting ? "完成选择" : "选择记忆"}
+          bind:this={selectionToggle} onclick={() => setSelecting(!selecting)}>
+          {#if selecting}完成{:else}<SquareCheckBig size={18} />{/if}
+        </button>
+      </div>
     </div>
 
     <div class="refine-bar">
       <div class="refine-filters">
-        <MemoryBookPicker bind:open={bookPickerOpen} {books} currentBook={scopedBook} onConfirm={setBookScope} />
         <div class="filters" role="group" aria-label="记忆筛选">
           {#each filters as [value, label] (value)}
             <button type="button" aria-pressed={filter === value}
@@ -361,6 +345,7 @@
               }}>{label}</button>
           {/each}
         </div>
+        <MemoryBookPicker bind:open={bookPickerOpen} {books} currentBook={scopedBook} onConfirm={setBookScope} />
       </div>
       <label class="sort-control" class:fixed-sort={!relevanceAvailable}>
         <span>排序</span>
@@ -376,6 +361,18 @@
         {#if relevanceAvailable}<ChevronDown size={14} aria-hidden="true" />{/if}
       </label>
     </div>
+    {#if selecting && !searchOpen}
+      <div class="selection-scope">
+        <button type="button" class="pill-btn" title="选择当前结果" disabled={loading || loadError || copying || !hits.length}
+          onclick={() => {
+            selectedIds = new Set(allSelected ? [] : hits.map(hit => hit.messageId));
+            copyStatus = "";
+          }}>{allSelected ? "取消全选" : "全选"}</button>
+        <span role="status" class="selection-count tabular">已选 {selectedHits.length} 条</span>
+        <button type="button" class="pill-btn copy-btn" onclick={copySelected}
+          disabled={loading || loadError || copying || !selectedHits.length}>复制所选</button>
+      </div>
+    {/if}
     {#if scopedBook}
       <p class="memory-book-scope" title={scopedBook.title}>书籍：{scopedBook.title}</p>
     {/if}
@@ -539,7 +536,7 @@
   .memory-header {
     display: flex;
     flex-direction: column;
-    gap: 12px;
+    gap: 6px;
   }
 
   .selecting .memory-header {
@@ -549,24 +546,24 @@
     background: var(--bg-canvas);
   }
 
-  .header-titles, .bar-controls, .find-bar, .selection-scope, .refine-bar, .refine-filters, .filters {
+  .visually-hidden {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .bar-controls, .find-bar, .selection-scope, .refine-bar, .refine-filters, .filters {
     display: flex;
     align-items: center;
     gap: 8px;
   }
 
-  .header-titles, .refine-bar {
-    justify-content: space-between;
-  }
-
-  .header-titles h1 {
-    margin: 0;
-    font-family: var(--font-serif);
-    font-size: 32px;
-    font-weight: 700;
-    letter-spacing: -0.025em;
-    line-height: 1.2;
-  }
+  .bar-controls { margin-inline-start: auto; }
+  .find-bar, .refine-bar { min-height: 44px; }
 
   .view-toggle, .select-trigger, .selection-scope button, .hit-actions button {
     min-width: 44px;
@@ -627,7 +624,7 @@
   }
 
   .selection-scope {
-    flex: none;
+    flex-wrap: wrap;
     white-space: nowrap;
   }
 
@@ -642,16 +639,11 @@
   }
   .copy-btn:hover:not(:disabled) { background: var(--accent-soft-hover); }
 
-  .refine-bar {
-    flex-wrap: wrap;
-    border-bottom: 1px solid var(--bg-well-active);
-    padding: 1px 2px 2px;
-  }
-
+  .refine-bar { flex-wrap: wrap; }
   .refine-filters, .filters { gap: 4px; }
 
   .memory-book-scope {
-    margin: -6px 0 0;
+    margin: 0;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -659,31 +651,35 @@
     font-size: 13px;
   }
 
-  @media (max-width: 420px) {
-    .refine-bar { padding-inline: 0; gap: 0 4px; }
+  @media (max-width: 520px) {
     .sort-control > span { display: none; }
   }
 
-  @media (max-width: 360px) {
+  @media (max-width: 420px) {
+    .bar-controls, .find-bar, .refine-bar { gap: 4px; }
     .filters { gap: 0; }
   }
 
   .filters button, .sort-control select {
     min-height: 44px;
-    padding-inline: 8px;
     font-size: 14px;
-    font-weight: 550;
+    font-weight: 500;
   }
 
   .filters button {
-    position: relative;
     min-width: 44px;
+    padding-inline: 6px;
     border-radius: var(--radius-xs);
     color: var(--ink-secondary);
+    white-space: nowrap;
   }
 
   .filters button:hover { color: var(--ink-primary); }
-  .filters button[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); }
+  .filters button[aria-pressed="true"] { color: var(--accent); font-weight: 700; }
+  .filters button:focus-visible:not(:active) {
+    --control-focus-fill: var(--focus-cue);
+    color: var(--focus-cue-ink) !important;
+  }
 
   .sort-control {
     position: relative;
@@ -696,7 +692,8 @@
 
   .sort-control select {
     appearance: none;
-    padding-inline: 8px 24px;
+    min-width: 56px;
+    padding-inline: 8px 20px;
     border-radius: var(--radius-xs);
     color: var(--ink-primary);
     background: var(--bg-well);
@@ -713,18 +710,18 @@
   .sort-control :global(svg) {
     pointer-events: none;
     position: absolute;
-    right: 6px;
+    inset-inline-end: 4px;
   }
 
   .copy-feedback {
-    margin-top: -12px;
+    margin-top: -6px;
   }
   .copy-feedback.has-feedback {
     margin-top: 0;
     padding-bottom: 6px;
   }
 
-  .memory-hits { max-width: 900px; margin-top: 22px; }
+  .memory-hits { max-width: 900px; margin-top: 18px; }
 
   .section-head {
     display: flex;
@@ -939,12 +936,12 @@
       padding: 14px 16px var(--shell-mobile-content-tail);
     }
 
-    .header-titles h1 {
-      font-size: 26px;
-    }
-
     .hit-row {
       padding: 12px 14px;
     }
+  }
+
+  @media (max-width: 340px) {
+    .memory-shell { padding-inline: 12px; }
   }
 </style>

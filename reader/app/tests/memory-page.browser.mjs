@@ -153,25 +153,40 @@ async function verifyAndroidMemory(browser, url, evidenceDir) {
     await page.goto(url);
     for (const width of [320, 360, 390, 1440]) {
       await page.setViewportSize({ width, height: width === 320 ? 640 : 844 });
-      const shelf = page.getByRole("main", { name: "书架" });
-      const measure = async (scope, toggle) => {
-        const [heading, input, control] = await Promise.all([
-          scope.getByRole("heading", { level: 1 }).boundingBox(),
-          scope.getByRole("searchbox").boundingBox(),
-          scope.locator(toggle).boundingBox(),
-        ]);
-        return { left: heading.x, headingY: heading.y, headingHeight: heading.height,
-          searchX: input.x, searchY: input.y, searchHeight: input.height,
-          controlY: control.y, controlHeight: control.height, controlRight: control.x + control.width };
-      };
-      const baseline = await measure(shelf, ".select-trigger");
       await tab("记忆").click();
       await ready();
-      assert.deepEqual(await measure(memory, ".select-trigger"), baseline, `${width}px matches shelf toolbar`);
+      await page.evaluate(() => window.scrollTo(0, 0));
+      const heading = memory.getByRole("heading", { level: 1, name: "记忆" });
+      assert.equal(await heading.evaluate(el => getComputedStyle(el).clipPath), "inset(50%)");
+      const view = memory.getByRole("button", { name: "切换到简约视图" });
+      const choose = memory.getByRole("button", { name: "选择记忆" });
+      const rowOne = await memory.locator(".find-bar").boundingBox();
+      let right = 0;
+      for (const control of [search, view, choose]) {
+        const box = await control.boundingBox();
+        assert.equal(box.y, rowOne.y);
+        assert.equal(box.height, 44);
+        assert.ok(box.width >= 44 && box.x >= right && box.x + box.width <= width);
+        right = box.x + box.width;
+      }
       assert.ok(await search.evaluate(el => [el, el.closest(".search-pill")].every(node =>
         getComputedStyle(node).borderTopWidth === "0px" && getComputedStyle(node).boxShadow === "none")));
       const refine = memory.locator(".refine-bar");
       const before = await refine.boundingBox();
+      assert.equal(before.y - rowOne.y, 50, `${width}px toolbar uses the shelf's 6px gap`);
+      assert.equal(before.height, 44);
+      assert.equal(await refine.evaluate(el => getComputedStyle(el).borderBottomWidth), "0px");
+      const categories = await memory.getByRole("group", { name: "记忆筛选" }).getByRole("button").all();
+      right = 0;
+      for (const control of [...categories, picker, sort]) {
+        const box = await control.boundingBox();
+        assert.equal(box.y, before.y);
+        assert.equal(box.height, 44);
+        assert.ok(box.width >= 44 && box.x >= right && box.x + box.width <= width);
+        right = box.x + box.width;
+      }
+      assert.equal(await sort.isDisabled(), true);
+      if (width !== 390) await take(`${width}-root-memory`);
       await select();
       await copy.waitFor();
       assert.deepEqual(await refine.boundingBox(), before, `${width}px selection must not move filters`);
@@ -253,8 +268,10 @@ async function verifyAndroidMemory(browser, url, evidenceDir) {
     await page.evaluate(() => window.memoryFixture.pending.search());
     assert.deepEqual(await ids(), [replyId, missingId], "a stale search may not replace the current result");
     assert.match(await row(replyId).locator(".hit-snippet").textContent(), /潮汐线/);
-    await sort.selectOption("recent");
+    await sort.focus();
+    await page.keyboard.press("Home");
     await ready();
+    assert.equal(await sort.inputValue(), "recent");
     assert.deepEqual(await ids(), [missingId, replyId]);
     await filter("对话").click();
     await ready();

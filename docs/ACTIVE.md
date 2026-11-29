@@ -1,5 +1,6 @@
 # 当前工作
 
+- `change`：记忆与设置根页工具栏 → `docs/changes/root-memory-settings-toolbars.md`
 - `change`：记忆挑书 → `docs/changes/memory-book-picker.md`
 - `change`：按范围验收与 Linux 候选复用 → `docs/changes/scoped-reader-checks.md`
 - `change`：桌面对页与笔记分栏试用 → `docs/changes/desktop-facing-pages.md`

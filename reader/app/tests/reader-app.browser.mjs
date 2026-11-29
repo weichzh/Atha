@@ -550,6 +550,46 @@ async function verifyRecentAndShelfLayout(browser, previewUrl) {
   }
 }
 
+async function verifyRootSettingsToolbar(browser, url, evidenceDir) {
+  for (const width of [320, 360, 1440]) {
+    const page = await browser.newPage({ viewport: { width, height: 800 }, reducedMotion: "reduce" });
+    try {
+      await page.goto(url);
+      await page.getByRole("tab", { name: "设置", exact: true }).click();
+      const settings = page.getByRole("region", { name: "设置", exact: true });
+      const title = settings.getByRole("heading", { level: 1, name: "设置" });
+      assert.equal(await title.evaluate(el => getComputedStyle(el).clipPath), "inset(50%)");
+      const index = settings.getByRole("navigation", { name: "设置项目" });
+      const toggle = index.getByRole("button", { name: "搜索设置项" });
+      const group = index.getByRole("heading", { name: "界面与书架" });
+      assert.equal((await toggle.boundingBox()).y, (await group.boundingBox()).y);
+      await assertNoHorizontalOverflow(page, `root-settings-${width}`);
+      await page.screenshot({ path: path.join(evidenceDir, `${width}-root-settings.png`), animations: "disabled" });
+      await toggle.focus();
+      await page.keyboard.press("Enter");
+      const search = settings.getByRole("searchbox", { name: "搜索设置" });
+      assert.ok(await search.evaluate(el => el === document.activeElement));
+      await search.fill("亮度");
+      const entry = index.getByRole("button", { name: /全书默认排版/ });
+      assert.equal(await index.locator("[data-setting]").count(), 1);
+      await entry.click();
+      await settings.getByRole("button", { name: "恢复默认", exact: true }).waitFor();
+      if (width < 900) {
+        await settings.getByRole("heading", { level: 1, name: "全书默认排版" }).waitFor();
+        await page.screenshot({ path: path.join(evidenceDir, `${width}-settings-typography.png`), animations: "disabled" });
+        assert.equal(await page.evaluate(() => window.__athaHandleBack()), true);
+        assert.equal(await search.inputValue(), "亮度");
+        assert.ok(await entry.evaluate(el => el === document.activeElement));
+      }
+      await toggle.click();
+      assert.equal(await search.count(), 0);
+      assert.ok(await toggle.evaluate(el => el === document.activeElement));
+    } finally {
+      await page.close();
+    }
+  }
+}
+
 async function verifySettingsSections(browser, previewUrl) {
   const phone = await browser.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true });
   const index = phone.getByRole("navigation", { name: "设置项目" });
@@ -955,6 +995,7 @@ async function verifyDemoShelfEntry(page) {
 async function run() {
   const shelfEntryOnly = process.argv.includes("--shelf-entry");
   const memoryOnly = process.argv.includes("--memory");
+  const rootToolbarsOnly = process.argv.includes("--root-toolbars");
   await fs.mkdir(screenshotDir, { recursive: true });
 
   // 1. Verify production dist/index.html has zero inline scripts (CSP compliance)
@@ -978,9 +1019,13 @@ async function run() {
       args: ["--no-sandbox", "--disable-gpu"],
     });
 
-    if (memoryOnly) {
+    if (memoryOnly || rootToolbarsOnly) {
+      const evidenceDir = path.join(repoRoot, rootToolbarsOnly
+        ? "artifacts/local/root-memory-settings-toolbars"
+        : "artifacts/local/memory-page-selection-search");
       await verifyReadingMemoryRecent(browser, previewUrl);
-      await verifyMemoryPage(browser, previewUrl, path.join(repoRoot, "artifacts/local/memory-page-selection-search"));
+      await verifyMemoryPage(browser, previewUrl, evidenceDir);
+      if (rootToolbarsOnly) await verifyRootSettingsToolbar(browser, previewUrl, evidenceDir);
       await verifyReadingMemoryJump(browser, previewUrl);
       console.log("Memory page: query, selection, clipboard, snapshots, geometry, IME and original passage passed");
       return;

@@ -313,21 +313,17 @@
 <svelte:window bind:innerWidth={width} />
 
 <section class="settings-shell" aria-label="设置" aria-busy={applyingChange}>
-  <header class="settings-header" class:subpage={!wide && section !== null}>
-    {#if !wide && section}
+  {#if !wide && section}
+    <header class="settings-header">
       <button type="button" class="settings-back" aria-label="返回设置" disabled={applyingChange} onclick={() => void showIndex()}>
         <ArrowLeft size={17} />
         <span>设置</span>
       </button>
       <h1 class="settings-subtitle">{sectionTitle}</h1>
-    {:else}
-      <h1>设置</h1>
-      <button type="button" class="icon-btn settings-search-toggle" aria-label="搜索设置项"
-        aria-expanded={searchOpen} bind:this={searchToggle} onclick={() => void toggleSearch()}>
-        {#if searchOpen}<X size={19} />{:else}<Search size={19} />{/if}
-      </button>
-    {/if}
-  </header>
+    </header>
+  {:else}
+    <h1 class="visually-hidden">设置</h1>
+  {/if}
 
   {#if statusMessage}
     <div class="toast-banner glass-island" role="status">{statusMessage}</div>
@@ -336,6 +332,10 @@
   <div class="settings-layout">
     {#if wide || !section}
       <nav class="settings-index" aria-label="设置项目" bind:this={indexEl}>
+        <button type="button" class="icon-btn settings-search-toggle" aria-label="搜索设置项"
+          aria-expanded={searchOpen} bind:this={searchToggle} onclick={() => void toggleSearch()}>
+          {#if searchOpen}<X size={19} />{:else}<Search size={19} />{/if}
+        </button>
         {#if searchOpen}
           <div class="well-input settings-search">
             <Search size={16} />
@@ -668,23 +668,41 @@
     min-height: 100vh;
   }
 
-  .settings-header h1 {
+  .visually-hidden {
+    position: absolute;
+    width: 1px;
+    height: 1px;
     margin: 0;
-    font-family: var(--font-serif);
-    font-size: 32px;
-    font-weight: 700;
-    letter-spacing: -0.025em;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
   }
 
   .settings-header {
-    display: flex;
+    display: grid;
+    grid-template-columns: minmax(70px, 1fr) auto minmax(70px, 1fr);
     align-items: center;
-    justify-content: space-between;
+    gap: 4px;
     min-height: 44px;
     margin-bottom: 20px;
   }
 
-  .settings-search-toggle { width: 44px; height: 44px; background: var(--bg-well); }
+  .settings-subtitle {
+    margin: 0;
+    font-size: 18px;
+    font-weight: 700;
+    letter-spacing: -0.025em;
+    text-align: center;
+  }
+
+  .settings-search-toggle {
+    position: absolute;
+    inset-block-start: 0;
+    inset-inline-end: 0;
+    width: 44px;
+    height: 44px;
+    background: var(--bg-well);
+  }
 
   .settings-layout {
     display: grid;
@@ -693,7 +711,7 @@
     gap: 28px;
   }
 
-  .settings-index { min-width: 0; }
+  .settings-index { position: relative; min-width: 0; }
 
   .settings-search {
     display: flex;
@@ -701,6 +719,7 @@
     gap: 8px;
     min-height: 44px;
     padding: 0 12px;
+    margin-inline-end: 52px;
     color: var(--ink-secondary);
   }
 
@@ -721,6 +740,13 @@
     font-size: 13px;
     font-weight: 600;
     color: var(--ink-secondary);
+  }
+
+  .settings-search-toggle + .settings-index-group h2 {
+    display: flex;
+    align-items: center;
+    min-height: 44px;
+    margin: 0 52px 0 8px;
   }
 
   .settings-group-card {
@@ -1081,22 +1107,6 @@
   @media (max-width: 899px) {
     .settings-shell {
       padding: 14px 16px var(--shell-mobile-content-tail);
-    }
-
-    .settings-header h1 {
-      font-size: 26px;
-    }
-
-    .settings-header.subpage {
-      display: grid;
-      grid-template-columns: minmax(70px, 1fr) auto minmax(70px, 1fr);
-      gap: 4px;
-    }
-
-    .settings-header .settings-subtitle {
-      font-family: inherit;
-      font-size: 18px;
-      text-align: center;
     }
 
     .settings-detail .block-head h2 {
