@@ -359,7 +359,11 @@ return { theme, fontSize, fontFamily, density, brightness };' \
     '.theme == "paper" and .fontSize == 25 and .fontFamily == "sans" and .density == "comfortable" and .brightness == 92' \
     'application settings did not save the four reading defaults independently of book theme' >/dev/null
   capture_public_ui settings-typography
-  click_label '.settings-detail button' '恢复默认'
+  execute_sync '
+const reset = document.querySelector(".settings-detail .typography-reset");
+reset?.scrollIntoView({block:"center"});
+return Boolean(reset);' >/dev/null
+  webdriver_click_element '.settings-detail .typography-reset' || die 'could not click typography reset'
   click_label '.confirm-dialog button' '确认恢复'
   wait_for_script '
 const preferences = JSON.parse(localStorage.getItem("atha.reader.application.v1") || "null")?.preferences;

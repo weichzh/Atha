@@ -809,10 +809,16 @@ return { visible: Boolean(document.querySelector("#reader-back")?.getClientRects
   wait_for_script '
 const result = document.querySelector(".book-list [data-shelf-open]");
 const order = document.querySelector("[aria-label=书架排序] .sort-option[aria-pressed=true]");
-return { visible: Boolean(result?.getClientRects().length), title: result?.title,
+const retry = document.querySelector(".empty-shelf button");
+return { status: retry?.textContent.trim() === "重新加载" ? "fail" : undefined,
+  visible: Boolean(result?.getClientRects().length), title: result?.title,
   query: document.querySelector("main[aria-label=书架] input[type=search]")?.value,
   range: document.querySelector("[aria-label=藏书范围] [aria-selected=true]")?.textContent.trim(),
   sort: order?.textContent.trim(), direction: order?.title,
+  view: document.querySelector(".shelf-layout-toggle")?.getAttribute("aria-label"),
+  cards: document.querySelectorAll(".shelf-catalog [data-shelf-open]").length,
+  empty: document.querySelector(".empty-shelf")?.textContent.trim(),
+  saved: JSON.parse(sessionStorage.getItem("atha.app.shelf.session.v1") || "null")?.layout,
   focus: document.activeElement === result };' \
     '.visible == true and .title == "Atha FB2 Gate" and .query == .title and .range == "全部藏书" and .sort == "书名" and .direction == "Z–A" and .focus == true' \
     'return did not restore range, search, sort, list, and focus' >/dev/null

@@ -145,8 +145,6 @@
                       </Slider.Root>
                     </div>
 
-                    <AnnotationHighlightControls />
-
                     <div class="setting-block">
                       <div class="setting-head">
                         <span class="setting-label">画面亮度</span>
@@ -200,6 +198,7 @@
                         {/each}
                       </div>
                     </div>
+                    <AnnotationHighlightControls />
                     <div class="setting-block">
                       <div class="setting-label">阅读控件</div>
                       <div class="pill-group" role="group" aria-label="阅读控件">
