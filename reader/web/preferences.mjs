@@ -88,15 +88,22 @@ export function createPreferences({ root, reader, content, controls, assert }) {
   }
 
   function isDarkTheme() {
-    return (
-      application.theme === "dark" || (application.theme === "system" && darkScheme?.matches)
-    );
+    return readerPaletteTone(resolveReaderPalette(application, darkScheme?.matches ?? false)) === "dark";
   }
 
   function syncThemeTone() {
     const tone = isDarkTheme() ? "dark" : "light";
-    root.dataset.themeTone = tone;
-    content.book.dataset.themeTone = tone;
+    const palette = resolveReaderPalette(application, tone === "dark");
+    // In the legacy host, system-light without a new default keeps its original paper colors.
+    const theme = application.theme === "system" && !application[tone === "dark" ? "nightTheme" : "dayTheme"]
+      ? null : tone === "dark" ? "dark" : palette;
+    for (const element of [root, content.book]) {
+      element.dataset.themeTone = tone;
+      if (theme) element.dataset.theme = theme;
+      else delete element.dataset.theme;
+      if (palette === "warm-dark") element.dataset.themePalette = palette;
+      else delete element.dataset.themePalette;
+    }
   }
 
   darkScheme?.addEventListener?.("change", () => {
@@ -130,8 +137,12 @@ export function createPreferences({ root, reader, content, controls, assert }) {
     delete normalized.swipeToPaginate;
     for (const key of LEGACY_MARGIN_KEYS) delete normalized[key];
     ensure(
-      exact(normalized, Object.keys(APPLICATION_DEFAULTS).sort()) &&
-        ["system", "light", "paper", "dark"].includes(normalized.theme) &&
+      exact(normalized, [
+        ...Object.keys(APPLICATION_DEFAULTS),
+        ...["dayTheme", "nightTheme"].filter(key => Object.hasOwn(normalized, key)),
+      ].sort()) &&
+        READER_THEMES.includes(normalized.theme) &&
+        validReaderThemeDefaults(normalized) &&
         Number.isInteger(normalized.brightness) &&
         normalized.brightness >= 70 &&
         normalized.brightness <= 120 &&
@@ -389,13 +400,6 @@ export function createPreferences({ root, reader, content, controls, assert }) {
     content.setStyles(effectiveBook(nextBook));
     application = nextApplication;
     book = nextBook;
-    if (application.theme === "system") {
-      delete root.dataset.theme;
-      delete content.book.dataset.theme;
-    } else {
-      root.dataset.theme = application.theme;
-      content.book.dataset.theme = application.theme;
-    }
     syncThemeTone();
     syncSystemBars();
     root.style.setProperty("--reader-brightness", String(application.brightness / 100));
@@ -415,7 +419,7 @@ export function createPreferences({ root, reader, content, controls, assert }) {
   function update(scope, patch) {
     ensure(patch && typeof patch === "object" && !Array.isArray(patch));
     if (scope === "application") {
-      ensure(Object.keys(patch).every((key) => Object.hasOwn(APPLICATION_DEFAULTS, key)));
+      ensure(Object.keys(patch).every((key) => Object.hasOwn(APPLICATION_DEFAULTS, key) || key === "dayTheme" || key === "nightTheme"));
       return apply(validateApplication({ ...application, ...patch }), book);
     }
     ensure(scope === "book");

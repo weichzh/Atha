@@ -214,20 +214,30 @@ fn complete_backup_preserves_epub_anchor_and_snapshot_after_reopen() {
             .bytes,
     }];
     let messages = MessageStore::open(source.path()).expect("open source messages");
-    let note = messages.create_root(draft).expect("save note and snapshot");
+    let original = messages
+        .create_root(draft.clone())
+        .expect("save old palette snapshot");
+    let original_captures = messages
+        .source_captures(&original.message_id)
+        .expect("read old palette");
+    draft.snapshot.presentation_json = r#"{"schema":1,"theme":"warm-dark","brightness":80,"fontSize":19,"fontFamily":"book","density":"standard"}"#.into();
+    let note = messages
+        .create_root(draft)
+        .expect("save warm-dark snapshot");
     let captured = messages
         .source_captures(&note.message_id)
         .expect("read source capture");
+    let appearance = BrowserState {
+        schema: 1,
+        records: vec![BrowserStateRecord {
+            key: "atha.reader.application.v1".into(),
+            value: r#"{"schema":1,"preferences":{"theme":"system","dayTheme":"paper","nightTheme":"warm-dark","brightness":80,"fontSize":19,"fontFamily":"book","density":"standard"}}"#.into(),
+        }],
+    };
     let dictionaries = LocalDictionaries::open(source.path()).expect("open source dictionaries");
     LocalData::open(source.path())
         .expect("open source data")
-        .create_backup(
-            &archive,
-            &empty_browser_state(),
-            &library,
-            &dictionaries,
-            &messages,
-        )
+        .create_backup(&archive, &appearance, &library, &dictionaries, &messages)
         .expect("backup EPUB, message and assets together");
 
     let destination = TestRoot::new("epub-backup-restored");
@@ -239,8 +249,12 @@ fn complete_backup_preserves_epub_anchor_and_snapshot_after_reopen() {
         let pending = data
             .prepare_restore(&archive, &empty_browser_state(), &store)
             .expect("prepare restore");
-        data.commit_restore(&pending.token, &store)
-            .expect("commit restore");
+        assert_eq!(
+            data.commit_restore(&pending.token, &store)
+                .expect("commit restore")
+                .browser_state,
+            appearance
+        );
         data.finish_restore(&pending.token).expect("finish restore");
     }
 
@@ -253,6 +267,12 @@ fn complete_backup_preserves_epub_anchor_and_snapshot_after_reopen() {
         .source_captures(&note.message_id)
         .expect("read restored capture");
     assert_eq!(captures, captured);
+    assert_eq!(
+        store
+            .source_captures(&original.message_id)
+            .expect("restore old palette"),
+        original_captures
+    );
     assert_eq!(captures[0].source.section, section);
     assert_eq!(captures[0].source.selected_text, QUOTE);
     let restored_manifest = restored

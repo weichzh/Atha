@@ -354,6 +354,7 @@ export function applyAppThemeToDocument(theme: AppTheme): void {
         ? "dark"
         : "light"
       : theme;
+  delete document.documentElement.dataset.openingTheme;
   document.documentElement.dataset.appTheme = resolved;
   syncSystemBarsMode(false, resolved === "dark");
 }

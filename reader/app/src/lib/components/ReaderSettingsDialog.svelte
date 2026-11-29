@@ -12,9 +12,9 @@
     ParagraphSpacing,
     ReaderDensity,
     ReaderFontFamily,
-    ReaderTheme,
   } from "../types.ts";
   import ConfirmDialog from "./ConfirmDialog.svelte";
+  import ReaderThemeSettings from "./ReaderThemeSettings.svelte";
 
   interface Props {
     open: boolean;
@@ -33,13 +33,6 @@
 
   const appPrefs = $derived(engine.preferences.application);
   const bookPrefs = $derived(engine.preferences.book);
-
-  const themes: { value: ReaderTheme; label: string; swatch: string; ring: string }[] = [
-    { value: "system", label: "系统", swatch: "linear-gradient(135deg, #FAF9F5 50%, #1C1B19 50%)", ring: "rgba(128,120,108,0.35)" },
-    { value: "light", label: "浅白", swatch: "#FAF9F5", ring: "rgba(26,25,22,0.18)" },
-    { value: "paper", label: "暖纸", swatch: "#F4EFE4", ring: "rgba(168,68,44,0.28)" },
-    { value: "dark", label: "夜间", swatch: "#181715", ring: "rgba(255,255,255,0.22)" },
-  ];
 
   async function setGlobal(patch: Record<string, unknown>) {
     await engine.updatePreferences("application", patch);
@@ -164,28 +157,7 @@
                     </button>
                   </div>
                 </div>
-                <div class="setting-block">
-                  <div class="setting-label">书页色调</div>
-                  <div class="theme-dots" role="radiogroup" aria-label="书页色调">
-                    {#each themes as t (t.value)}
-                      <button
-                        type="button"
-                        role="radio"
-                        aria-checked={appPrefs.theme === t.value}
-                        class="theme-dot-btn"
-                        class:active={appPrefs.theme === t.value}
-                        onclick={() => void setGlobal({ theme: t.value })}
-                      >
-                        <span class="dot-circle" style:background={t.swatch} style:box-shadow={`0 2px 8px ${t.ring}`}>
-                          {#if appPrefs.theme === t.value}
-                            <Check size={14} class={t.value === "dark" ? "dot-check-light" : "dot-check-dark"} />
-                          {/if}
-                        </span>
-                        <span class="dot-label">{t.label}</span>
-                      </button>
-                    {/each}
-                  </div>
-                </div>
+                <ReaderThemeSettings {engine} />
 
                 <div class="setting-block">
                   <div class="setting-head">
@@ -509,49 +481,6 @@
     font-size: 13px;
     color: var(--accent);
     font-weight: 600;
-  }
-
-  .theme-dots {
-    display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-    gap: 12px;
-  }
-
-  .theme-dot-btn {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: 7px;
-    padding: 10px 6px;
-    border-radius: var(--radius-md);
-    background: var(--bg-well);
-    transition: background-color 160ms var(--ease-smooth);
-  }
-
-  .theme-dot-btn.active {
-    background: var(--accent-soft);
-  }
-
-  .dot-circle {
-    width: 34px;
-    height: 34px;
-    border-radius: 999px;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-  }
-
-  :global(.dot-check-light) {
-    color: #ffffff;
-  }
-
-  :global(.dot-check-dark) {
-    color: var(--accent);
-  }
-
-  .dot-label {
-    font-size: 12.5px;
-    font-weight: 500;
   }
 
   .pill-group {

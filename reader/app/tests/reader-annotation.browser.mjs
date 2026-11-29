@@ -159,10 +159,13 @@ try {
   await assertStoredActions(page);
   await back(page);
   await page.keyboard.press("h");
-  await button(page, "切换夜间模式").click();
-  await page.waitForSelector('.reader[data-theme="dark"]');
   await button(page, "排版与主题设置").click();
   const settings = page.getByRole("dialog", { name: "阅读排版设置" });
+  await settings.getByRole("radiogroup", { name: "夜间默认" }).getByRole("radio", { name: "暖暗" }).click();
+  await button(settings, "关闭设置").click();
+  await button(page, "切换夜间模式").click();
+  await page.waitForSelector('.reader-root[data-reader-theme="warm-dark"] .reader[data-theme="dark"]');
+  await button(page, "排版与主题设置").click();
   await settings.getByRole("tab", { name: "本书覆盖" }).click();
   await button(settings, "连续滚动").click();
   await page.waitForSelector('.reader[data-reading-mode="scroll"]');
@@ -176,6 +179,14 @@ try {
   await page.mouse.wheel(0, -1200);
   await page.waitForFunction(() => document.querySelector(".reader").scrollTop === 0);
   const dark = await sample(page, "#target", prefix + "-mark-dark");
+  await clickText(page, "#target");
+  await assertStoredActions(page);
+  await button(capsule(page), "对话").click();
+  const warmQuote = page.locator(".editorial-quote-box").getByText(passage, { exact: true });
+  await warmQuote.waitFor();
+  assert.equal(await warmQuote.evaluate(el => getComputedStyle(el).color), "rgb(234, 219, 198)");
+  await page.screenshot({ path: fileURLToPath(new URL(prefix + "-warm-conversation.png", artifacts)) });
+  await button(page.locator(".pane-c"), "关闭笔记工作区").click();
   await clickText(page, "#target");
   await assertStoredActions(page);
   await button(capsule(page), "删除").click();
@@ -193,6 +204,23 @@ try {
   await page.getByRole("status").getByText("已复制").waitFor();
   assert.equal(await page.evaluate(() => navigator.clipboard.readText()), "FreshSelection");
   await capsule(page).waitFor({ state: "hidden" });
+
+  // A new warm-dark capture retains its own ink and canvas in the history view.
+  await clickText(page, "#copy", true);
+  await button(capsule(page), "标注").click();
+  await page.getByRole("status").getByText("已高亮原文").waitFor();
+  await clickText(page, "#copy");
+  await button(capsule(page), "对话").click();
+  await button(page, "历史快照").click();
+  const snapshot = page.getByRole("dialog", { name: "原文历史快照" });
+  const captured = snapshot.locator('.book[data-theme="dark"][data-theme-palette="warm-dark"]');
+  await captured.getByText("FreshSelection").waitFor();
+  assert.deepEqual(await captured.evaluate(el => {
+    const computed = getComputedStyle(el);
+    return [computed.color, computed.backgroundColor, computed.colorScheme];
+  }), ["rgb(234, 219, 198)", "rgb(43, 34, 28)", "dark"]);
+  await button(snapshot, "关闭").click();
+  await button(page.locator(".pane-c"), "关闭笔记工作区").click();
 
   // A stale locator with two identical candidates must project neither one.
   await close(page);

@@ -766,7 +766,10 @@ fn validate_snapshot_presentation(value: &str) -> Result<(), MessageError> {
     let presentation = serde_json::from_str::<SnapshotPresentation>(value)
         .map_err(|_| MessageError::InvalidInput)?;
     if presentation.schema != 1
-        || !matches!(presentation.theme.as_str(), "light" | "paper" | "dark")
+        || !matches!(
+            presentation.theme.as_str(),
+            "light" | "paper" | "dark" | "warm-dark"
+        )
         || !(70..=120).contains(&presentation.brightness)
         || !(16..=40).contains(&presentation.font_size)
         || !matches!(presentation.font_family.as_str(), "book" | "serif" | "sans")

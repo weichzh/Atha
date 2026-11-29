@@ -5,6 +5,7 @@ import { createInteraction } from "../../../../web/interaction.mjs";
 import { createLocator } from "../../../../web/locator.mjs";
 import { createMessageStore } from "../../../../web/message-store.mjs";
 import { createNavigation } from "../../../../web/navigation.mjs";
+import { resolveReaderPalette } from "../../../../web/reader-themes.mjs";
 import { createPagination } from "../../../../web/pagination.mjs";
 import { createReaderState, createReadingStatistics } from "../../../../web/reader-state.mjs";
 import { createReadingSession } from "../../../../web/session.mjs";
@@ -274,6 +275,7 @@ export class ReaderEngine {
     streakDays: 0,
   });
   preferences = $state<PreferencesSnapshot>({
+    palette: resolveReaderPalette(DEFAULT_APPLICATION_PREFS),
     application: { ...DEFAULT_APPLICATION_PREFS },
     book: { ...DEFAULT_BOOK_PREFS, styleModules: [] },
     effective: { ...DEFAULT_APPLICATION_PREFS, ...DEFAULT_BOOK_PREFS, styleModules: [] },
@@ -824,6 +826,15 @@ export class ReaderEngine {
 
       await this.readerState.restore(() => this.disposed);
       if (this.disposed) return;
+      const systemTheme = window.matchMedia("(prefers-color-scheme: dark)");
+      const refreshSystemTheme = () => {
+        void this.navigation.refreshSystemTheme().catch(() => {
+          if (!this.disposed) this.showToast("未能随系统调整阅读主题");
+        });
+      };
+      systemTheme.addEventListener("change", refreshSystemTheme);
+      this.cleanups.push(() => systemTheme.removeEventListener("change", refreshSystemTheme));
+      if (this.preferences.palette !== resolveReaderPalette(this.preferences.application)) refreshSystemTheme();
       if (!initialJump) {
         this.readerState.activateShelfReading();
         this.statistics.setStable(true);

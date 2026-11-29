@@ -22,6 +22,16 @@
   --reader-canvas-light: #FAF9F5;
   --reader-canvas-paper: #F4EFE4;
   --reader-canvas-dark: #141413;
+  --reader-canvas-warm-dark: #2b221c;
+  --reader-ink-light: #1a1916;
+  --reader-ink-paper: #26211a;
+  --reader-ink-dark: #e8e3d9;
+  --reader-ink-warm-dark: #eadbc6;
+  --reader-warm-surface: #332820;
+  --reader-warm-raised: #403127;
+  --reader-warm-glass: rgb(51 40 32 / 88%);
+  --reader-warm-glass-strong: rgb(57 44 35 / 96%);
+  --reader-warm-quote: #3b2e24;
 
   --radius-xs: 8px;
   --radius-sm: 12px;
@@ -30,7 +40,11 @@
   --radius-xl: 28px;
   --radius-pill: 9999px;
 
-  /* Light canvas: Warm Alabaster */
+}
+
+/* Both shells start from the light tokens. A light book in a dark app keeps light controls. */
+:root,
+.reader-root[data-reader-tone="light"] {
   --bg-canvas: #F7F6F2;
   --bg-surface: #FFFFFF;
   --bg-elevated: #FBFBF8;
@@ -44,7 +58,7 @@
   --bg-selection-pill: rgba(28, 26, 23, 0.92);
   --ink-selection-pill: #FAF8F3;
 
-  --ink-primary: #1A1916;
+  --ink-primary: var(--reader-ink-light);
   --ink-secondary: #5C5850;
   --ink-muted: #6C665C;
 
@@ -76,6 +90,15 @@
   --quote-tint: #F4EFE4;
 }
 
+.reader-root[data-reader-tone="dark"] {
+  color-scheme: dark;
+}
+
+.reader-root[data-reader-tone="light"] {
+  color-scheme: light;
+}
+
+.reader-root[data-reader-tone="dark"],
 :root[data-app-theme="dark"] {
   --bg-canvas: #111110;
   --bg-surface: #1B1A18;
@@ -149,7 +172,7 @@
 }
 
 /* Reading chrome follows the book theme; portalled app panels follow app appearance. */
-[data-reader-theme="dark"] {
+[data-reader-tone="dark"] {
   --focus-fill: #405865;
   --focus-cue: #cbdfe9;
   --focus-cue-ink: #203747;

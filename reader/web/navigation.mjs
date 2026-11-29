@@ -290,26 +290,49 @@ export function createNavigation({
     return setPreferences("application", { fontSize: Number(value) });
   }
 
-  async function commitPreferences(scope, change) {
+  async function commitPreferences(scope, change, applyLayout = true) {
     const anchor = current();
+    const point = applyLayout ? retainedLayoutPoint(anchor) ?? anchor.start : anchor.start;
     const previous = preferences.snapshot();
     try {
       const state = change();
-      await pagination.setFontSize(state.effective.fontSize, anchor.start.offset);
-      syncControls();
+      if (applyLayout) {
+        await pagination.setFontSize(state.effective.fontSize, point.offset);
+        rememberLayoutPoint(point);
+        syncControls();
+      }
       if (onPreferences(scope) === false) throw new Error("state-write");
       return anchor;
     } catch (error) {
-      const restored = preferences.restore(previous);
-      await pagination.setFontSize(restored.effective.fontSize, anchor.start.offset);
-      preferences.restore(previous);
-      syncControls();
+      const restored = preferences.restore(previous, applyLayout);
+      if (applyLayout) {
+        await pagination.setFontSize(restored.effective.fontSize, point.offset);
+        rememberLayoutPoint(point);
+        syncControls();
+      }
       throw error;
     }
   }
 
+  async function refreshSystemTheme() {
+    // In a note-only workspace the theme still follows the system. The
+    // existing viewport observer reflows the body when it returns.
+    if (!canResizeViewport()) {
+      preferences.refreshSystemTheme();
+      return;
+    }
+    const anchor = current();
+    const point = retainedLayoutPoint(anchor) ?? anchor.start;
+    const state = preferences.refreshSystemTheme();
+    if (!state) return;
+    await pagination.setFontSize(state.effective.fontSize, point.offset);
+    rememberLayoutPoint(point);
+    syncControls();
+  }
+
   async function setPreferences(scope, patch) {
-    return commitPreferences(scope, () => preferences.update(scope, patch));
+    const applyLayout = !(scope === "application" && preferences.canSaveThemeDefaultsWithoutLayout?.(patch));
+    return commitPreferences(scope, () => preferences.update(scope, patch, applyLayout), applyLayout);
   }
 
   async function resetPreferences(scope) {
@@ -318,6 +341,14 @@ export function createNavigation({
 
   function rememberLayoutPoint(point) {
     layoutPoint = { point, scrollTop: pagination.isScrolled() ? pagination.scrollPosition() : null };
+  }
+
+  function retainedLayoutPoint(anchor) {
+    if (layoutPoint && (layoutPoint.point.section !== anchor.start.section ||
+      (layoutPoint.scrollTop !== null && Math.abs(pagination.scrollPosition() - layoutPoint.scrollTop) > 1))) {
+      layoutPoint = null;
+    }
+    return layoutPoint?.point;
   }
 
   async function resizeViewport(
@@ -336,11 +367,7 @@ export function createNavigation({
     const scrollChanged =
       expectedScrollTop !== null &&
       Math.abs(pagination.scrollPosition() - expectedScrollTop) > 1;
-    if (layoutPoint && (layoutPoint.point.section !== anchor.start.section ||
-      (layoutPoint.scrollTop !== null && Math.abs(pagination.scrollPosition() - layoutPoint.scrollTop) > 1))) {
-      layoutPoint = null;
-    }
-    const point = layoutPoint?.point ?? {
+    const point = retainedLayoutPoint(anchor) ?? {
       section: anchor.start.section,
       offset: pageChanged || scrollChanged ? anchor.start.offset : (offset ?? anchor.start.offset),
     };
@@ -469,6 +496,7 @@ export function createNavigation({
     idle: () => pending,
     next: () => run(nextPage, "forward"),
     previous: () => run(previousPage, "navigate"),
+    refreshSystemTheme: () => run(refreshSystemTheme, null, () => preferences.snapshot().application.theme === "system"),
     resetPreferences: (scope) => run(() => resetPreferences(scope)),
     resize: (offset, expectedSectionIndex, expectedPageIndex, expectedScrollTop) =>
       run(() =>

@@ -1,5 +1,7 @@
 # 当前工作
 
+- `change`：阅读器日间与夜间默认主题 → `docs/changes/reader-day-night-themes.md`
+
 - `change`：按范围验收与 Linux 候选复用 → `docs/changes/scoped-reader-checks.md`
 - `change`：桌面对页与笔记分栏试用 → `docs/changes/desktop-facing-pages.md`
 - `change`：长章节卷页 → `docs/changes/long-section-curl.md`

@@ -1,3 +1,4 @@
+import { READER_THEMES, readerPaletteTone, resolveReaderPalette, validReaderThemeDefaults } from "../../../../web/reader-themes.mjs";
 import { createStyleModulePackageCodec } from "../../../../web/style-module-package.mjs";
 import { validateUserStylesheet } from "../../../../web/user-stylesheet.mjs";
 import type {
@@ -5,6 +6,7 @@ import type {
   ReaderApplicationPreferences,
   ReaderBookPreferences,
   ReaderEffectivePreferences,
+  ReaderPalette,
   StyleModule,
 } from "../types.ts";
 
@@ -45,7 +47,8 @@ function validateApp(value: unknown): ReaderApplicationPreferences {
   const fontFamily = v.fontFamily ?? "book";
   const density = v.density ?? "standard";
   if (
-    !["system", "light", "paper", "dark"].includes(String(theme)) ||
+    !READER_THEMES.some(candidate => candidate === theme) ||
+    !validReaderThemeDefaults(v) ||
     !Number.isInteger(brightness) ||
     Number(brightness) < 70 ||
     Number(brightness) > 120 ||
@@ -59,6 +62,8 @@ function validateApp(value: unknown): ReaderApplicationPreferences {
   }
   return {
     theme: theme as ReaderApplicationPreferences["theme"],
+    ...(Object.hasOwn(v, "dayTheme") ? { dayTheme: v.dayTheme as ReaderApplicationPreferences["dayTheme"] } : {}),
+    ...(Object.hasOwn(v, "nightTheme") ? { nightTheme: v.nightTheme as ReaderApplicationPreferences["nightTheme"] } : {}),
     brightness: Number(brightness),
     fontSize: Number(fontSize),
     fontFamily: fontFamily as ReaderApplicationPreferences["fontFamily"],
@@ -100,16 +105,6 @@ function validateBook(value: unknown): ReaderBookPreferences {
   };
 }
 
-export function resolveEffectiveTheme(theme: ReaderApplicationPreferences["theme"]): "light" | "paper" | "dark" {
-  if (theme === "system") {
-    return typeof window !== "undefined" &&
-      window.matchMedia?.("(prefers-color-scheme: dark)").matches
-      ? "dark"
-      : "light";
-  }
-  return theme;
-}
-
 export function combinedUserCss(modules: StyleModule[]): string {
   return modules
     .filter((m) => m.enabled && m.css.trim().length > 0)
@@ -139,6 +134,7 @@ export function createReaderPreferences({
   onSync?: (snapshot: PreferencesSnapshot) => void;
 }) {
   let application: ReaderApplicationPreferences = { ...DEFAULT_APPLICATION_PREFS };
+  let palette: ReaderPalette = resolveReaderPalette(application);
   let book: ReaderBookPreferences = { ...DEFAULT_BOOK_PREFS, styleModules: [] };
   let handlers: {
     onUpdate?: (scope: "application" | "book", patch: Record<string, unknown>) => Promise<unknown>;
@@ -155,6 +151,7 @@ export function createReaderPreferences({
 
   function snapshot(): PreferencesSnapshot {
     return {
+      palette,
       application: { ...application },
       book: { ...book, styleModules: book.styleModules.map((m) => ({ ...m })) },
       effective: computeEffective(),
@@ -162,17 +159,14 @@ export function createReaderPreferences({
   }
 
   function applyVisualPresentation(effective: ReaderEffectivePreferences) {
-    const resolvedTheme = resolveEffectiveTheme(effective.theme);
-    const canvasMap = {
-      light: "#FAF9F5",
-      paper: "#F4EFE4",
-      dark: "#141413",
-    };
+    palette = resolveReaderPalette(effective);
+    const tone = readerPaletteTone(palette);
+    // Warm dark shares the dark semantics, including existing book CSS and highlights.
+    const resolvedTheme = tone === "dark" ? "dark" : palette;
     const dpr = typeof window !== "undefined" ? window.devicePixelRatio || 1 : 1;
     const marginPx = MARGIN_PX[effective.pageMargin];
     const padY = effective.pageMargin === "wide" ? 56 : effective.pageMargin === "narrow" ? 36 : 46;
 
-    frame.style.setProperty("--reader-canvas", canvasMap[resolvedTheme]);
     frame.style.setProperty("--reader-brightness", String(effective.brightness / 100));
     frame.style.setProperty("--reader-dpr", String(dpr));
     frame.style.setProperty("--reader-pad-x", `${Math.round(marginPx * dpr)}px`);
@@ -193,6 +187,8 @@ export function createReaderPreferences({
     host.dataset.paragraphSpacing = effective.paragraphSpacing;
     const book = content.book;
     book.dataset.theme = resolvedTheme;
+    if (palette === "warm-dark") book.dataset.themePalette = palette;
+    else delete book.dataset.themePalette;
     book.dataset.fontFamily = effective.fontFamily;
     book.dataset.density = effective.density;
     book.dataset.readingMode = effective.readingMode;
@@ -203,23 +199,42 @@ export function createReaderPreferences({
       sourceStyles: effective.sourceStyles,
       userStylesEnabled: effective.userStylesEnabled,
       userStylesheet: combinedUserCss(effective.styleModules),
-      colorScheme: effective.theme === "system" ? null : resolvedTheme === "dark" ? "dark" : "light",
+      colorScheme: effective.theme === "system" ? null : tone,
     });
 
+    return sync();
+  }
+
+  function sync() {
     const snap = snapshot();
     onSync?.(snap);
     return snap;
   }
 
-  function restore(next: { application: unknown; book: unknown }): PreferencesSnapshot {
+  // Navigation may skip applying and undoing layout only for default-only writes
+  // that do not change the palette currently displayed.
+  function canSaveThemeDefaultsWithoutLayout(patch: Record<string, unknown>) {
+    const keys = Reflect.ownKeys(patch);
+    return keys.length > 0 && keys.every(key => key === "dayTheme" || key === "nightTheme") &&
+      resolveReaderPalette({ ...application, ...patch }) === palette;
+  }
+
+  function refreshSystemTheme() {
+    if (application.theme !== "system" || resolveReaderPalette(application) === palette) return null;
+    return applyVisualPresentation(computeEffective());
+  }
+
+  function restore(next: { application: unknown; book: unknown }, applyLayout = true): PreferencesSnapshot {
     application = validateApp(next.application);
+    if (!applyLayout) return sync();
     book = validateBook(next.book);
     return applyVisualPresentation(computeEffective());
   }
 
-  function update(scope: "application" | "book", patch: Record<string, unknown>): PreferencesSnapshot {
+  function update(scope: "application" | "book", patch: Record<string, unknown>, applyLayout = true): PreferencesSnapshot {
     if (scope === "application") {
       application = validateApp({ ...application, ...patch });
+      if (!applyLayout) return sync();
     } else {
       book = validateBook({ ...book, ...patch });
     }
@@ -241,7 +256,9 @@ export function createReaderPreferences({
 
   return Object.freeze({
     bind,
+    canSaveThemeDefaultsWithoutLayout,
     handlers: () => handlers,
+    refreshSystemTheme,
     reset,
     restore,
     snapshot,

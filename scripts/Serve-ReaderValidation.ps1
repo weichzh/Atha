@@ -134,6 +134,7 @@ try {
                     'web/content.mjs',
                     'web/locator.mjs',
                     'web/style-module-package.mjs',
+                    'web/reader-themes.mjs',
                     'web/preferences.mjs',
                     'web/pagination.mjs',
                     'web/session.mjs',

@@ -150,9 +150,10 @@ try {
   await phone.getByRole("button", { name: "切换日间模式" }).tap();
   await phone.waitForSelector('.reader-root:not([data-reader-theme="dark"])');
   await phone.getByRole("button", { name: "排版与主题设置" }).tap();
-  await settings(phone).getByRole("radio", { name: "暖纸" }).tap();
+  await settings(phone).getByRole("radiogroup", { name: "日间默认" }).getByRole("radio", { name: "暖纸" }).tap();
+  await settings(phone).getByRole("radiogroup", { name: "当前书页色调" }).getByRole("radio", { name: "暖纸" }).tap();
   await phone.waitForSelector('.reader-root[data-reader-theme="paper"]');
-  await settings(phone).getByRole("radio", { name: "夜间" }).tap();
+  await settings(phone).getByRole("radiogroup", { name: "当前书页色调" }).getByRole("radio", { name: "深色" }).tap();
   await phone.waitForSelector('.reader-root[data-reader-theme="dark"]');
   await settings(phone).getByRole("button", { name: "关闭设置" }).tap();
   await phone.getByRole("button", { name: "切换日间模式" }).tap();

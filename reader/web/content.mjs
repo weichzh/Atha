@@ -2136,6 +2136,13 @@ export function createContent({
 
   async function captureRange(range, presentation) {
     ensure(range instanceof Range && book.contains(range.commonAncestorContainer), "annotation-selection");
+    // Record the palette on the actual book, including the system-mode default,
+    // before reading any asynchronous resources.
+    const capturedTheme = book.dataset.themePalette ?? (
+      presentation.theme === "system"
+        ? book.dataset.theme ?? (globalThis.matchMedia?.("(prefers-color-scheme: dark)").matches ? "dark" : "light")
+        : presentation.theme
+    );
     const wrapper = document.createElement("div");
     wrapper.append(range.cloneContents());
     wrapper
@@ -2219,12 +2226,6 @@ export function createContent({
         bytes: [...new Uint8Array(await response.arrayBuffer())],
       });
     }
-    const capturedTheme =
-      presentation.theme === "system"
-        ? globalThis.matchMedia?.("(prefers-color-scheme: dark)").matches
-          ? "dark"
-          : "light"
-        : presentation.theme;
     return Object.freeze({
       fragmentHtml: wrapper.innerHTML,
       readerCss: snapshotReaderCss(),

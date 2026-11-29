@@ -1,7 +1,10 @@
 import type { RichTextInput, SourceAnchorInput, SourceSnapshotInput } from "../messages.ts";
 
 export type AppRoute = "library" | "memory" | "settings" | "reader";
-export type ReaderTheme = "system" | "light" | "paper" | "dark";
+export type ReaderDayTheme = "light" | "paper";
+export type ReaderNightTheme = "dark" | "warm-dark";
+export type ReaderPalette = ReaderDayTheme | ReaderNightTheme;
+export type ReaderTheme = "system" | ReaderPalette;
 export type ReaderFontFamily = "book" | "serif" | "sans";
 export type ReaderDensity = "compact" | "standard" | "comfortable";
 export type ReadingMode = "paged" | "scroll";
@@ -19,6 +22,8 @@ export interface StyleModule {
 
 export interface ReaderApplicationPreferences {
   theme: ReaderTheme;
+  dayTheme?: ReaderDayTheme;
+  nightTheme?: ReaderNightTheme;
   brightness: number;
   fontSize: number;
   fontFamily: ReaderFontFamily;
@@ -40,6 +45,7 @@ export interface ReaderEffectivePreferences
     ReaderBookPreferences {}
 
 export interface PreferencesSnapshot {
+  palette: ReaderPalette;
   application: ReaderApplicationPreferences;
   book: ReaderBookPreferences;
   effective: ReaderEffectivePreferences;
