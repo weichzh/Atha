@@ -272,14 +272,16 @@ fn try_run() -> Result<(), Box<dyn Error>> {
                         error.code()
                     );
                 })?;
-                local_data.recover(&messages).inspect_err(|error| {
-                    log::error!(
-                        target: "atha::startup",
-                        "event=application_start stage=recovery outcome=failed code={}",
-                        error.code()
-                    );
-                })?;
-                let pending_restore = local_data.pending_restore()?.is_some();
+                let pending_restore = local_data
+                    .recover(&messages)
+                    .inspect_err(|error| {
+                        log::error!(
+                            target: "atha::startup",
+                            "event=application_start stage=recovery outcome=failed code={}",
+                            error.code()
+                        );
+                    })?
+                    .is_some();
                 drop(messages);
                 let messages = MessageStore::open(&data_root).inspect_err(|error| {
                     log::error!(
@@ -437,8 +439,7 @@ fn recover_windows_local_data() -> Result<bool, Box<dyn Error>> {
         PathBuf::from(env::var_os("LOCALAPPDATA").ok_or("missing LOCALAPPDATA")?).join("Atha");
     let messages = MessageStore::open(&root)?;
     let data = LocalData::open(&root)?;
-    data.recover(&messages)?;
-    let pending_restore = data.pending_restore()?.is_some();
+    let pending_restore = data.recover(&messages)?.is_some();
     let pending_deletion = !LocalLibrary::open(&root)?
         .pending_local_data_deletions()?
         .is_empty();

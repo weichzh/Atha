@@ -28,6 +28,7 @@ present
 - [x] 组内沿用搜索、排序、封面、选择和返回焦点；批量移动、换组、移出只作用于当前可见选择。
 - [x] 删除分组只解组；移出书架或删除本地数据后进程中断或重导同一 Edition 都不能复活成员。
 - [x] .atha-data 严格白名单和同源语义验证；旧包恢复为无组，新包兼容结果、损坏拒绝和回滚有记录。
+- [x] 后端提交前不写新浏览器状态；Prepared 中断或部分发布恢复后保留旧快照，直到 WebView 应用并确认，才开放书架。
 
 ## Files And Steps
 
@@ -39,13 +40,16 @@ present
 
 ```sh
 cargo test --locked -p atha-backend --test local_data shelf_groups
-cargo test --locked -p atha-backend --lib local_data::tests::reopened_recovery_rolls_back_a_partial_directory_publish
+cargo test --locked -p atha-backend --lib local_data::tests::reopened_prepared_restore
+cargo test --locked -p atha-backend --test local_data prepared_recovery_and_committed_rollback
+cargo test --locked -p atha-backend --test local_data aborting_a_prepared_restore
 (cd reader/app && pnpm run build && pnpm exec svelte-check --tsconfig ./tsconfig.json)
 node reader/app/tests/shelf-groups.browser.mjs
+node reader/app/tests/local-data-restore.browser.mjs
 bash scripts/check-workflow.sh --base 7f8591eb03686cd5c03026e50616a0d7f0d38a8d
 ```
 
-后续原生验证可复用原创 FB2：`node reader/app/tests/fixtures/shelf-sort.mjs <空目录>` 生成 5 册，使用隔离库验组名／册数、同版本重导、删除分组后进度和原书回跳、分组随 `.atha-data` 往返及旧包恢复为空组。
+后续原生验证可复用原创 FB2：`node reader/app/tests/fixtures/shelf-sort.mjs <空目录>` 生成 5 册。Linux WebKitGTK 隔离库用两套不同组名和进度验证一次成功恢复、一次中断回滚；PCT 同签名候选仅试分组，不恢复真实书库。
 
 ## Iteration Control
 
@@ -73,12 +77,24 @@ bash scripts/check-workflow.sh --base 7f8591eb03686cd5c03026e50616a0d7f0d38a8d
 - Evidence level: Linux 本地 Rust 夹具、Vite / Chromium；模拟 Tauri rollback RPC 不算原生。
 - Stop reason: 达到子任务的本地交付边界。
 
+### 准入阻塞修订
+
+- Iteration: Astra 首审后的专项 Repair / Validate。
+- Review findings: 父候选在 commit 之前写 incoming localStorage；Prepared 启动回滚会立即删除旧快照，允许 A 的目录与 B 的进度混用。
+- Repair: 同一资料库锁下，Prepared（包括缺发布 marker 的部分目录交换）转为耐久 rollback-pending；正常流程 commit → 应用已提交 BrowserState → finish。WebView 重载走同一恢复入口；仅 finish 回执失败时保留已匹配的数据，不另行回滚。
+- Validation cases: Rust 验 Prepared、带 marker 部分发布、无 marker 部分发布三种断点，用不同组名和进度断言 A 快照、锁、重复打开、目录及源文件；原公开回滚夹具继续验证 Message 和快照资产。Chromium 通过真实设置和书架 adapter 观察实际 localStorage 写入与 IPC 顺序，覆盖成功、commit 失败、写失败、旧 Prepared 重载及 finish 失败后重载。
+- Remaining delta: 修订后的独立复核、Linux 隔离库成功／中断实测及 PCT 分组实测。
+- Evidence level: Linux Rust／Chromium，本次未编原生包。
+- Stop reason: 达到修订的本地交付边界。
+
 ## Review
 
-父任务安排独立审查。
+Astra 首审阻塞已在本轮修订；父任务安排独立复核。
 
 ## Evidence And Residual Risks
 
 本地日志和截图位于 `artifacts/local/manual-book-groups/`；最后运行的集成夹具、发布中断测试和浏览器专测分别耗时约 4.4、5.0 和 11.1 秒。已检查初次使用、多选、删除确认和宽屏组内截图。
 
 Rust 夹具覆盖原子批次失败、组和登记持久化、两条删除路径与同 Edition 重导、删除意图落盘后中断、匹配旧登记的升级及制品语义损坏。旧包用 schema 1 白名单和无登记代记录重建；旧代码 `validate_manifest` 只接受 schema 1，因此拒绝新 schema 2 制品（源码判断，未运行旧壳）。新登记会写入旧应用不认识的可选字段；完整数据请用兼容版本恢复，不直接让旧版打开已写入新登记的活动资料库。
+
+修订专项日志在 `artifacts/local/manual-book-groups/restore-repair/`。父候选的 Rust 反例丢失 Prepared 收据，Chromium 反例在 commit 开始前写入了仅属于 prepare 的进度；修订后通过。没有改归档清单、版本或 staging 校验，沿用首轮两版兼容证据。

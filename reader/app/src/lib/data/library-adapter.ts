@@ -26,6 +26,7 @@ import {
   listBooks as tauriListBooks,
   listShelf as tauriListShelf,
   openReadingMemoryHit as tauriOpenReadingMemoryHit,
+  pendingLocalDataRestore,
   prepareBookLaunch as tauriPrepareBookLaunch,
   prepareLocalDataRestore,
   prepareReadingMemoryLaunch as tauriPrepareReadingMemoryLaunch,
@@ -472,23 +473,55 @@ export async function exportFullLocalDataBackup(): Promise<{ ok: boolean; label:
   return { ok: true, label: "已下载 .atha-data.json 备份文件" };
 }
 
-export async function restoreFullLocalDataBackup(file?: File | null): Promise<{ ok: boolean; label: string }> {
-  const current = captureLocalDataState();
-  if (isTauriRuntime() && libraryAvailable) {
-    const pending = await prepareLocalDataRestore(current);
-    if (!pending) return { ok: false, label: "已取消恢复" };
+// Settings and shelf can remount in the same document. Do not let a shelf
+// recovery request roll back a restore already being completed by this document.
+let localDataRestoreTask: Promise<void> = Promise.resolve();
+
+function serializeLocalDataRestore<T>(operation: () => Promise<T>): Promise<T> {
+  const result = localDataRestoreTask.then(operation);
+  localDataRestoreTask = result.then(() => undefined, () => undefined);
+  return result;
+}
+
+async function rollBackBrowserRestore(token: string): Promise<void> {
+  replaceLocalDataState(await rollbackLocalDataRestore(token));
+  await finishLocalDataRestore(token);
+}
+
+export function resumeLibraryLocalDataRestore(): Promise<void> {
+  return serializeLocalDataRestore(async () => {
+    const pending = await pendingLocalDataRestore();
+    if (!pending) return;
     try {
       replaceLocalDataState(pending.browserState);
-      const committed = await commitLocalDataRestore(pending.token);
-      await finishLocalDataRestore(committed.token);
-      return { ok: true, label: "已从 .atha-data 备份完整恢复" };
-    } catch {
-      const rolledBack = await rollbackLocalDataRestore(pending.token);
-      replaceLocalDataState(rolledBack);
-      await finishLocalDataRestore(pending.token);
-      return { ok: false, label: "恢复校验失败，已自动回滚" };
+    } catch (error) {
+      if (pending.rollback) throw error;
+      await rollBackBrowserRestore(pending.token);
+      return;
     }
+    await finishLocalDataRestore(pending.token);
+  });
+}
+
+export async function restoreFullLocalDataBackup(file?: File | null): Promise<{ ok: boolean; label: string }> {
+  if (isTauriRuntime() && libraryAvailable) {
+    return serializeLocalDataRestore(async () => {
+      const pending = await prepareLocalDataRestore(captureLocalDataState());
+      if (!pending) return { ok: false, label: "已取消恢复" };
+      try {
+        const committed = await commitLocalDataRestore(pending.token);
+        replaceLocalDataState(committed.browserState);
+      } catch {
+        await rollBackBrowserRestore(pending.token);
+        return { ok: false, label: "恢复失败，已还原原有资料库" };
+      }
+      // A lost finish response is not a failed browser write. Leave the
+      // matched dataset in place; reopening can replay a pending confirmation.
+      await finishLocalDataRestore(pending.token);
+      return { ok: true, label: "已从 .atha-data 备份完整恢复" };
+    });
   }
+  const current = captureLocalDataState();
   if (!file) return { ok: false, label: "请选择备份文件" };
   try {
     const parsed = JSON.parse(await file.text());

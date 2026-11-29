@@ -428,15 +428,39 @@ fn prepared_recovery_and_committed_rollback_restore_the_previous_dataset() {
         .expect("stage current book");
     LocalDictionaries::open(destination.path()).expect("open dictionaries");
     let messages = MessageStore::open(destination.path()).expect("open messages");
-    messages
-        .create_root(message_draft(&current.id))
-        .expect("create current message");
+    let mut draft = message_draft(&current.id);
+    let image = "assets/current.png";
+    draft.snapshot.fragment_html = format!(r#"<p>资料<img src="{image}" alt=""></p>"#);
+    draft.snapshot.resources = vec![SnapshotResourceInput {
+        path: image.into(),
+        media_type: "image/png".into(),
+        bytes: PNG_1X1.to_vec(),
+    }];
+    let current_note = messages
+        .create_root(draft)
+        .expect("create current message and asset");
+    let current_capture = messages.source_captures(&current_note.message_id).unwrap();
+    let asset_id = &current_capture[0].source.id;
     let data = LocalData::open(destination.path()).expect("open local data");
     let previous = browser_state(&current.id);
 
     data.prepare_restore(&archive, &previous, &messages)
         .expect("prepare interrupted restore");
-    data.recover(&messages).expect("recover prepared restore");
+    let recovery = data
+        .recover(&messages)
+        .expect("recover prepared restore")
+        .expect("old browser snapshot awaits confirmation");
+    assert!(recovery.rollback);
+    assert_eq!(recovery.browser_state, previous);
+    assert_eq!(
+        messages
+            .read_snapshot_resource(asset_id, image)
+            .unwrap()
+            .bytes,
+        PNG_1X1
+    );
+    data.finish_restore(&recovery.token)
+        .expect("confirm browser restored A");
     assert_eq!(
         LocalLibrary::open(destination.path())
             .expect("reopen current library")
@@ -495,6 +519,17 @@ fn prepared_recovery_and_committed_rollback_restore_the_previous_dataset() {
             .roots(&restored_id, None)
             .expect("list rolled-back messages")
             .is_empty()
+    );
+    assert_eq!(
+        messages.source_captures(&current_note.message_id).unwrap(),
+        current_capture
+    );
+    assert_eq!(
+        messages
+            .read_snapshot_resource(asset_id, image)
+            .unwrap()
+            .bytes,
+        PNG_1X1
     );
     data.finish_restore(&pending.token)
         .expect("confirm browser rollback");

@@ -382,10 +382,15 @@ impl LocalData {
 
     pub fn pending_restore(&self) -> Result<Option<PendingLocalDataRestore>, LocalDataError> {
         let _lock = self.lock()?;
-        let journal = match self.read_optional_journal()? {
-            Some(journal) => journal,
-            None => return Ok(None),
-        };
+        self.read_optional_journal()?
+            .map(|journal| self.pending_browser_state(journal))
+            .transpose()
+    }
+
+    fn pending_browser_state(
+        &self,
+        journal: RestoreJournal,
+    ) -> Result<PendingLocalDataRestore, LocalDataError> {
         let rollback = journal.state == RestoreState::RollbackPending;
         let state_path = if rollback {
             self.rollback_path(&journal.token)
@@ -395,11 +400,11 @@ impl LocalData {
         } else {
             return Err(LocalDataError::RecoveryFailed);
         };
-        Ok(Some(PendingLocalDataRestore {
+        Ok(PendingLocalDataRestore {
             browser_state: read_browser_state(&state_path)?,
             token: journal.token,
             rollback,
-        }))
+        })
     }
 
     pub fn finish_restore(&self, token: &str) -> Result<(), LocalDataError> {
@@ -465,18 +470,28 @@ impl LocalData {
         Ok(())
     }
 
-    pub fn recover(&self, messages: &MessageStore) -> Result<(), LocalDataError> {
+    /// Recover before opening the shelf, and return the browser state that
+    /// must be applied before admitting normal operations.
+    pub fn recover(
+        &self,
+        messages: &MessageStore,
+    ) -> Result<Option<PendingLocalDataRestore>, LocalDataError> {
         let _lock = self.lock()?;
-        let Some(journal) = self.read_optional_journal()? else {
+        let Some(mut journal) = self.read_optional_journal()? else {
             self.cleanup_orphans()?;
-            return Ok(());
+            return Ok(None);
         };
         match journal.state {
-            RestoreState::Prepared => self.rollback_and_cleanup_locked(&journal, messages)?,
+            RestoreState::Prepared => {
+                // An older WebView could have written the incoming state before commit.
+                // Even an untouched backend needs a replayable browser rollback.
+                self.begin_rollback_locked(&journal, messages)?;
+                journal.state = RestoreState::RollbackPending;
+            }
             RestoreState::RollbackPending => self.rollback_backend_locked(&journal, messages)?,
             RestoreState::Committed => {}
         }
-        Ok(())
+        self.pending_browser_state(journal).map(Some)
     }
 
     pub fn require_ready(&self) -> Result<(), LocalDataError> {
@@ -630,31 +645,6 @@ impl LocalData {
             _ => return Err(LocalDataError::RecoveryFailed),
         }
         sync_directory(&rollback).map_err(|_| LocalDataError::RecoveryFailed)?;
-        sync_directory(&self.root).map_err(|_| LocalDataError::RecoveryFailed)
-    }
-
-    fn rollback_and_cleanup_locked(
-        &self,
-        journal: &RestoreJournal,
-        messages: &MessageStore,
-    ) -> Result<(), LocalDataError> {
-        if DATA_COMPONENTS
-            .iter()
-            .any(|name| self.rollback_path(&journal.token).join(name).exists())
-            || self.root.join(PUBLISH_FILE).is_file()
-        {
-            self.rollback_backend_locked(journal, messages)?;
-        }
-        remove_directory_if_exists(&self.stage_path(&journal.token))?;
-        remove_directory_if_exists(&self.rollback_path(&journal.token))?;
-        remove_file_if_exists(&self.root.join(COMMIT_FILE))?;
-        remove_file_if_exists(&self.root.join(ROLLBACK_FILE))?;
-        remove_file_if_exists(&self.root.join(PUBLISH_FILE))?;
-        match fs::remove_file(self.journal_path()) {
-            Ok(()) => {}
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-            Err(_) => return Err(LocalDataError::RecoveryFailed),
-        }
         sync_directory(&self.root).map_err(|_| LocalDataError::RecoveryFailed)
     }
 
@@ -1779,13 +1769,31 @@ mod tests {
         worker.join().expect("join worker");
     }
 
+    fn restore_progress(id: &str, offset: u32) -> BrowserState {
+        BrowserState {
+            schema: 1,
+            records: vec![BrowserStateRecord {
+                key: format!("atha.reader.progress.{}.v1", &id[..16]),
+                value: serde_json::json!({
+                    "schema": 1,
+                    "contentVersion": id,
+                    "locator": serde_json::json!({
+                        "schema": 1, "contentVersion": id,
+                        "start": { "section": "section-1", "offset": offset },
+                    }).to_string()
+                })
+                .to_string(),
+            }],
+        }
+    }
+
     #[test]
-    fn reopened_recovery_rolls_back_a_partial_directory_publish() {
+    fn reopened_prepared_restore_keeps_original_groups_and_browser_state_until_finish() {
         let source = Root::new("reopen-source");
         let source_file = source.0.join("source.txt");
         fs::write(&source_file, "新资料\n").expect("write source");
         let source_library = LocalLibrary::open(&source.0).expect("open source library");
-        source_library
+        let source_book = source_library
             .stage_with_title_hint(&source_file, None)
             .expect("stage source book");
         let incoming = source_library
@@ -1793,6 +1801,7 @@ mod tests {
                 name: "新资料组".into(),
             })
             .expect("create incoming group");
+        let next = restore_progress(&source_book.id, 29);
         let source_dictionaries = LocalDictionaries::open(&source.0).expect("open dictionaries");
         let source_messages = MessageStore::open(&source.0).expect("open messages");
         let source_data = LocalData::open(&source.0).expect("open source data");
@@ -1800,59 +1809,105 @@ mod tests {
         source_data
             .create_backup(
                 &archive,
-                &BrowserState {
-                    schema: 1,
-                    records: Vec::new(),
-                },
+                &next,
                 &source_library,
                 &source_dictionaries,
                 &source_messages,
             )
             .expect("create backup");
 
-        let destination = Root::new("reopen-destination");
-        let current_file = destination.0.join("current.txt");
-        fs::write(&current_file, "旧资料\n").expect("write current");
-        let current_library = LocalLibrary::open(&destination.0).expect("open current library");
-        let current = current_library
-            .stage_with_title_hint(&current_file, None)
-            .expect("stage current book");
-        let previous = current_library
-            .change_shelf_groups(crate::reader::library::ShelfGroupChange::Create {
-                name: "旧资料组".into(),
-            })
-            .expect("create previous group");
-        LocalDictionaries::open(&destination.0).expect("open current dictionaries");
-        let messages = MessageStore::open(&destination.0).expect("open current messages");
-        let data = LocalData::open(&destination.0).expect("open data");
-        let pending = data
-            .prepare_restore(
-                &archive,
-                &BrowserState {
-                    schema: 1,
-                    records: Vec::new(),
-                },
-                &messages,
-            )
-            .expect("prepare restore");
-        data.interrupt_restore_after_swap(&pending.token, &["Library", "SourceBooks"])
-            .expect("leave partial publish");
-        assert_eq!(current_library.shelf().unwrap().grouping, incoming);
-        assert_eq!(
-            data.abort_restore(&pending.token),
-            Err(LocalDataError::RecoveryFailed)
-        );
-        drop(data);
-        drop(messages);
+        for label in ["prepared", "publishing", "unmarked"] {
+            let destination = Root::new(label);
+            let current_file = destination.0.join("current.txt");
+            fs::write(&current_file, "旧资料\n").expect("write current");
+            let current_library = LocalLibrary::open(&destination.0).expect("open current library");
+            let current = current_library
+                .stage_with_title_hint(&current_file, None)
+                .expect("stage current book");
+            let previous = current_library
+                .change_shelf_groups(crate::reader::library::ShelfGroupChange::Create {
+                    name: "旧资料组".into(),
+                })
+                .expect("create previous group");
+            let old = restore_progress(&current.id, 7);
+            assert_ne!(next, old);
+            LocalDictionaries::open(&destination.0).expect("open dictionaries");
+            let messages = MessageStore::open(&destination.0).expect("open messages");
+            let data = LocalData::open(&destination.0).expect("open data");
+            let pending = data
+                .prepare_restore(&archive, &old, &messages)
+                .expect("prepare restore");
+            assert_eq!(pending.browser_state, next);
+            if label != "prepared" {
+                data.interrupt_restore_after_swap(&pending.token, &["Library", "SourceBooks"])
+                    .expect("leave partial publish");
+                assert_eq!(current_library.shelf().unwrap().grouping, incoming);
+                if label == "unmarked" {
+                    fs::remove_file(destination.0.join(PUBLISH_FILE)).unwrap();
+                }
+                assert_eq!(
+                    data.abort_restore(&pending.token),
+                    Err(LocalDataError::RecoveryFailed)
+                );
+            }
+            drop(data);
+            drop(messages);
 
-        let reopened_messages = MessageStore::open(&destination.0).expect("reopen messages");
-        let reopened = LocalData::open(&destination.0).expect("reopen data");
-        reopened
-            .recover(&reopened_messages)
-            .expect("recover after restart");
-        let shelf = LocalLibrary::open(&destination.0).unwrap().shelf().unwrap();
-        assert_eq!(shelf.books[0].id, current.id);
-        assert_eq!(shelf.grouping, previous);
-        assert_eq!(reopened.pending_restore().expect("no pending"), None);
+            let reopened_messages = MessageStore::open(&destination.0).expect("reopen messages");
+            let reopened = LocalData::open(&destination.0).expect("reopen data");
+            let rollback = reopened
+                .recover(&reopened_messages)
+                .expect("recover after restart")
+                .expect(label);
+            assert!(rollback.rollback);
+            assert_eq!(rollback.browser_state, old);
+            assert_eq!(rollback.token, pending.token);
+            assert_eq!(reopened.require_ready(), Err(LocalDataError::Busy));
+            assert!(matches!(
+                reopened.exclusive_operation_guard(),
+                Err(LocalDataError::Busy)
+            ));
+            assert!(destination.0.join(ROLLBACK_FILE).is_file());
+            assert!(
+                reopened
+                    .rollback_path(&rollback.token)
+                    .join(PREVIOUS_BROWSER_STATE)
+                    .is_file()
+            );
+            assert_eq!(
+                reopened.abort_restore(&rollback.token),
+                Err(LocalDataError::UnknownRestore)
+            );
+
+            // A second interruption before WebView confirmation must replay the same snapshot.
+            assert_eq!(
+                reopened
+                    .recover(&reopened_messages)
+                    .expect("replay rollback"),
+                Some(rollback),
+            );
+            reopened
+                .finish_restore(&pending.token)
+                .expect("confirm browser restored A");
+            reopened
+                .require_ready()
+                .expect("admit shelf only after confirmation");
+            assert_eq!(reopened.pending_restore().unwrap(), None);
+            let shelf = LocalLibrary::open(&destination.0).unwrap().shelf().unwrap();
+            assert_eq!(shelf.books[0].id, current.id);
+            assert_eq!(shelf.grouping, previous);
+            assert!(
+                destination
+                    .0
+                    .join(format!("SourceBooks/{}.txt", current.id))
+                    .is_file()
+            );
+            assert!(
+                !destination
+                    .0
+                    .join(format!("SourceBooks/{}.txt", source_book.id))
+                    .exists()
+            );
+        }
     }
 }

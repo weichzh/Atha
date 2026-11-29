@@ -281,7 +281,11 @@
     try {
       const res = await restoreFullLocalDataBackup(pendingRestoreFile);
       notify(res.label);
-      if (res.ok) await refreshAll();
+      if (res.ok) await refreshAll().catch(() => { usage = null; });
+    } catch (error) {
+      notify(error === "invalid-local-data-backup"
+        ? "备份文件无效，未恢复资料库。"
+        : "恢复尚未确认，请返回书架重试。");
     } finally {
       pendingRestoreFile = null;
       applyingChange = false;

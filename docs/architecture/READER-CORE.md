@@ -51,7 +51,7 @@ EPUB importer 从 OPF 有界提取标题、至多 16 位作者和一个受支持
 
 手工分组由 `LocalLibrary` 持有，最多 256 个分组和 20,000 个成员；每个分组拥有稳定 ID，成员以 Edition ID 加书架登记代匹配书架记录。新登记在同一记录中原子写入 128 位登记代，旧记录用单独的旧登记代命名空间；移除登记后残留成员不可见，重导得到新登记代。批量移动在既有资料库独占锁内验证所有目标，原子发布一份 `Library/ShelfGroups.v1`；组名、标签、书名和路径均不写日志。分组不进入浏览器偏好。
 
-`backend::local_data::LocalData` 是应用级本地数据协调边界。schema 2 `.atha-data` 只包含规范化书架记录、手工分组、对应自定义封面、全部 `SourceBooks`、离线词典、嵌套 MessageStore `.atha-backup` 和生产 localStorage allowlist；`ImportedBooks`、Picker cache 与日志不进入制品。恢复在当前数据根内完成唯一 entry、路径、数量、容量、哈希、书源身份、自定义封面、登记代和分组关联、词典、MessageStore 和浏览器状态校验，再以同文件系统目录切换和 SQLite Online Backup 发布。分组随 `Library` 一起 staging 与 rollback；旧 schema 1 包恢复为空分组，旧版应用拒绝 schema 2 包。`prepared` 表示尚未发布，第一次目录切换前耐久写入 `publishing` marker；启动看到未提交发布时回滚，`committed` 等待 WebView 同步替换浏览器状态并确认；文件数上限 100,000，总展开上限 8 GiB，浏览器状态上限 16 MiB。
+`backend::local_data::LocalData` 是应用级本地数据协调边界。schema 2 `.atha-data` 只包含规范化书架记录、手工分组、对应自定义封面、全部 `SourceBooks`、离线词典、嵌套 MessageStore `.atha-backup` 和生产 localStorage allowlist；`ImportedBooks`、Picker cache 与日志不进入制品。恢复在当前数据根内完成唯一 entry、路径、数量、容量、哈希、书源身份、自定义封面、登记代和分组关联、词典、MessageStore 和浏览器状态校验，再以同文件系统目录切换和 SQLite Online Backup 发布。分组随 `Library` 一起 staging 与 rollback；旧 schema 1 包恢复为空分组，旧版应用拒绝 schema 2 包。第一次目录切换前耐久写入 `publishing` marker；WebView 只在后端提交后应用新浏览器状态。冷启动与书架重载时，`prepared` 一律进入可重放的 `rollback-pending`，保留旧浏览器快照；`committed` 重放新状态，`rollback-pending` 重放旧状态。资料库操作只在 WebView 应用状态并确认后解锁；文件数上限 100,000，总展开上限 8 GiB，浏览器状态上限 16 MiB。
 
 应用设置页提供完整备份、完整恢复和书籍文件、阅读缓存、笔记与引用快照、词典、阅读设置的分类占用；搜索栏不再承载管理菜单。批量选择同时提供“移出书架”和“删除本地数据”，使用不同确认文案；恢复的浏览器状态替换失败会回写操作前 allowlist，删除则保留耐久 intent 与已经完成的定点清理，在重载后幂等续做，两者都不读取或改写其他 origin 数据。缺少耐久原文件的旧书架项不会伪装成完整备份，界面要求用户重新选择原文件补齐后再试。Tauri `local_data_maintenance` 只接受主窗口资料库根路由，SAF 继续复用 `platform_file`，产品日志只记录操作、固定阶段、稳定错误码和耗时。
 

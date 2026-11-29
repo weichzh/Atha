@@ -118,15 +118,22 @@ pub(crate) async fn commit_local_data_restore(
 }
 
 #[tauri::command]
-pub(crate) fn pending_local_data_restore(
+pub(crate) async fn pending_local_data_restore(
     window: WebviewWindow,
     runtime: State<'_, ReaderRuntime>,
 ) -> Result<Option<PendingLocalDataRestore>, String> {
     require_library_window(&window)?;
-    let result = runtime
-        .local_data
-        .pending_restore()
-        .map_err(|error| error.code().to_owned());
+    let data = runtime.local_data.clone();
+    let messages = runtime.messages.clone();
+    let result = tauri::async_runtime::spawn_blocking(move || {
+        data.recover(&messages)
+            .map_err(|error| error.code().to_owned())
+    })
+    .await
+    .map_err(|_| "local-data-recovery-task".to_owned())?;
+    if matches!(result, Ok(Some(_))) {
+        reset_reader(&runtime)?;
+    }
     #[cfg(any(windows, target_os = "linux"))]
     crate::desktop_open::observe_shelf_startup(&window, |_| matches!(result, Ok(None)));
     result

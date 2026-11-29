@@ -27,17 +27,13 @@
   import { fade, scale } from "svelte/transition";
   import { cubicOut } from "svelte/easing";
   import {
-    finishLocalDataRestore,
     importBookPaths,
     importFailureMessage,
     libraryAvailable,
     openBook,
     openFailureMessage,
-    pendingLocalDataRestore,
-    replaceLocalDataState,
     resumeBookDataDeletions,
     shelfRegistration,
-    rollbackLocalDataRestore,
     takeStartupImport,
     type LibraryBook,
     type LibraryShelf,
@@ -72,6 +68,7 @@
     importLibraryBooks,
     listLibraryShelf,
     resetLibraryBookCover,
+    resumeLibraryLocalDataRestore,
     setLibraryBookCover,
     updateLibraryBookOrganization,
   } from "../data/library-adapter.ts";
@@ -257,25 +254,9 @@
     sessionReady = false;
     loadFailed = false;
     try {
-      if (!isReturn && isTauriRuntime() && libraryAvailable) {
-        const pending = await pendingLocalDataRestore();
+      if (isTauriRuntime() && libraryAvailable) {
+        await resumeLibraryLocalDataRestore();
         if (generation !== shelfLoadGeneration) return;
-        if (pending) {
-          if (pending.rollback) {
-            replaceLocalDataState(pending.browserState);
-            await finishLocalDataRestore(pending.token);
-          } else {
-            try {
-              replaceLocalDataState(pending.browserState);
-              await finishLocalDataRestore(pending.token);
-            } catch {
-              const rolledBack = await rollbackLocalDataRestore(pending.token);
-              replaceLocalDataState(rolledBack);
-              await finishLocalDataRestore(pending.token);
-            }
-          }
-          if (generation !== shelfLoadGeneration) return;
-        }
         await resumeBookDataDeletions();
         if (generation !== shelfLoadGeneration) return;
       }
@@ -316,6 +297,8 @@
       }
     } catch {
       if (generation !== shelfLoadGeneration) return;
+      books = [];
+      onBooksUpdated?.(books);
       loadFailed = true;
       loading = false;
       notify("无法加载本地书库");
