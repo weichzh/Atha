@@ -17,8 +17,17 @@ const files = new Map(await Promise.all(modules.map(async name => [
   `/reader/web/${name}.mjs`, ["text/javascript", await source(`reader/web/${name}.mjs`)],
 ])));
 const prefs = "/reader/app/src/lib/engine/preferences.ts";
-for (const file of [prefs, "/reader/app/src/lib/engine/kernel-globals.ts"]) {
-  files.set(file, ["text/javascript", ts.transpileModule(await source(file.slice(1)), {
+const readerPrefs = await source(prefs.slice(1));
+const typedSources = new Map([[prefs, readerPrefs]]);
+for (const file of [
+  "/reader/app/src/lib/engine/kernel-globals.ts",
+  ...(readerPrefs.includes("../data/reader-application-preferences.ts")
+    ? ["/reader/app/src/lib/data/reader-application-preferences.ts"] : []),
+]) {
+  typedSources.set(file, await source(file.slice(1)));
+}
+for (const [file, code] of typedSources) {
+  files.set(file, ["text/javascript", ts.transpileModule(code, {
     compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2023 },
   }).outputText]);
 }

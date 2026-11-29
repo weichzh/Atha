@@ -459,6 +459,8 @@
 
   function openNotesList() {
     hideChrome();
+    // An explicit new opening must not inherit another panel's Back debounce.
+    lastOverlayClosedAt = 0;
     if (notesMode === "reading-source") {
       notesMode = "thread";
     } else if (notesMode === "closed") {

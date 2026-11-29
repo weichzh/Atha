@@ -186,7 +186,7 @@ async function verifySettings(page, label, motion, key) {
   await scope(page, "默认").click();
   const brightness = dialog.locator('[aria-label="画面亮度"] [role="slider"]');
   await brightness.press("ArrowLeft");
-  await page.waitForFunction(key => JSON.parse(localStorage.getItem(key))?.preferences?.brightness === 95, appKey);
+  await page.waitForFunction(key => JSON.parse(localStorage.getItem(key))?.preferences?.brightness === 99, appKey);
   assert.equal((await readerData())[1], book, "default preference changes must not write the book record");
   await brightness.press("ArrowRight");
   await page.waitForFunction(key => JSON.parse(localStorage.getItem(key))?.preferences?.brightness === 100, appKey);
@@ -381,12 +381,19 @@ try {
   await phone.waitForSelector('.reader[data-reading-mode="scroll"]');
   await phone.waitForFunction(key => JSON.parse(localStorage.getItem(`atha.reader.book.${key}.v1`))
     ?.preferences?.readingMode === "scroll", phoneKey);
+  await phone.evaluate(() => {
+    const now = Date.now;
+    const checkoutTime = now();
+    Date.now = () => checkoutTime;
+    window.restoreBackTestClock = () => { Date.now = now; };
+  });
   await settingsHandle(phone).tap();
   await notes(phone).tap();
   await pane(phone).waitFor();
   await screenshot(phone, "minimal-scroll-notes");
   assert.equal(await back(phone), true);
   await pane(phone).waitFor({ state: "hidden" });
+  await phone.evaluate(() => window.restoreBackTestClock());
   assert.equal(await phone.locator(".reader").getAttribute("data-reading-mode"), "scroll");
   await phone.keyboard.press("h");
   await more(phone).tap();

@@ -121,13 +121,7 @@ const closeSettings = async (page, settings) => {
 const choice = (settings, name) => settings.getByRole("radio", { name, exact: true });
 
 
-let browser;
-try {
-  browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH });
-  const page = await browser.newPage({
-    viewport: { width: 390, height: 780 }, deviceScaleFactor: 2, colorScheme: "light", reducedMotion: "reduce", hasTouch: true,
-  });
-  const errors = [];
+async function preparePage(page, errors) {
   page.setDefaultTimeout(6500);
   page.on("pageerror", error => errors.push(error.message));
   await page.addInitScript(uiKey => {
@@ -150,6 +144,64 @@ try {
   }));
   await page.goto(base);
   await open(page);
+}
+
+async function verifyMouseAndKeyboardFeedback(browser, errors, prefix) {
+  // Resizing the touch context does not enable desktop hover.
+  const page = await browser.newPage({ viewport: { width: 1320, height: 804 }, reducedMotion: "reduce" });
+  try {
+    await preparePage(page, errors);
+    await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+    assert.ok(await page.evaluate(() => matchMedia("(hover: hover)").matches));
+    await clickText(page, "#copy", true);
+    const copy = button(capsule(page), "复制");
+    const background = () => copy.evaluate(el => getComputedStyle(el).backgroundColor);
+    const idle = await background();
+    await copy.hover();
+    const hovered = await background();
+    await page.mouse.down();
+    const pressed = await background();
+    await page.mouse.up();
+    await page.getByRole("status").getByText("已复制").waitFor();
+    assert.equal(await page.evaluate(() => navigator.clipboard.readText()), "FreshSelection");
+    await capsule(page).waitFor({ state: "hidden" });
+
+    await page.evaluate(() => navigator.clipboard.writeText("keyboard-copy sentinel"));
+    await clickText(page, "#copy", true);
+    // Enter the toolbar through the normal tab sequence, then traverse all its actions.
+    const focusedAction = () => page.evaluate(() => document.activeElement
+      ?.closest(".selection-capsule button")?.getAttribute("aria-label"));
+    for (let i = 0; i < 20 && !await focusedAction(); i++) await page.keyboard.press("Tab");
+    assert.equal(await focusedAction(), "标注");
+    for (const name of ["对话", "查词", "翻译", "复制"]) {
+      await page.keyboard.press("Tab");
+      assert.equal(await focusedAction(), name);
+    }
+    const focus = await copy.evaluate(el => {
+      const style = getComputedStyle(el);
+      return { visible: el.matches(":focus-visible"), background: style.backgroundColor, outline: style.outlineStyle };
+    });
+    assert.equal(focus.visible, true);
+    assert.equal(focus.outline, "none");
+    assert.equal(new Set([idle, hovered, pressed, focus.background]).size, 4, "rest, hover, press and focus differ");
+    await capsule(page).screenshot({ path: fileURLToPath(new URL(prefix + "-selection-focus.png", artifacts)) });
+    await page.keyboard.press("Enter");
+    await capsule(page).waitFor({ state: "hidden" });
+    assert.equal(await page.evaluate(() => navigator.clipboard.readText()), "FreshSelection");
+  } finally {
+    await page.close();
+  }
+}
+
+
+let browser;
+try {
+  browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH });
+  const page = await browser.newPage({
+    viewport: { width: 390, height: 780 }, deviceScaleFactor: 2, colorScheme: "light", reducedMotion: "reduce", hasTouch: true,
+  });
+  const errors = [];
+  await preparePage(page, errors);
   const sectionPage = () => page.locator(".running-foot");
   const next = async () => {
     await page.keyboard.press("ArrowRight");
@@ -411,41 +463,6 @@ try {
   await expectPaint(page, await sample(page, "#target", prefix + "-mark-deleted"), dark, [81, 193, 153], 0.38);
   assert.ok((await stored(page))[0].messages[0].deleted);
 
-  await clickText(page, "#copy", true);
-  const background = () => copy.evaluate(el => getComputedStyle(el).backgroundColor);
-  const idle = await background();
-  await copy.hover();
-  const hovered = await background();
-  await page.mouse.down();
-  const pressed = await background();
-  await page.mouse.up();
-  await page.getByRole("status").getByText("已复制").waitFor();
-  assert.equal(await page.evaluate(() => navigator.clipboard.readText()), "FreshSelection");
-  await capsule(page).waitFor({ state: "hidden" });
-
-  await page.evaluate(() => navigator.clipboard.writeText("keyboard-copy sentinel"));
-  await clickText(page, "#copy", true);
-  // Enter the toolbar through the normal tab sequence, then traverse all its actions.
-  const focusedAction = () => page.evaluate(() => document.activeElement
-    ?.closest(".selection-capsule button")?.getAttribute("aria-label"));
-  for (let i = 0; i < 20 && !await focusedAction(); i++) await page.keyboard.press("Tab");
-  assert.equal(await focusedAction(), "标注");
-  for (const name of ["对话", "查词", "翻译", "复制"]) {
-    await page.keyboard.press("Tab");
-    assert.equal(await focusedAction(), name);
-  }
-  const focus = await copy.evaluate(el => {
-    const style = getComputedStyle(el);
-    return { visible: el.matches(":focus-visible"), background: style.backgroundColor, outline: style.outlineStyle };
-  });
-  assert.equal(focus.visible, true);
-  assert.equal(focus.outline, "none");
-  assert.equal(new Set([idle, hovered, pressed, focus.background]).size, 4, "rest, hover, press and focus differ");
-  await capsule(page).screenshot({ path: fileURLToPath(new URL(prefix + "-selection-focus.png", artifacts)) });
-  await page.keyboard.press("Enter");
-  await capsule(page).waitFor({ state: "hidden" });
-  assert.equal(await page.evaluate(() => navigator.clipboard.readText()), "FreshSelection");
-
   // A new warm-dark capture retains its own ink and canvas in the history view.
   await clickText(page, "#copy", true);
   await button(capsule(page), "标注").click();
@@ -538,6 +555,7 @@ try {
 
   console.log(`${prefix}${warmNight ? " / 暖暗" : ""}：纯标注像素、样式选择、保存失败回退、跨书和重载通过。`);
 
+  await verifyMouseAndKeyboardFeedback(browser, errors, prefix);
   assert.deepEqual(errors, []);
   console.log(`${prefix}：选区菜单、翻译壳鼠标／键盘与 Locator、复制、纯标注、精确 Range、翻页、重开、回跳、对页、暗色滚动和删除通过。`);
 } finally {
