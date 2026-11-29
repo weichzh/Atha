@@ -788,7 +788,34 @@ async function verifyReadingMemoryRecent(browser, previewUrl) {
   }
 }
 
+async function verifyDemoShelfEntry(page) {
+  const cards = page.locator('.shelf-catalog [data-shelf-area="catalog"]');
+  const cardIds = () => cards.evaluateAll(nodes => nodes.map(node => node.dataset.shelfOpen));
+  const byTitle = await cardIds();
+  assert.ok(byTitle.length > 1);
+
+  const sort = page.getByRole("group", { name: "书架排序" });
+  const favorite = sort.getByRole("button", { name: "收藏", exact: true });
+  for (let i = 0; i < 2; i++) {
+    await favorite.click();
+    assert.equal(await favorite.getAttribute("aria-pressed"), "true");
+    assert.deepEqual((await cardIds()).sort(), [...byTitle].sort(), "收藏排序不隐藏任何藏书");
+  }
+  await sort.getByRole("button", { name: "书名", exact: true }).click();
+  assert.deepEqual(await cardIds(), byTitle);
+
+  await page.getByRole("button", { name: "清单列表" }).click();
+  await page.waitForSelector(".book-list-row");
+  await page.getByRole("button", { name: "封面网格" }).click();
+  await page.waitForSelector(".book-card");
+  // Preserve the same demo book and scroll baseline for the later C4 return check.
+  await page.evaluate(() => window.scrollTo(0, 120));
+  await cards.first().click();
+  await waitForReaderEntry(page);
+}
+
 async function run() {
+  const shelfEntryOnly = process.argv.includes("--shelf-entry");
   await fs.mkdir(screenshotDir, { recursive: true });
 
   // 1. Verify production dist/index.html has zero inline scripts (CSP compliance)
@@ -812,9 +839,11 @@ async function run() {
       args: ["--no-sandbox", "--disable-gpu"],
     });
 
-    await verifyReadingMemoryRecent(browser, previewUrl);
-    await verifyReaderWorkspaceNavigation(browser, previewUrl);
-    await verifyConversationEditor(browser, previewUrl, screenshotDir);
+    if (!shelfEntryOnly) {
+      await verifyReadingMemoryRecent(browser, previewUrl);
+      await verifyReaderWorkspaceNavigation(browser, previewUrl);
+      await verifyConversationEditor(browser, previewUrl, screenshotDir);
+    }
 
     const context = await browser.newContext({
       viewport: { width: 1440, height: 900 },
@@ -838,6 +867,12 @@ async function run() {
     // 3. Load Library (Light 1440x900)
     await page.goto(previewUrl, { waitUntil: "networkidle" });
     await page.waitForSelector(".book-card");
+    if (shelfEntryOnly) {
+      await verifyDemoShelfEntry(page);
+      assert.deepEqual(pageErrors, []);
+      console.log("Demo shelf layout, bidirectional favorites and reader entry passed.");
+      return;
+    }
     await page.waitForTimeout(450);
 
     const coverProgress = page.locator(".book-grid .progress-fill").first();
@@ -884,22 +919,7 @@ async function run() {
       animations: "disabled",
     });
 
-    // Exercise shelf filter popover, layout toggle, search & C4 continuity
-    await page.getByRole("button", { name: /筛选/ }).click();
-    await page.waitForSelector(".filter-popover");
-    await page.getByRole("switch").click();
-    await page.keyboard.press("Escape");
-    await page.getByRole("button", { name: "清单列表" }).click();
-    await page.waitForSelector(".book-list-row");
-    await page.getByRole("button", { name: "封面网格" }).click();
-    await page.getByRole("button", { name: /重置全部/ }).click();
-
-    // Scroll slightly to verify C4 scroll restoration later
-    await page.evaluate(() => window.scrollTo(0, 120));
-
-    // Open primary demo book
-    await page.locator('[data-shelf-area="catalog"]').first().click();
-    await waitForReaderEntry(page);
+    await verifyDemoShelfEntry(page);
 
     // 4. Pure Reader (1440x900)
     assert.equal(await page.locator(".top-island").count(), 0, "Reader should start distraction-free");

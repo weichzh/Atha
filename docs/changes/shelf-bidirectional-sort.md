@@ -34,6 +34,7 @@ node --test reader/app/tests/shelf-{browse,reading,session}.test.ts reader/app/t
 pnpm --dir reader/app check
 pnpm --dir reader/app build
 node reader/app/tests/shelf-sort.browser.mjs
+node reader/app/tests/reader-app.browser.mjs --shelf-entry
 bash scripts/check-workflow.sh --base dda7b7cc
 ```
 
@@ -85,9 +86,17 @@ node reader/app/tests/fixtures/shelf-sort.mjs artifacts/local/shelf-bidirectiona
 - Evidence level: Node、Svelte / Vite 和 Chromium；Linux / Windows 路由静态对齐。
 - Stop reason: 交接单提交到依赖候选，不操作父工作树、原生或真机。
 
+- Iteration: 2
+- Review findings: 主浏览器回归会在点击已删除的筛选按钮时超时，后面的阅读流程无法运行。
+- Repair: 同一书架入口改验收藏正反向均不藏书，恢复默认书名顺序后保留清单／网格切换和开书；新增 `--shelf-entry` 复用同一段检查。
+- Validation cases: 复用 `6a615024` 已构建产物，只跑 `--shelf-entry`，3.31 秒通过。
+- Remaining delta: 候选的 Linux WebKitGTK 和 PCT-AL10 原生验收。
+- Evidence level: 生产前端构建上的真实 Chromium 交互。
+- Stop reason: 已修复唯一审查阻塞，进入原生专项。
+
 ## Review
 
-独立审查由父任务组织。
+独立审查 `6a615024` 发现主浏览器回归的必经路径仍触发已删除的筛选入口；第二轮修复关闭了唯一提交阻塞。
 
 ## Evidence And Residual Risks
 
