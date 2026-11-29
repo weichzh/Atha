@@ -1,6 +1,7 @@
 # 当前工作
 
 - `change`：书内对话根引文回跳与快照菜单 → `docs/changes/notes-quote-actions.md`
+- `change`：书内笔记对话时间线与输入区 → `docs/changes/notes-conversation-layout.md`
 
 - `change`：按范围验收与 Linux 候选复用 → `docs/changes/scoped-reader-checks.md`
 - `change`：桌面对页与笔记分栏试用 → `docs/changes/desktop-facing-pages.md`

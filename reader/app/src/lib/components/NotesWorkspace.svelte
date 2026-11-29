@@ -9,6 +9,7 @@
     History,
     MessageSquare,
     MoreHorizontal,
+    Reply,
     Search,
     X,
   } from "@lucide/svelte";
@@ -601,13 +602,27 @@
     });
   }
 
-  function findParentSnippet(conv: ConversationView, replyToId: string | null): string | null {
-    if (!replyToId) return null;
-    const rootId = conv.messages[0]?.id;
-    if (replyToId === rootId) return null; // Root quote is already shown above
-    const target = conv.messages.find((m) => m.id === replyToId);
-    if (!target) return null;
-    return target.deleted ? "（原消息已删除）" : target.text.slice(0, 42);
+  const messageDate = new Intl.DateTimeFormat("zh-CN", { year: "numeric", month: "long", day: "numeric" });
+  const messageClock = new Intl.DateTimeFormat("zh-CN", { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+
+  function timelineDay(ms: number): string | null {
+    return Number.isNaN(new Date(ms).getTime()) ? null : messageDate.format(ms);
+  }
+
+  function findReplyTarget(conv: ConversationView, replyToId: string | null) {
+    if (!replyToId || replyToId === conv.messages[0]?.id) return undefined;
+    return conv.messages.find((message) => message.id === replyToId);
+  }
+
+  function focusReplyTarget(button: HTMLButtonElement, messageId: string) {
+    const timeline = button.closest(".messages-timeline");
+    const target = Array.from(timeline?.querySelectorAll<HTMLElement>("[data-thread-message]") ?? [])
+      .find((node) => node.dataset.threadMessage === messageId);
+    if (!target || !threadScrollEl) return;
+    const frame = threadScrollEl.getBoundingClientRect();
+    const box = target.getBoundingClientRect();
+    threadScrollEl.scrollTop += box.top - frame.top - Math.max(8, (frame.height - box.height) / 2);
+    target.focus({ preventScroll: true });
   }
 
 </script>
@@ -907,7 +922,6 @@
                 <button type="button" class="clear-draft-link" onclick={onCancelDraft}>放弃草稿</button>
               </div>
               <blockquote class="source-quote">
-                <span class="quote-accent-bar" aria-hidden="true"></span>
                 <p>{pendingDraft.text}</p>
               </blockquote>
             </div>
@@ -923,7 +937,7 @@
           {:else}
             {#each visibleConversations as conv (conv.id)}
               {@const rootMsg = conv.messages[0]}
-              {@const activeMessages = conv.messages.filter((m) => !m.deleted)}
+              {@const textMessages = conv.messages.filter((m) => !m.deleted && m.kind !== "source-only")}
               {#if rootMsg?.source}
                 {@const source = rootMsg.source}
                 <div class="conversation-block">
@@ -934,7 +948,6 @@
                   >
                     <span class="quote-badge">原文</span>
                     <blockquote class="source-quote">
-                      <span class="quote-accent-bar" aria-hidden="true"></span>
                       <p>
                         <button
                           type="button"
@@ -979,55 +992,71 @@
                     </DropdownMenu.Root>
                   </div>
 
-                  {#if activeMessages.every((m) => m.kind === "source-only")}
+                  {#if textMessages.length === 0}
                     <div class="highlight-only-invite">
-                      这是一条纯原文高亮标注，还没有回应。在下方输入想法，随时开始对话。
+                      还没有回应
                     </div>
                   {:else}
                     <div class="messages-timeline">
-                      {#each activeMessages as msg (msg.id)}
-                        {#if msg.kind !== "source-only"}
-                          {@const parentSnippet = findParentSnippet(conv, msg.replyToMessageId)}
-                          {@const match = isFocusedTarget("message", msg.id, msg.revisionId)}
-                          <article
-                            class="message-node"
-                            data-notes-match={match || undefined}
-                            tabindex="-1"
-                          >
-                            <div class="message-bubble">
-                              {#if parentSnippet}
-                                <div class="provenance-chip">回复：{parentSnippet}</div>
-                              {/if}
-
-                              {#each msg.referencePreviews as ref (ref.id)}
-                                <div class="provenance-chip ref">
-                                  引用：{ref.deleted ? "（已删除消息）" : ref.text.slice(0, 48)}
-                                </div>
-                              {/each}
-
-                              <div class="msg-content atha-tiptap-body">
-                                {@html renderSafeMessageHtml(msg.contentJson, msg.text)}
-                              </div>
-
-                              <div class="msg-footer">
-                                <span class="msg-meta tabular">
-                                  {formatTime(msg.updatedAt)}
-                                  {#if msg.updatedAt > msg.createdAt}
-                                    <span> · 已编辑</span>
-                                  {/if}
-                                </span>
+                      {#each textMessages as msg, index (msg.id)}
+                        {@const parent = findReplyTarget(conv, msg.replyToMessageId)}
+                        {@const day = timelineDay(msg.createdAt)}
+                        {#if day && (index === 0 || day !== timelineDay(textMessages[index - 1].createdAt))}
+                          <div class="message-day">{day}</div>
+                        {/if}
+                        <article
+                          class="message-node"
+                          data-thread-message={msg.id}
+                          data-notes-match={isFocusedTarget("message", msg.id, msg.revisionId) || undefined}
+                          tabindex="-1"
+                        >
+                          <div class="message-bubble">
+                            {#if parent}
+                              {#if !parent.deleted && parent.kind === "text"}
                                 <button
                                   type="button"
-                                  class="msg-more-btn"
-                                  aria-label="消息操作"
-                                  onclick={(e) => (activeMenu = { message: msg, anchor: e.currentTarget, rootId: rootMsg.id })}
+                                  class="provenance-chip reply-jump"
+                                  title="跳到被回复的消息"
+                                  onclick={(event) => focusReplyTarget(event.currentTarget, parent.id)}
                                 >
-                                  <MoreHorizontal size={16} />
+                                  <Reply size={14} aria-hidden="true" />
+                                  <span>回复：{parent.text}</span>
                                 </button>
+                              {:else if parent.deleted}
+                                <div class="provenance-chip">回复：原消息已删除</div>
+                              {/if}
+                            {/if}
+                            {#each msg.referencePreviews as ref (ref.id)}
+                              <div class="provenance-chip">
+                                引用：{ref.deleted ? "已删除消息" : ref.text}
                               </div>
+                            {/each}
+                            <div class="msg-content atha-tiptap-body">
+                              {@html renderSafeMessageHtml(msg.contentJson, msg.text)}
                             </div>
-                          </article>
-                        {/if}
+                            <div class="msg-meta tabular">
+                              {#if msg.updatedAt > msg.createdAt}
+                                <span title={formatTime(msg.updatedAt)}>已编辑 ·</span>
+                              {/if}
+                              {#if day}
+                                <time datetime={new Date(msg.createdAt).toISOString()} title={formatTime(msg.createdAt)}>
+                                  {messageClock.format(msg.createdAt)}
+                                </time>
+                              {:else}
+                                时间未知
+                              {/if}
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            class="msg-more-btn"
+                            aria-label="消息操作"
+                            aria-haspopup="menu"
+                            onclick={(e) => (activeMenu = { message: msg, anchor: e.currentTarget, rootId: rootMsg.id })}
+                          >
+                            <MoreHorizontal size={16} />
+                          </button>
+                        </article>
                       {/each}
                     </div>
                   {/if}
@@ -1249,7 +1278,7 @@
     padding: 18px 18px 16px;
   }
 
-  .workspace-overlay:not(.compact) :is(.pane-b, .pane-c) {
+  .workspace-overlay:not(.compact) .pane-b {
     background: color-mix(in srgb, var(--bg-canvas) 92%, var(--ink-muted));
     border-inline-start: 1px solid color-mix(in srgb, var(--ink-muted) 28%, transparent);
   }
@@ -1515,13 +1544,12 @@
 
   .message-node[data-notes-match] .message-bubble,
   .editorial-quote-box[data-notes-match] {
-    outline: 2px solid var(--accent);
-    outline-offset: -2px;
+    background: var(--accent-soft-hover);
   }
 
-  .message-node[data-notes-match]:focus,
   .editorial-quote-box[data-notes-match]:focus {
     outline: none;
+    background: var(--focus-fill);
   }
 
   .note-index-row {
@@ -1647,27 +1675,31 @@
 
   .thread-scroll {
     flex: 1;
+    min-block-size: 0;
     overscroll-behavior: contain;
     overflow-y: auto;
     display: flex;
     flex-direction: column;
-    gap: 20px;
-    padding-right: 2px;
+    gap: 24px;
+    padding-inline-end: 2px;
   }
 
   .conversation-block {
     display: flex;
     flex-direction: column;
-    gap: 16px;
+    gap: 8px;
   }
 
   .editorial-quote-box {
-    padding: 14px 16px;
-    border-radius: var(--radius-lg);
+    inline-size: fit-content;
+    max-inline-size: min(100%, 36rem);
+    min-inline-size: 0;
+    padding: 10px 12px;
+    border-radius: var(--radius-md) var(--radius-md) var(--radius-md) 4px;
     background: var(--quote-tint);
     display: flex;
     flex-direction: column;
-    gap: 10px;
+    gap: 6px;
   }
 
   .quote-head {
@@ -1774,9 +1806,7 @@
   }
 
   .source-quote {
-    position: relative;
     margin: 0;
-    padding-left: 12px;
     font-family: var(--font-serif);
     font-size: 14px;
     line-height: 1.72;
@@ -1788,18 +1818,6 @@
     overflow-wrap: anywhere;
   }
 
-  .quote-accent-bar {
-    position: absolute;
-    left: 0;
-    top: 3px;
-    bottom: 3px;
-    width: 3px;
-    border-radius: 999px;
-    background: var(--accent);
-    opacity: 0.78;
-  }
-
-  .highlight-only-invite,
   .thread-empty-hint {
     padding: 20px 16px;
     border-radius: var(--radius-md);
@@ -1814,44 +1832,59 @@
     margin: 0 0 8px;
   }
 
+  .highlight-only-invite,
+  .message-day {
+    padding-block: 6px 2px;
+    color: var(--ink-secondary);
+    font-size: 12px;
+    text-align: center;
+  }
+
+  .message-node + .message-day {
+    margin-block-start: 10px;
+  }
+
   .messages-timeline {
     display: flex;
     flex-direction: column;
-    gap: 10px;
+    gap: 6px;
   }
 
   .message-node {
     display: flex;
     justify-content: flex-end;
+    align-items: flex-end;
+    gap: 2px;
+    padding-inline-start: min(4%, 20px);
+    outline: none;
+  }
+
+  .message-node:focus .message-bubble {
+    background: var(--focus-fill);
   }
 
   .message-bubble {
-    max-width: 90%;
-    min-width: 0;
-    padding: 10px 12px 0;
+    max-inline-size: 36rem;
+    min-inline-size: 0;
+    padding: 7px 10px 5px;
     border-radius: var(--radius-md) var(--radius-md) 4px var(--radius-md);
     background: var(--accent-soft);
     display: flex;
     flex-direction: column;
-    gap: 4px;
-  }
-
-  .msg-footer {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px;
+    gap: 2px;
   }
 
   .msg-meta {
-    font-size: 11.5px;
+    align-self: flex-end;
+    font-size: 11px;
+    line-height: 1.4;
     color: var(--ink-secondary);
   }
 
   .msg-more-btn {
     flex: none;
-    width: 32px;
-    height: 32px;
+    width: 28px;
+    height: 28px;
     border-radius: var(--radius-pill);
     display: grid;
     place-items: center;
@@ -1884,30 +1917,53 @@
   }
 
   .provenance-chip {
-    padding: 4px 10px;
+    padding: 4px 8px;
     border-radius: var(--radius-xs);
-    background: var(--bg-well);
+    background: var(--bg-well-hover);
     font-size: 12px;
     color: var(--ink-secondary);
+  }
+
+  .provenance-chip:not(button),
+  .reply-jump span {
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
   }
 
-  .provenance-chip.ref {
-    background: var(--accent-soft-hover);
+  .reply-jump {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-block-size: 32px;
+    text-align: start;
+  }
+
+  .reply-jump :global(svg) {
+    flex: none;
+  }
+
+  .reply-jump:hover {
+    background: var(--bg-well);
     color: var(--ink-primary);
+  }
+
+  @media (pointer: coarse) {
+    .reply-jump {
+      min-block-size: 44px;
+    }
   }
 
   .msg-content {
     font-size: 14px;
-    line-height: 1.65;
+    line-height: 1.6;
     color: var(--ink-primary);
     overflow-wrap: anywhere;
   }
 
   .composer-dock {
-    margin-top: 12px;
+    flex: none;
+    margin-block-start: 10px;
   }
 
   :global(.export-popover) {

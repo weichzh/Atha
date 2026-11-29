@@ -28,7 +28,10 @@ export async function verifyConversationEditor(browser, previewUrl, screenshotDi
     const normalPane = await thread.boundingBox();
     await visual.fill(ordinary);
     await send.click();
-    await thread.locator(".msg-content").getByText(ordinary, { exact: true }).waitFor();
+    const shortReply = thread.locator(".message-node", { hasText: ordinary });
+    const shortBubble = await shortReply.locator(".message-bubble").boundingBox();
+    assert.ok(shortBubble.height <= 52 && shortBubble.width < normalPane.width / 2,
+      `one short line and its time must not take a menu-height footer: ${JSON.stringify(shortBubble)}`);
     await snapshot(medium, "conversation-medium-normal.png");
 
     // Author in the fixed-width wide pane, then lay out the saved reply in B+C.
@@ -36,6 +39,15 @@ export async function verifyConversationEditor(browser, previewUrl, screenshotDi
     await reader.waitFor();
     const longReply = `单段开头 ${"风穿过回廊，纸页轻响。".repeat(132)} ${"BookSpan".repeat(18)} 单段末尾`;
     await visual.fill(longReply);
+    assert.ok(await visual.evaluate((el) => {
+      const input = el.closest(".editor-area");
+      const line = el.closest(".composer-line");
+      const send = line.querySelector(".send-btn");
+      const pane = el.closest(".pane-c").getBoundingClientRect();
+      const button = send.getBoundingClientRect();
+      return input.scrollHeight > input.clientHeight &&
+        button.right <= pane.right && button.bottom <= pane.bottom;
+    }), "the long draft scrolls inside the editor without hiding Send");
     await send.click();
     const paragraph = thread.locator(".msg-content p").filter({ hasText: "单段开头" });
     await paragraph.waitFor();
@@ -89,6 +101,14 @@ export async function verifyConversationEditor(browser, previewUrl, screenshotDi
     assert.match(await quote.innerText(), new RegExp(rootExcerpt));
     assert.equal(await thread.locator(".thread-scroll").evaluate(el => el.scrollTop), 0);
     await snapshot(desktop, "conversation-desktop.png");
+    const replyLink = thread.getByRole("button", { name: /^回复：过了一周/ });
+    const repliedTo = thread.locator(".message-node").filter({
+      has: desktop.locator(".msg-content").getByText(/^过了一周/),
+    });
+    await replyLink.press("Enter");
+    assert.ok(await repliedTo.evaluate(el => el === document.activeElement),
+      "a visible reply target in the same conversation receives focus");
+    assert.equal(await thread.locator(".message-day").count(), 1);
 
     const visual = thread.getByRole("textbox", { name: "写下笔记或回复…" });
     const send = thread.getByRole("button", { name: "发送", exact: true });
@@ -186,6 +206,43 @@ export async function verifyConversationEditor(browser, previewUrl, screenshotDi
     await thread.getByRole("button", { name: "保存修订" }).click();
     await thread.locator(".message-node", { hasText: "同一条回复的新修订" }).getByText(/已编辑/).waitFor();
     assert.equal(await reply.count(), 0);
+
+    await desktop.evaluate(() => {
+      globalThis.__TAURI_INTERNALS__ = { invoke: () => Promise.reject(new Error("fixture send failure")) };
+    });
+    const retry = "重试前保留草稿";
+    await visual.fill(retry);
+    await send.click();
+    await thread.getByRole("alert").filter({ hasText: "发送失败，草稿已保留" }).waitFor();
+    assert.equal(await visual.innerText(), retry);
+    assert.equal(await thread.locator(".message-node", { hasText: retry }).count(), 0);
+    await desktop.evaluate(() => { delete globalThis.__TAURI_INTERNALS__; });
+    await send.click();
+    await thread.locator(".msg-content").getByText(retry, { exact: true }).waitFor();
+
+    const revised = thread.locator(".message-node").filter({
+      has: desktop.locator(".msg-content").getByText("同一条回复的新修订", { exact: true }),
+    });
+    const more = revised.getByRole("button", { name: "消息操作" });
+    await more.click();
+    await desktop.getByRole("menuitem", { name: "修订历史" }).click();
+    const history = desktop.getByRole("dialog", { name: "消息修订历史" });
+    await history.getByText("回复只进入所选对话", { exact: true }).waitFor();
+    await history.getByText("同一条回复的新修订", { exact: true }).waitFor();
+    await history.getByRole("button", { name: "关闭" }).click();
+    await history.waitFor({ state: "hidden" });
+
+    await more.click();
+    await desktop.getByRole("menuitem", { name: "引用此消息" }).click();
+    await visual.fill("带引用的回应");
+    await send.click();
+    const reference = thread.locator(".message-node", { hasText: "带引用的回应" }).locator(".provenance-chip");
+    await reference.getByText("引用：同一条回复的新修订", { exact: true }).waitFor();
+    await more.click();
+    await desktop.getByRole("menuitem", { name: "删除", exact: true }).click();
+    await desktop.getByRole("button", { name: "确认删除" }).click();
+    await revised.waitFor({ state: "hidden" });
+    await reference.getByText("引用：已删除消息", { exact: true }).waitFor();
   } finally {
     await desktop.close();
   }
@@ -199,6 +256,9 @@ export async function verifyConversationEditor(browser, previewUrl, screenshotDi
       const key = "atha.demo.messages.v1";
       const store = JSON.parse(localStorage.getItem(key));
       const seed = store.conversations[0];
+      // Older imports can contain a positive SQLite timestamp outside the JS Date range.
+      const legacy = seed.messages[1];
+      legacy.createdAt = legacy.updatedAt = Number.MAX_SAFE_INTEGER;
       for (let i = 0; i < 8; i++) {
         const root = structuredClone(seed.messages[0]);
         root.id = `extra-root-${i}`;
@@ -222,6 +282,7 @@ export async function verifyConversationEditor(browser, previewUrl, screenshotDi
     await list.waitFor({ state: "hidden" });
     assert.deepEqual(await pane.boundingBox(), before, "list and thread share one bottom sheet");
     assert.equal(before.y + before.height, 760);
+    assert.equal(await pane.locator(".message-node", { hasText: "时间未知" }).count(), 1);
     await pane.getByRole("button", { name: "返回笔记列表" }).tap();
     await pane.waitFor({ state: "hidden" });
     assert.deepEqual(await list.boundingBox(), before);
@@ -251,7 +312,8 @@ export async function verifyConversationEditor(browser, previewUrl, screenshotDi
     await snapshot(narrow, "conversation-narrow-format.png");
     await send.tap();
     await pane.locator(".message-node", { hasText: "触屏第二段" }).waitFor();
-    await pane.getByRole("button", { name: "返回笔记列表" }).tap();
+    await snapshot(narrow, "conversation-narrow-sent.png");
+    await narrow.keyboard.press("Escape");
     await pane.waitFor({ state: "hidden" });
     assert.deepEqual(await list.boundingBox(), before);
   } finally {
