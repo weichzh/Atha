@@ -89,15 +89,7 @@ fi
 
 benchmark=$(sed -n 's/^dictionary_benchmark=//p' "$private_log" | tail -n 1)
 [[ -n "$benchmark" ]] || die 'Private dictionary benchmark emitted no aggregate evidence.'
-if ! jq -e '
-  .peak_rss_kib > 0 and .peak_rss_kib <= 65536 and
-  .kindle_cold_lookup_p95_us <= 500000 and
-  .mdict_cold_lookup_p95_us <= 500000 and
-  .mdd_cold_lookup_p95_us <= 500000 and
-  .kindle_hot_lookup_p95_us <= 100000 and
-  .mdict_hot_lookup_p95_us <= 100000 and
-  .mdd_hot_lookup_p95_us <= 100000
-' >/dev/null 2>&1 <<<"$benchmark"; then
+if ! jq -ef "$script_dir/lib/dictionary-benchmark.jq" >/dev/null 2>&1 <<<"$benchmark"; then
   die 'Private dictionary benchmark exceeded the accepted latency or memory budget.'
 fi
 

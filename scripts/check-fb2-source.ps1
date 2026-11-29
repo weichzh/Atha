@@ -3,7 +3,6 @@
 [CmdletBinding()]
 param(
     [switch]$VerifyLinuxGui,
-    [string]$DictionaryFixtureRoot,
     [string]$FormulaBenchmarkEpub,
     [string]$FormulaBenchmarkEntry,
     [ValidateRange(1, 100000)]
@@ -436,8 +435,6 @@ function Invoke-LinuxGuiGate {
     param(
         [string] $Application,
         [string] $DataRoot,
-        [string] $DictionaryQuery,
-        [string[]] $DictionaryPrivateTokens,
         [string[]] $BookPrivateTokens,
         [string] $FormulaEntry,
         [int] $FormulaMinimumFormulas,
@@ -673,33 +670,6 @@ return true;
         if (-not $dragging) { throw 'Paged reading did not follow the horizontal pointer move.' }
         [void](Invoke-WebDriverScript -BaseUrl $baseUrl -Session $session -Script "window.dispatchEvent(new PointerEvent('pointercancel', { bubbles: true, pointerId: 91, pointerType: 'touch', isPrimary: true })); return true;")
         [void](Invoke-WebDriver -BaseUrl $baseUrl -Method Post -Path "/session/$session/window/rect" -Body @{ width = 1200; height = 900 })
-
-        if (-not [string]::IsNullOrWhiteSpace($DictionaryQuery)) {
-            $queryLiteral = ConvertTo-Json $DictionaryQuery -Compress
-            [void](Invoke-WebDriverScript -BaseUrl $baseUrl -Session $session -Script @"
-globalThis.dispatchEvent(new CustomEvent('atha:dictionary-lookup', { detail: { query: $queryLiteral } }));
-return true;
-"@)
-            $dictionary = Wait-WebDriverScript -BaseUrl $baseUrl -Session $session -Failure 'Offline dictionary lookup did not finish.' -Script @'
-const panel = document.querySelector('.dictionary-panel');
-const rect = panel?.getBoundingClientRect();
-return {
-  status: document.documentElement.dataset.status || null,
-  error: document.documentElement.dataset.error || null,
-  headword: document.querySelector('.dictionary-result h3')?.textContent || '',
-  definition: document.querySelector('.dictionary-result p')?.textContent || '',
-  message: document.querySelector('.dictionary-status')?.textContent || '',
-  tools: document.documentElement.hasAttribute('data-reader-tools'),
-  open: document.querySelector('.reader-tool.dictionary').open,
-  contextualOnly: !document.querySelector('.top-toolbar .reader-tool.dictionary') && document.querySelector('.reader-tool.dictionary > summary')?.hidden,
-  contained: Boolean(rect && rect.left >= 0 && rect.right <= innerWidth && rect.top >= 0 && rect.bottom <= innerHeight)
-};
-'@ -Accepted { param($value) $value.status -eq 'pass' -and $value.headword -and $value.definition -and $value.tools -and $value.open -and $value.contextualOnly }
-            if (-not $dictionary.contained -or $dictionary.message) {
-                throw 'Offline dictionary panel overflowed or reported an error.'
-            }
-            [void](Invoke-WebDriverScript -BaseUrl $baseUrl -Session $session -Script "document.querySelector('.dictionary-panel .panel-close').click(); return true;")
-        }
 
         [void](Invoke-WebDriverScript -BaseUrl $baseUrl -Session $session -Script @'
 const url = new URL(location.href);
@@ -1206,12 +1176,7 @@ globalThis.__athaReaderDiagnostics
         $unitStarted = $false
 
         $privatePattern = 'Atha FB2 Gate|Ada Lin|第一章|正文|重点|注释正文|fb2-gate\.fb2|5cec82bcb5514780'
-        $privateTokens = @($DictionaryPrivateTokens) + @($BookPrivateTokens) + @(
-            $DictionaryQuery,
-            $dictionary.title,
-            $dictionary.headword,
-            $dictionary.definition
-        ) | Where-Object { -not [string]::IsNullOrWhiteSpace($_) }
+        $privateTokens = @($BookPrivateTokens) | Where-Object { -not [string]::IsNullOrWhiteSpace($_) }
         $logs = Join-Path $DataRoot 'com.atha.reader/logs'
         foreach ($log in @(Get-ChildItem -LiteralPath $logs -File -ErrorAction SilentlyContinue)) {
             $logText = Get-Content -LiteralPath $log.FullName -Raw
@@ -1326,41 +1291,6 @@ try {
             $formulaRecords[0].title
         ) + @($formulaRecords[0].authors)
     }
-    $dictionaryQuery = $null
-    $dictionaryPrivateTokens = @()
-    if (-not [string]::IsNullOrWhiteSpace($DictionaryFixtureRoot)) {
-        if (-not $VerifyLinuxGui) { throw 'DictionaryFixtureRoot requires VerifyLinuxGui.' }
-        $resolvedDictionaryFixtures = (Resolve-Path -LiteralPath $DictionaryFixtureRoot).Path
-        $dictionaryQueryPath = Join-Path $guiRoot 'dictionary-query.json'
-        $env:ATHA_PRIVATE_DICTIONARY_ROOT = $resolvedDictionaryFixtures
-        $env:ATHA_DICTIONARY_GATE_DATA_ROOT = Join-Path $guiRoot 'data/com.atha.reader'
-        $env:ATHA_DICTIONARY_GATE_QUERY_PATH = $dictionaryQueryPath
-        try {
-            Invoke-CheckedCargo @(
-                'test', '--locked', '-p', 'atha-backend',
-                'reader::dictionary::tests::seed_private_dictionary_gui_gate', '--lib', '--', '--ignored', '--exact'
-            ) 'Dictionary Linux GUI seed failed.'
-        }
-        finally {
-            Remove-Item Env:ATHA_PRIVATE_DICTIONARY_ROOT -ErrorAction SilentlyContinue
-            Remove-Item Env:ATHA_DICTIONARY_GATE_DATA_ROOT -ErrorAction SilentlyContinue
-            Remove-Item Env:ATHA_DICTIONARY_GATE_QUERY_PATH -ErrorAction SilentlyContinue
-        }
-        $dictionaryQuery = Get-Content -LiteralPath $dictionaryQueryPath -Raw | ConvertFrom-Json
-        if ($dictionaryQuery -isnot [string] -or $dictionaryQuery.Length -eq 0 -or $dictionaryQuery.Length -gt 128) {
-            throw 'Dictionary GUI seed produced an invalid private query.'
-        }
-        $dictionaryPrivateTokens += $resolvedDictionaryFixtures
-        $dictionaryPrivateTokens += Get-ChildItem -LiteralPath $resolvedDictionaryFixtures -Recurse -File |
-            Where-Object { $_.Extension -in @('.mdx', '.mdd') } |
-            ForEach-Object { $_.FullName; $_.Name }
-        $dictionaryRecord = Get-ChildItem -LiteralPath (Join-Path $guiRoot 'data/com.atha.reader/Dictionaries') -Directory |
-            Select-Object -First 1 |
-            ForEach-Object { Get-Content -LiteralPath (Join-Path $_.FullName 'dictionary.json') -Raw | ConvertFrom-Json }
-        if (-not $dictionaryRecord) { throw 'Dictionary GUI seed produced no dictionary record.' }
-        $dictionaryPrivateTokens += @($dictionaryRecord.id, $dictionaryRecord.title)
-    }
-
     $fixtureSha256 = (Get-FileHash -LiteralPath $fixturePath -Algorithm SHA256).Hash.ToLowerInvariant()
     if ($fixtureSha256 -ne $expectedFixtureSha256) {
         throw "Unexpected FB2 fixture SHA-256: $fixtureSha256"
@@ -1395,8 +1325,6 @@ try {
         Invoke-LinuxGuiGate `
             -Application (Join-Path $repoRoot 'target/debug/atha-reader-app') `
             -DataRoot (Join-Path $guiRoot 'data') `
-            -DictionaryQuery $dictionaryQuery `
-            -DictionaryPrivateTokens $dictionaryPrivateTokens `
             -BookPrivateTokens $formulaPrivateTokens `
             -FormulaEntry $FormulaBenchmarkEntry `
             -FormulaMinimumFormulas $FormulaBenchmarkMinimumFormulas `

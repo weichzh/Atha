@@ -36,6 +36,8 @@
 - **代码改动**：按实际范围跑指定文件、Rust test target 或既有专项。重复组合可用 `mise run reader:check -- shelf`（书架）、`interaction`（导航与选区）或 `messages`（消息模型与正文）。该入口只运行所选单测和前端类型检查。卷页的浏览器回归见 `reader/app/tests/page-turn.browser.mjs`，对页用 `--spread-only`；先准备 Vite 产物，结果按 Chromium 证据记录。
 - **原生行为**：先用 `app=$(mise run linux:run -- --build-only)` 保留 Linux 候选，然后用 `mise run reader:verify -- shelf --application "$app"` 验书架往返。用 `mise run reader:verify -- --help` 选场景；例如正文复制用 `clipboard`、引用回跳用 `source-return`、公式用 [私有样本入口](references.md#linux-gnome-目标测试)。每次只执行一个场景，不编译、不打包。系统输入、安装或原生桥按对应平台验收。
 
+旧 Windows WebView2 内核专项与 Linux 场景分开。用 `pwsh -File scripts/check-reader-gate.ps1 -Scenario Sample -SampleId <id>` 选一个样本；其他 Windows 项见[内核验收](../architecture/READER-CORE.md#m2-交付门槛)。
+
 Linux 验收使用同次构建保留的候选及同目录下的 `fixtures/`。指定独立二进制、解包的 `AppRun` 或旧候选时，用 `--fixtures DIR` 指向与其对应的工具。夹具 writer 绑定构建时的工作树，从该工作树执行验证；不要将不同源码的工具或内核诊断数据当成候选证据。单独运行 `mise run linux:run` 会构建并按正常方式开窗；直接运行 `"$app"` 则试用同一候选，不会结束用户窗口。
 
 ## 发版单独验收

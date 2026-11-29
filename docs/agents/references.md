@@ -152,8 +152,9 @@ adb -s "$serial" logcat --pid="$pid" -d
 
 - 版本事实：`backend/atha-backend/Cargo.toml` 与 `Cargo.lock` 固定 `mdict-rs 0.1.4` 并启用 `lzo`；经典 Kindle 词典只在 `reader::dictionary` 内实现 MOBI6、CP1252、HUFF/CDIC 与正排 INDX 的有界按需读取。
 - 官方入口：[`mdict-rs 0.1.4`](https://docs.rs/mdict-rs/0.1.4/mdict_rs/)、[固定源码](https://github.com/Initsnow/mdict-rs/tree/d4bc67d1128e9561a27b714f085ad970dfed6c09)、[`libmobi 0.12` 固定参考源码](https://github.com/bfabiszewski/libmobi/tree/85dcfe803fc2a21020ddcf15c3eb66b93d388add)。
-- 项目快速用法：`LocalDictionaries` 在应用数据根的 `Dictionaries` 目录事务导入 MDX / MDD 或经典 MOBI6 词典，按固定格式域去重，只做精确查询；MDX 链接深度有限，MDD 先解析范围与大小再流式读取。最终释义同时投影兼容纯文本和固定元素白名单富文本；来源样式、属性、地址与资源不进入结果，排版由应用 CSS 提供。Tauri command 和日志不接收或记录源路径、查询、词头、释义或资源内容。
-- 最短检查：`bash scripts/check-dictionary-source.sh`；私有真实英文输出与 release benchmark 增加 `--private-fixtures fixtures/local`。Linux GUI 与 PCT 原生专项在实际续做前接入同一 Bash 入口；原生结果不能冒充应用 PSS。
+- 项目快速用法：`LocalDictionaries` 在应用数据根的 `Dictionaries` 目录事务导入 MDX / MDD 或经典 MOBI6 词典，按固定格式域去重，只做精确查询；MDX 链接深度有限，MDD 先解析范围与大小再流式读取。最终释义同时投影兼容纯文本和固定元素白名单富文本；来源样式、属性、地址与资源不进入结果，排版由应用 CSS 提供。AppLog 不记录源路径、查询、词头、释义或资源内容。
+- 最短检查：`bash scripts/check-dictionary-source.sh`；私有真实英文输出与 release benchmark 增加 `--private-fixtures fixtures/local`。Linux Svelte 查词用下方现成候选；PCT 原生基准与应用 PSS 分别记录。
+- Linux 词典 GUI：先用 `app=$(mise run linux:run -- --build-only --dictionary-fixtures)` 准备候选，再用 `mise run reader:verify -- dictionary --application "$app" --private-fixtures fixtures/local`。私有目录需有 schema 1 英文输出清单、MDX / MDD 和经典 Kindle 样本；验收用现成 release 测试工具复用兼容、清单和性能断言，只开隔离资料下的 Svelte 查词场景。PowerShell 兼容入口 `check-dictionary-source.ps1 -VerifyLinuxGui -Application <path> -PrivateFixtures <dir>` 路由到同一场景。
 - 必须重查：`mdict-rs` release line / AGPL-3.0-only 分发、MDict v1 / 加密变体、Kindle ORDT / keys / names 屈折索引、富 MDD 资源、ARM64 真机性能和任何模糊或跨词典查询需求。
 
 ## Rust 文件锁与 `fs2`
@@ -222,7 +223,7 @@ adb -s "$serial" logcat --pid="$pid" -d
 
 - 版本事实：Windows 目标机的 Evergreen WebView2 Runtime；产品入口由 Tauri 2 承载，`reader/atha-reader-host` 只保留为性能和安全基线。
 - 官方入口：[WebView2 文档](https://learn.microsoft.com/en-us/microsoft-edge/webview2/)。
-- 项目快速用法：书籍内容保持脚本、网络、路径和未知资源隔离；真实交互回归使用 `scripts/check-reader-samples.ps1`，Tauri 产品入口使用 `scripts/check-tauri-reader.ps1`。
+- 项目快速用法：书籍内容保持脚本、网络、路径和未知资源隔离；旧 Windows host 的真实交互回归用 `scripts/check-reader-samples.ps1 -SampleId <id>`，Tauri 产品入口使用 `scripts/check-tauri-reader.ps1`。
 - Windows 书架检查：在已配置 `env/local.ps1` 和 `agent-browser` 的 Windows 交互桌面运行下列命令。它在隔离目录驱动原生选择器和 WebView2 验证导入、搜索、排序、收藏、多选、移出及阅读返回；Chromium 夹具的结果单独记录。
 
   ```powershell

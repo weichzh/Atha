@@ -3,16 +3,19 @@
 set -Eeuo pipefail
 
 usage() {
-  printf '%s\n' 'Usage: scripts/run-reader-linux.sh [--build-only] [--release]' \
+  printf '%s\n' 'Usage: scripts/run-reader-linux.sh [--build-only [--dictionary-fixtures]] [--release]' \
     '  Build and launch Atha normally. With --build-only, do not open a window;' \
-    '  print the preserved application path and prepare its verification fixtures.'
+    '  print the preserved application path and prepare its verification fixtures.' \
+    '  Add --dictionary-fixtures to prepare release runners for the private dictionary scenario.'
 }
 
 build_only=0
+dictionary_fixtures=0
 profile=debug
 while (($#)); do
   case "$1" in
     --build-only) build_only=1 ;;
+    --dictionary-fixtures) dictionary_fixtures=1 ;;
     --release) profile=release ;;
     -h|--help) usage; exit 0 ;;
     *) usage >&2; exit 2 ;;
@@ -20,6 +23,7 @@ while (($#)); do
   shift
 done
 
+((!dictionary_fixtures || build_only)) || { usage >&2; exit 2; }
 [[ $(uname -s) == Linux ]] || { printf 'This build requires Linux.\n' >&2; exit 1; }
 script_root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
 cd -- "$script_root/.."
@@ -46,13 +50,24 @@ candidate=$(mktemp -d -p "$PWD/artifacts/local/reader-candidates" "linux-$profil
 trap 'rm -rf -- "$candidate"' EXIT
 mkdir -- "$candidate/fixtures"
 cp --reflink=auto -p -- "$application" "$candidate/atha-reader-app"
-for target in fb2_import message_reading epub_import; do
+copy_fixture_executable() {
+  local target=$1 name=$2 artifacts=$3 executable
   executable=$(jq -ser --arg target "$target" '
     [.[] | select(.reason == "compiler-artifact" and .target.name == $target and .executable != null) | .executable]
     | select(length == 1) | .[0]
-  ' <<<"$fixture_paths")
-  cp --reflink=auto -p -- "$executable" "$candidate/fixtures/$target"
+  ' <<<"$artifacts")
+  cp --reflink=auto -p -- "$executable" "$candidate/fixtures/$name"
+}
+
+for target in fb2_import message_reading epub_import; do
+  copy_fixture_executable "$target" "$target" "$fixture_paths"
 done
+if ((dictionary_fixtures)); then
+  dictionary_paths=$(mise exec -- cargo test --locked --release -p atha-backend --no-run \
+    --message-format=json --lib --test dictionary_lookup)
+  copy_fixture_executable dictionary_lookup dictionary_lookup "$dictionary_paths"
+  copy_fixture_executable atha_backend dictionary_unit "$dictionary_paths"
+fi
 
 # Preserve the diagnostic kernel from the same source as this candidate. Its
 # storage must remain separate from the embedded product's reading state.

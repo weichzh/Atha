@@ -14,6 +14,7 @@ readonly repo_root
 scenario=
 formula_epub=
 formula_metadata=
+dictionary_fixtures=
 minimum_formulas=1000
 minimum_pages=10
 gesture_warmups=5
@@ -33,6 +34,7 @@ usage() {
     '  shelf          Import, filter, sort, open and restore shelf state and focus.' \
     '  library        Drop entry, list/grid layout, organization and local removal.' \
     '  settings       Initial library commands and application settings.' \
+    '  dictionary     Private dictionary compatibility and native selection lookup.' \
     '  workspace      Native navigation, CSP, facing pages and reader chrome.' \
     '  memory         Seeded reading memory, history and return to search results.' \
     '  source-return  Author an EPUB note and resolve its exact visible source.' \
@@ -45,6 +47,8 @@ usage() {
     '  --application PATH          Required executable. Build with linux:run --build-only.' \
     '  --fixtures DIR               Prepared fixture tools (default: fixtures beside the application).' \
     '  --shelf                      Alias for shelf; --association-launch aliases association.' \
+    '  --private-fixtures DIR       Required for dictionary: ignored directory with the schema-1 output manifest.' \
+    '                              Prepare its test tools with linux:run --build-only --dictionary-fixtures.' \
     '  --formula-epub PATH          Required for formula (treated as private).' \
     '  --formula-metadata PATH      Required for formula: sidecar with source_sha256 and entry.' \
     '  --minimum-formulas N         Required formula count (default: 1000).' \
@@ -76,12 +80,13 @@ select_scenario() {
 
 while (($#)); do
   case "$1" in
-    shelf|library|settings|workspace|memory|source-return|clipboard|gestures|formula|association)
+    shelf|library|settings|dictionary|workspace|memory|source-return|clipboard|gestures|formula|association)
       select_scenario "$1"; shift ;;
     --shelf) select_scenario shelf; shift ;;
     --association-launch) select_scenario association; shift ;;
     --application) need_value "$@"; application=$2; shift 2 ;;
     --fixtures) need_value "$@"; fixture_tools=$2; shift 2 ;;
+    --private-fixtures) need_value "$@"; dictionary_fixtures=$2; shift 2 ;;
     --formula-epub) need_value "$@"; formula_epub=$2; formula_options=1; shift 2 ;;
     --formula-metadata) need_value "$@"; formula_metadata=$2; formula_options=1; shift 2 ;;
     --minimum-formulas) need_value "$@"; minimum_formulas=$2; formula_options=1; shift 2 ;;
@@ -129,11 +134,22 @@ fixture_executables=(fb2_import)
 case "$scenario" in
   memory|workspace) fixture_executables+=(message_reading) ;;
   formula) fixture_executables+=(epub_import) ;;
+  dictionary) fixture_executables+=(dictionary_unit dictionary_lookup) ;;
 esac
 for executable in "${fixture_executables[@]}"; do
   [[ -f $fixture_tools/$executable && -x $fixture_tools/$executable ]] ||
     die "candidate fixture tool is missing: $executable"
 done
+
+if [[ $scenario == dictionary ]]; then
+  [[ -n $dictionary_fixtures ]] || die 'dictionary requires --private-fixtures'
+  dictionary_fixtures=$(realpath -e -- "$dictionary_fixtures" 2>/dev/null) ||
+    die 'private dictionary fixtures are unavailable'
+  dictionary_manifest=$dictionary_fixtures/dictionary-english-output.json
+  [[ -f $dictionary_manifest ]] || die 'private dictionary output manifest is missing'
+elif [[ -n $dictionary_fixtures ]]; then
+  die '--private-fixtures requires the dictionary scenario'
+fi
 
 dependencies=(base64 curl jq sha256sum ss systemctl systemd-run WebKitWebDriver)
 case "$scenario" in
@@ -335,11 +351,10 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 
 safe_wait_state() {
-  if [[ -z $formula_epub ]]; then
-    jq -c . <<<"$1"
-  else
-    printf '%s' 'withheld for formula fixture privacy'
-  fi
+  case "$scenario" in
+    formula|dictionary) printf '%s' 'withheld for private fixture privacy' ;;
+    *) jq -c . <<<"$1" ;;
+  esac
 }
 
 wait_for_script() {
@@ -1158,10 +1173,15 @@ add_record_privacy_tokens() {
 check_app_log_privacy() {
   local logs_root=${1:-$library_root}/logs log_count=0 log
   awk 'length >= 8' "$privacy_file" | sort -u >"$privacy_file.filtered"
+  if [[ $scenario == dictionary ]]; then
+    # Short terms must match a word, not a letter sequence in a fixed log event.
+    awk 'NF && length < 8' "$privacy_file" | sort -u >"$privacy_file.short"
+  fi
   while IFS= read -r -d '' log; do
     log_count=$((log_count + 1))
-    if grep -Fq -f "$privacy_file.filtered" -- "$log"; then
-      die 'AppLog privacy check found seeded-book data'
+    if grep -Fq -f "$privacy_file.filtered" -- "$log" ||
+      { [[ $scenario == dictionary ]] && grep -Fwq -f "$privacy_file.short" -- "$log"; }; then
+      die 'AppLog privacy check found private fixture data'
     fi
   done < <(find "$logs_root" -maxdepth 1 -type f -print0 2>/dev/null)
   ((log_count > 0)) || die 'AppLog privacy check found no log output'
@@ -1290,6 +1310,11 @@ if [[ $scenario == formula ]]; then
   expected_books=2
 fi
 
+if [[ $scenario == dictionary ]]; then
+  source "$script_root/lib/reader-linux-dictionary.sh"
+  prepare_dictionary_gate
+fi
+
 session_application=$application
 if [[ $scenario == association ]]; then
   say 'preparing a cold-start file-association launch'
@@ -1346,6 +1371,12 @@ case "$scenario" in
       verify_library_settings
     done
     details='{"librarySettings":"pass","initialCommands":"pass"}'
+    ;;
+  dictionary)
+    verify_dictionary_gate
+    details=$(jq -cn --argjson benchmark "$dictionary_benchmark" \
+      '{dictionary:{mdict:"pass",kindle:"pass",mdd:"pass",privateOutputManifest:"pass",
+        selectionLookup:"pass",contained:true,close:"pass",benchmark:$benchmark}}')
     ;;
   workspace)
     set_window_size 1280 800

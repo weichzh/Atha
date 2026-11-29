@@ -141,7 +141,7 @@ Annotations 从原生选择产生 `SourceAnchor` 与 `SourceSnapshot` 候选，�
 
 ### 首个验收基线
 
-长期验收样本位于本机忽略目录 `fixtures/local/`。当前清单包含三个既有单章节样本，以及从《数学及其历史 (2026)》固定哈希源文件重复导出的“1.1 算术与几何”“1.2 勾股数组”“1.3 圆上的有理点”三章节 R1 样本；源 EPUB 不修改，也不提交样本内容到仓库。`scripts/export_reader_sample.py` 支持导出单章节或带 manifest 的多章节样本，`scripts/check-reader-samples.ps1` 统一运行实际 Windows host 与明暗主题截图验收。
+长期验收样本位于本机忽略目录 `fixtures/local/`。当前清单包含三个既有单章节样本，以及从《数学及其历史 (2026)》固定哈希源文件重复导出的“1.1 算术与几何”“1.2 勾股数组”“1.3 圆上的有理点”三章节 R1 样本；源 EPUB 不修改，也不提交样本内容到仓库。`scripts/export_reader_sample.py` 支持导出单章节或带 manifest 的多章节样本，`scripts/check-reader-samples.ps1 -SampleId <id>` 只运行指定样本的 Windows host 与明暗主题验收。
 
 阅读页填充当前 `.reader-frame`，内部画布宽度等于 frame CSS 宽度乘 `devicePixelRatio`，高度仍等于 WebView CSS 高度乘 `devicePixelRatio`。用户字号以 16–40 逻辑 CSS px 保存，默认 19；Pagination 写入 `字号 × devicePixelRatio` 的内部设备像素，显示层再以 `1 / devicePixelRatio` 抵消系统 DPI，因此同一档保持可解释的 CSS 绝对大小。Preferences 同样把 24 / 32 / 48 视觉 CSS px 边距换算为设备像素；分页和滚动模式的单栏正文最多为 760 视觉 CSS px，并在当前 frame 内居中，窄视口再由可用宽度自然收缩。公式和图形继续使用内部设备像素，Windows 窗口、48 CSS px 覆盖工具层和错误提示使用系统逻辑像素。窗口或桌面工作区改变 frame 宽度、用户改变排版后，Pagination 经 Navigation 队列以变化前 Locator 重排并恢复位置；同宽度工具互切不重排。短暂无文字矩形时保留已校验偏移和当前页，而非误判内容不安全。安全失败在界面显示稳定错误代码与处理阶段，但不暴露书籍路径或内容。
 
@@ -155,9 +155,17 @@ Annotations 从原生选择产生 `SourceAnchor` 与 `SourceSnapshot` 候选，�
 
 ### M2 交付门槛
 
-`scripts/check-reader-gate.ps1` 是 M2 的组合验收入口。它先构建当前源码并运行四困难样本，再从固定哈希的《数学及其历史》生成仅用于 fixture 的全 XHTML manifest，核对 173 个 section、固定全书搜索、三轮 host 与全部 WebView2 后代的 working set、绕过正常关闭的强杀恢复，最后运行 10 样本 benchmark。全 XHTML 模式不是 EPUB 导入器，不解析 OPF spine，也不建立 M3 书籍身份。
+Windows M2 验收由 `pwsh -File scripts/check-reader-gate.ps1 -Scenario <项>` 选择一项：
 
-本机 nearest-rank P95 门槛固定为：冷启动 2000ms、首个稳定页 750ms、热打开 120ms、翻页 50ms、字号重排 150ms。进程树内存继续采样和记录，但不设置失败门槛。只有总 gate 测出瓶颈时才增加对应优化；运行结果由代码库地图和当前 change 保存，不把本机数值当作跨设备性能承诺。
+- `Sample -SampleId <id>`：只验证 `reader/samples.json` 中的一个样本。
+- `Search`：固定大型 EPUB 的全书搜索应返回 288 个命中、分布于 104 节。
+- `Memory`：三轮采样涵盖 host 与全部 WebView2 后代的 working set。
+- `Recovery`：强杀后验证探针状态能从新进程恢复。
+- `Performance`：用原 benchmark 采样及判定固定 P95。
+
+后四项复用《数学及其历史》的固定源身份和 173 个 section 的全 XHTML 夹具。可用 `-LargeEpub` 指定同一源文件的本机路径；全 XHTML fixture 不进入正式导入器，也不建立书籍身份。
+
+本机 nearest-rank P95 门槛固定为：冷启动 2000ms、首个稳定页 750ms、热打开 120ms、翻页 50ms、字号重排 150ms。进程树内存继续采样和记录，但不设置失败门槛。只有单项测量发现瓶颈时才增加对应优化；运行结果由代码库地图和当前 change 保存，不把本机数值当作跨设备性能承诺。
 
 `scripts/check-tauri-reader.ps1` 对产品入口运行前端检查、production build、workspace Rust 检查、Tauri debug build、真实 EPUB import probe 和相同五项性能门槛。benchmark 模式只运行性能探针，不夹带功能验收。
 
@@ -185,7 +193,7 @@ Kindle 当前最低 Bash 检查为 `mise exec -- cargo test --locked -p atha-bac
 
 ### 离线词典入口门槛
 
-`scripts/check-dictionary-source.sh` 运行公共边界测试、私有 MDict / MDD 与经典 Kindle 真实英文输出、release benchmark 和 workspace 回归；忽略目录中的 schema 1 清单固定至少三组英文查询及归一化纯文本释义 SHA-256，门禁只读取预期值，不能由本次结果自更新。富文本公共测试另外固定语义结构保留、活动节点删除、未知元素降级、来源属性清除与普通文本包装。Linux GUI 与 PCT 原生基准的既有结果仍是历史证据；再次验收前把对应 opt-in 场景迁入同一 Bash 入口。当前 Linux WebKitGTK 不提供闭合 Shadow DOM 的可用选区对象，因此自动化不能冒充真实选区点击；Tauri / WebView 的真实长按、直接点击、抽屉、应用 PSS 与截图仍在 PCT-AL10 单独验收。
+`scripts/check-dictionary-source.sh` 运行公共边界测试，并可显式选用私有 MDict / MDD 与经典 Kindle 的英文输出和 release benchmark；忽略目录中的 schema 1 清单固定至少三组英文查询及归一化纯文本释义 SHA-256，门禁只读取预期值，不能由本次结果自更新。富文本公共测试另外固定语义结构保留、活动节点删除、未知元素降级、来源属性清除与普通文本包装。Linux `dictionary` 场景复用上述私有断言和隔离 WebDriver，使用清单中的英文词条驱动 Svelte 正文选区及查词卡；具体命令见[词典参考](../agents/references.md#mdict--kindle-离线词典)。PCT-AL10 长按、抽屉、触摸和应用 PSS 仍单独验收。
 
 ## 性能策略
 
