@@ -2,7 +2,7 @@
 
 ## Status
 
-accepted
+implemented
 
 ## Problem
 
@@ -55,17 +55,32 @@ none
 ### 第 2 轮
 
 - Iteration：2。
-- Review findings：M2 Windows 验收仍有无参组合；Linux 词典包装仍隐式调用旧 FB2 GUI、应用构建和手势矩阵。
-- Repair：Windows 保留原搜索、内存、强杀恢复和性能断言；样本先选 ID。Linux 词典直接复用候选、预编译 release 测试工具和同一隔离 WebDriver。私有清单、MDict／Kindle／MDD 与预算断言沿用；Svelte 查词卡核对候选的实际释义。移除旧 FB2 的无调用词典分支。
+- Review findings：M2 Windows 验收仍有无参组合；Linux 词典包装仍隐式调用旧 FB2 GUI、应用构建和手势矩阵；验包能接受错误的桌面程序名和来自另一 AppRun 的收据。
+- Repair：Windows 保留原搜索、内存、强杀恢复和性能断言；样本先选 ID。Linux 词典直接复用候选、预编译 release 测试工具和同一隔离 WebDriver。私有清单、MDict／Kindle／MDD 与预算断言沿用；Svelte 查词卡核对候选的实际释义。移除旧 FB2 的无调用词典分支。AppImage 检查桌面入口实际对应包内应用、收据来自本次解包的 AppRun。
 - Validation cases：PowerShell AST、五个单项的路由、无参/错误输入、Linux 转接及失败传播通过；Bash 预检 20 项通过，含私有输出缺失、MDD 缺失、超预算、释义不符和收据隐私反例。工作流门在候选提交后运行。
 - Remaining delta：真实 Windows / Linux 私有词典需按平台单独验收。
 - Evidence level：本轮 CLI、路由夹具和静态预检。
 - Stop reason：本轮不操作 GUI、设备或私有样本。
 
+### 第 3 轮
+
+- Iteration：3。
+- Review findings：单样本路由已隔离，但子脚本仍先跑全仓 Rust 格式、通用自检与无关单测；上轮 stub 正好截在这层之前。
+- Repair：只构建样本需要的旧 host，按选中的 EPUB 导出和运行原有明暗与阅读断言。导出器自检用 `python3 scripts/export_reader_sample.py --self-check` 单独运行；其他代码检查按改动选目标。
+- Validation cases：新夹具执行实际子脚本；旧版在启动导出前进入与样本无关的模块扫描，修后只发出 host 构建与该 EPUB 导出两个命令。PowerShell 路由、错参和转接检查约 4.6 秒。
+- Remaining delta：Windows WebView2 不在本机；命令轨迹证明单样本不再运行无关检查，产品原有样本断言保留。
+- Evidence level：Windows 命令轨迹来自 PowerShell 夹具，不替代原生目标；Linux 候选见下方实际运行收据。
+- Stop reason：无关检查已经从单样本路径移除，不重跑未受影响的测试。
+
 ## Review
 
-本地候选待复审。
+Astra 两次独立审查：确认 AppImage 的两条拒绝和 Linux 词典路由已修正；第二轮发现的单样本隐式组合由执行实际子脚本的命令轨迹覆盖。
 
 ## Evidence And Residual Risks
 
-本机输出：`artifacts/local/scoped-reader-checks/`；第 2 轮的 AST、CLI 和 stub 收据在 `round-2/`，未执行真实 Windows 或私有词典 GUI。AppImage 打包隔离、已有包的调用路由和收据拒绝使用模拟制品；实际打包、共享 GNOME 书架和 AppImage 启动由父任务在审查后按范围验收。未运行私有公式样本、完整回跳真壳、Windows WebView2 或 Android 设备。独立内核的运动指标不能用于产品壳卷页或 Android 实体触摸。
+本机输出：`artifacts/local/scoped-reader-checks/`。第 2 轮 AST、CLI 和 stub 收据在 `round-2/`；第 3 轮实际子脚本命令轨迹在 `windows-sample-*.log`。
+
+- 同一 Linux release 候选（代码与 Linux 路由基于 `c9c2caa5`）：`linux:run --build-only --release` 一次构建约 111 秒；用该应用隔离打包 AppImage 约 49 秒，旧包保护另有定向夹具。GNOME Wayland / WebKitGTK 上，解包 AppRun 实测冷启动多文件导入、接续文件启动、普通启动和 AppLog 隐私，6.2 秒。收据：`target/appimage-association.json`。
+- 词典复用同一 release，不重编应用，仅补词典测试 fixture 可执行文件。GNOME 远程显示断开时，脚本以不可见视口停止。改用隔离 Xvfb / WebKitGTK 后，实际 MDict／Kindle／MDD、私有清单、预算、原生选词释义与关闭、AppLog 隐私通过，8.9 秒。收据：`target/dictionary-x11.json`，仅含状态与汇总数值。
+- Android 试装脚本未改；复用已在 PCT-AL10 验过复制的 arm64 试用包验证原有校验入口，不重复安装。Windows WebView2、私有公式样本和其他原生场景未跑；独立内核的运动指标不能用于产品壳卷页或 Android 实体触摸。
+- 效率复盘：按平台共享一个候选，打包与验收分开；一个候选上复用已准备的样本工具。需要词典时在首次构建加 `--dictionary-fixtures`，避免临时补编；远程桌面无显示器时避免原样重试，使用隔离 X11 或等显示恢复。

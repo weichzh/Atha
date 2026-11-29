@@ -14,7 +14,8 @@ function Read-Ast([string]$Name) {
     $ast
 }
 $gate = Read-Ast 'check-reader-gate'
-foreach ($name in @('check-reader-samples', 'check-dictionary-source', 'check-fb2-source')) {
+$sampleGate = Read-Ast 'check-reader-samples'
+foreach ($name in @('check-dictionary-source', 'check-fb2-source')) {
     [void](Read-Ast $name)
 }
 
@@ -100,10 +101,50 @@ exit "${ATHA_ROUTE_EXIT:-0}"
     Assert-That ($LASTEXITCODE -ne 0 -and $output -match 'TOOLCHAIN-SENTINEL') 'Ordinary backend branch unexpectedly required a GUI candidate.'
     $output = & pwsh -NoProfile -NonInteractive -File "$fixture/scripts/check-dictionary-source.ps1" -VerifyAndroid -Device stub -PrivateFixtures dummy 2>&1 | Out-String
     Assert-That ($LASTEXITCODE -ne 0 -and $output -match 'TOOLCHAIN-SENTINEL') 'Android branch unexpectedly required a GUI candidate.'
+
+    # Exercise the actual child script up through the selected export without
+    # needing Windows, a real host build, or a private EPUB.
+    $samplePath = "$fixture/scripts/check-reader-samples.ps1"
+    $platformGuard = $sampleGate.EndBlock.Statements | Where-Object {
+        $_.Extent.Text.Contains('The reader sample check requires Windows.')
+    }
+    Assert-That (@($platformGuard).Count -eq 1) 'Expected one Windows host guard.'
+    $sampleSource = Get-Content -LiteralPath $samplePath -Raw
+    Set-Content -LiteralPath $samplePath -Value $sampleSource.Replace($platformGuard.Extent.Text, '')
+    Set-Content -LiteralPath "$fixture/scripts/Import-AthaEnvironment.ps1" -Value @'
+param([string]$RepoRoot)
+$env:ATHA_CARGO = 'cargo'
+'@
+    $commandStub = @'
+#!/bin/sh
+printf '%s %s\n' "${0##*/}" "$*" >>"$ATHA_ROUTE_TRACE"
+[ "${0##*/}" != python3 ] || [ "$2" != --epub ] || exit 31
+exit 0
+'@
+    foreach ($command in @('cargo', 'python3', 'node', 'agent-browser')) {
+        Set-Content -LiteralPath "$fixture/bin/$command" -Value $commandStub
+        & chmod +x "$fixture/bin/$command"
+    }
+    Set-Content -LiteralPath "$fixture/reader/samples.json" -Value @'
+[
+  {"id":"selected","source":"reader/selected.epub","root":"reader/selected","exportEntries":["chapter.xhtml"]},
+  {"id":"other","source":"reader/must-not-read.epub","root":"reader/other"}
+]
+'@
+    Set-Content -LiteralPath "$fixture/reader/selected.epub" -Value 'public stub'
+    Clear-Content -LiteralPath "$fixture/calls"
+    $output = & pwsh -NoProfile -NonInteractive -File $samplePath -SampleId selected 2>&1 | Out-String
+    $expected = @(
+        'cargo build --manifest-path Cargo.toml --package atha-reader-host --locked',
+        "python3 scripts/export_reader_sample.py --epub $fixture/reader/selected.epub --output selected --entry chapter.xhtml"
+    )
+    $actual = @(Get-Content -LiteralPath "$fixture/calls")
+    Assert-That ($LASTEXITCODE -ne 0 -and $output -match 'exit code 31') "Selected sample did not reach the export boundary: $output"
+    Assert-That (($actual -join '|') -ceq ($expected -join '|')) "Single sample ran unexpected commands: $($actual -join '; ')"
 }
 finally {
     $env:PATH = $oldPath
     Remove-Item -LiteralPath $fixture -Recurse -Force
 }
 
-Write-Output 'PowerShell AST, five Windows route stubs, CLI rejects, and Linux dictionary forwarding passed.'
+Write-Output 'PowerShell AST, Windows routes and actual selected-sample command scope, CLI rejects, and Linux dictionary forwarding passed.'

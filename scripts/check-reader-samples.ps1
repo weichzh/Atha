@@ -312,48 +312,6 @@ try {
     if (-not (Get-Command agent-browser -ErrorAction SilentlyContinue)) {
         throw 'agent-browser is not available.'
     }
-    Invoke-Checked 'python3' @('scripts/export_reader_sample.py', '--self-check')
-    $readerModules = @(
-        'reader/web/app.mjs',
-        'reader/web/content.mjs',
-        'reader/web/content-actions.mjs',
-        'reader/web/structured-actions.mjs',
-        'reader/web/reader-state.mjs',
-        'reader/web/bookmarks.mjs',
-        'reader/web/search.mjs',
-        'reader/web/style-module-package.mjs',
-        'reader/web/annotation-store.mjs',
-        'reader/web/annotations.mjs',
-        'reader/web/conversations.mjs',
-        'reader/web/diagnostics.mjs',
-        'reader/web/interaction.mjs',
-        'reader/web/locator.mjs',
-        'reader/web/message-store.mjs',
-        'reader/web/navigation.mjs',
-        'reader/web/pagination.mjs',
-        'reader/web/preferences.mjs',
-        'reader/web/session.mjs'
-    )
-    foreach ($module in $readerModules) {
-        Invoke-Checked 'node' @('--check', $module)
-    }
-    Invoke-Checked 'node' @('--test', 'reader/web/reader-state.test.mjs')
-    [void](New-Item -ItemType Directory -Path (Join-Path $repoRoot '.tmp') -Force)
-    $bundleCheck = Join-Path $repoRoot '.tmp/atha-reader-bundle-check.mjs'
-    [IO.File]::WriteAllText(
-        $bundleCheck,
-        [string]::Join("`n", @($readerModules | ForEach-Object { [IO.File]::ReadAllText((Join-Path $repoRoot $_)) })),
-        [Text.UTF8Encoding]::new($false)
-    )
-    try {
-        Invoke-Checked 'node' @('--check', $bundleCheck)
-    }
-    finally {
-        Remove-Item -LiteralPath $bundleCheck -Force
-    }
-    Invoke-Checked $cargoPath @('fmt', '--manifest-path', 'Cargo.toml', '--all', '--check')
-    Invoke-Checked $cargoPath @('clippy', '--manifest-path', 'Cargo.toml', '--package', 'atha-reader-host', '--lib', '--locked', '--', '-D', 'warnings')
-    Invoke-Checked $cargoPath @('test', '--manifest-path', 'Cargo.toml', '--package', 'atha-reader-host', '--lib', '--locked')
     Invoke-Checked $cargoPath @('build', '--manifest-path', 'Cargo.toml', '--package', 'atha-reader-host', '--locked')
     New-Item -ItemType Directory -Path $screenshots -Force | Out-Null
 
