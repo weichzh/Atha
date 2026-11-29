@@ -6,7 +6,7 @@ description: 从书架浮动按钮打开最近在读，点按或下滑胶囊收�
 
 ## Status
 
-accepted
+implemented
 
 ## Problem
 
@@ -38,7 +38,7 @@ none
 
 ### 真实目标复用步骤
 
-Linux 用 `bash scripts/check-reader-linux.sh --shelf --application "$candidate"` 检查 56 px FAB、抽屉开书、跨文档返回及焦点。PCT-AL10 复用已读到第 2 节的 [Atha Cover QA](shelf-cover-artwork.md#父候选原生验收) 原创册；短拉胶囊应回弹，过阈值下拉应收起。点按再打开、横滑书带、系统返回；保留搜索和清单重开同一册，核对原页与封面接手。纵横屏各看一次 FAB 对导航和安全区的间距。不必导入新册或改真实书库。
+Linux 用 `bash scripts/check-reader-linux.sh --shelf --application "$candidate"` 核对书架的原生往返；它不单独签收抽屉续读。用 [Atha Cover QA](shelf-cover-artwork.md#父候选原生验收) 公开 EPUB 翻到第 2 节第 2 页，记录 Locator 和正文后，从抽屉重开到同页。PCT-AL10 复用同组已导入的样书：短拉胶囊应回弹，过阈值下拉应收起；点按、横滑书带和系统返回分开验。保留搜索和清单，从抽屉重开同一册，核对原页与封面接手，无需改真实书库。
 
 ## Iteration Control
 
@@ -63,8 +63,12 @@ Linux 用 `bash scripts/check-reader-linux.sh --shelf --application "$candidate"
 
 ## Review
 
-父任务负责安排独立审查。
+Astra 独立审查 `243c3db3` 后准入原生验证。单页书架夹具不能排除抽屉每次落首页；父任务另用公开多页 EPUB，在非首页保存 Locator，并比对真实正文后签收。
 
 ## Evidence And Residual Risks
 
-本地 Chromium 收据见 `artifacts/local/recent-reading-fab/`，单张截图在 `artifacts/local/audits/reader-first-open/`。Svelte 类型检查约 3.8 秒、Vite 生产构建约 3.6 秒、最近在读六项约 17 秒、`--shelf-entry` 约 17 秒、Android bridge Chromium mock 约 1.8 秒。Bash 定位器通过语法检查。停在独立审查及真实 WebView 验收前；父任务负责 Linux WebKitGTK、PCT-AL10，未运行 Windows WebView2。
+Chromium 收据见实现工作树的 `artifacts/local/recent-reading-fab/`，单张截图在 `artifacts/local/audits/reader-first-open/`。Svelte 类型检查约 3.8 秒、Vite 生产构建约 3.6 秒、最近在读六项约 17 秒、`--shelf-entry` 约 17 秒、Android bridge Chromium mock 约 1.8 秒。Bash 定位器通过语法检查。
+
+原生候选 `243c3db3`。Linux WebKitGTK/X11 书架往返通过；从抽屉重开恢复 `section-2`、offset 234、第 2/12 页，截图正文墨迹掩膜一致，返回真实回焦 FAB。PCT-AL10 Android 10／Huawei WebView 114 同签名覆盖后，竖屏 FAB 168 × 168 物理像素，距导航顶部 36 px；短拉和横滑不关闭，长拉、点按、系统返回及点遮罩均关闭并回焦。清单和查询保留，从抽屉恢复第 2/19 页，实拍正文掩膜一致。横屏只验 Chromium，未在 PCT 旋转实测；Windows WebView2 未运行。
+
+复盘：复用公开 EPUB、同一 dist、Linux 隔离壳和手机取样脚本。Linux 壳 8.5 秒、非首页验证 5.8 秒、书架门 6.4 秒，Android 构建 1 分 32 秒；每端只构建一次，不跑全量或模拟器。增加的是能区分首页与续读页的检查，不重复已有 UI 专项。原生收据位于父工作树 `artifacts/local/recent-reading-fab/`。
