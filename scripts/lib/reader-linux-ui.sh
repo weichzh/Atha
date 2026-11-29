@@ -1043,7 +1043,7 @@ verify_native_clipboard() {
   select_original_source
   center=$(jq -c '{x: ((.x + .endX) / 2), y: .y}' <<<"$original_source_point")
   perform_pointer_action "$center" context || die 'trusted context click failed on the selected text'
-  click_label '.selection-capsule button' '复制'
+  webdriver_click_element '.selection-capsule button[aria-label="复制"]' || die 'could not click selection copy'
   wait_for_script '
 return {copied: document.querySelector(".reader-toast")?.textContent?.trim() === "已复制",
   selection: Boolean(document.querySelector(".selection-capsule"))};' \
@@ -1111,6 +1111,34 @@ return [...document.querySelectorAll(".selection-capsule button")].find(el =>
       reopened:($reopened|{rects,width,height})}')
 }
 
+verify_selection_translation() {
+  local dismissal
+  set_window_size 360 760
+  select_original_source
+  for dismissal in close escape; do
+    webdriver_click_element '.selection-capsule button[aria-label="翻译"]' || die 'could not open selection translation'
+    wait_for_script '
+const panel = document.querySelector(".translation-panel");
+return {title: panel?.querySelector(".translation-title")?.textContent,
+  status: panel?.querySelector(".translation-status")?.textContent,
+  toolboxHidden: !document.querySelector(".selection-capsule")};' \
+      '.title == "翻译" and .status == "暂未接入翻译" and .toolboxHidden' \
+      'translation did not open its honest empty state' >/dev/null
+    if [[ $dismissal == close ]]; then
+      capture_public_ui translation-shell
+      webdriver_click_element '.translation-panel [aria-label="关闭翻译"]' || die 'could not click translation close'
+    else
+      webdriver_key $'\uE00C' || die 'could not send Escape to translation'
+    fi
+    wait_for_script '
+return {panelClosed: !document.querySelector(".translation-panel"),
+  copyAvailable: Boolean(document.querySelector(".selection-capsule [aria-label=复制]"))};' \
+      '.panelClosed and .copyAvailable' 'closing translation did not restore the selection' >/dev/null
+    same_reader_position "$original_source_position" "$(execute_sync "$reader_position_script")" ||
+      die 'closing translation moved the original reading position'
+  done
+}
+
 verify_authoring_cycle() {
   local marker reply edition section quote source_position restored before_quote
   local anchor_json note_args row width height jump viewports='[]' wrong_page_rejected=false
@@ -1135,11 +1163,11 @@ return {heading: results?.querySelector("h2")?.textContent,
   source_position=$original_source_position
   edition=$(jq -er .book <<<"$source_position")
   section=$(jq -er .locator.start.section <<<"$source_position")
-  click_label '.selection-capsule button' '查词'
+  webdriver_click_element '.selection-capsule button[aria-label="查词"]' || die 'could not click selection lookup'
   wait_for_script 'return {word: document.querySelector(".dict-body")?.textContent.trim().match(/“([^”]+)”/)?.[1]};' \
     ".word == $anchor_json" 'trusted drag did not select the exact unique EPUB anchor' >/dev/null
   webdriver_click_element 'button[aria-label="关闭词典"]' || die 'could not dismiss lookup'
-  click_label '.selection-capsule button' '对话'
+  webdriver_click_element '.selection-capsule button[aria-label="对话"]' || die 'could not click selection conversation'
   quote=$(wait_for_script '
 return {source: document.querySelector(".pane-c .source-quote p")?.textContent,
   editor: Boolean(document.querySelector(".pane-c .ProseMirror"))};' \

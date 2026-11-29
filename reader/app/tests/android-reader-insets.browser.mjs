@@ -23,8 +23,9 @@ async function run() {
     url = `http://127.0.0.1:${preview.httpServer.address().port}/`;
   }
   browser = await chromium.launch({ headless: true, executablePath: process.env.CHROMIUM_PATH });
+  const portrait = { width: selectionCopyOnly ? 320 : 390, height: 844 };
   page = await browser.newPage({
-    viewport: { width: 390, height: 844 },
+    viewport: portrait,
     deviceScaleFactor: 2,
     hasTouch: true,
     userAgent: selectionCopyOnly ? "Atha Android browser test" : undefined,
@@ -58,7 +59,6 @@ async function run() {
       <aside id="note-text">不换页的脚注正文</aside>`),
   }));
 
-  const portrait = { width: 390, height: 844 };
   const landscape = { width: 740, height: 328 };
   const hostBounds = ({ width, height }) => ({ hostWidth: width * 2, hostHeight: height * 2 });
   const safe = { top: 96, right: 36, bottom: 48, left: 24, imeVisible: false, ...hostBounds(portrait) };
@@ -149,6 +149,11 @@ async function run() {
   await waitForMode("bars:visible");
   await send(safe);
   if (selectionCopyOnly) {
+    // Give the 320px viewport asymmetric side insets, the tighter case for
+    // the capsule anchored near a book's left margin.
+    const selectionSafe = { ...safe, left: 104, right: 80 };
+    await send(selectionSafe);
+    await page.waitForFunction(() => document.documentElement.style.getPropertyValue("--safe-area-left") === "52px");
     await openBook();
     await page.evaluate(() => {
       window.clipboardCalls = [];
@@ -161,17 +166,77 @@ async function run() {
         },
       };
       window.addEventListener("pointerdown", (event) => {
-        if (event.target.closest(".selection-capsule button")?.textContent.trim() === "复制") {
+        if (event.target.closest('.selection-capsule button[aria-label="复制"]')) {
           window.copyPress = [event.pointerType, event.defaultPrevented];
         }
       });
     });
-    const copy = page.getByRole("toolbar", { name: "选区操作" }).getByRole("button", { name: "复制" });
+    const toolbar = page.getByRole("toolbar", { name: "选区操作" });
+    const copy = toolbar.getByRole("button", { name: "复制", exact: true });
     const toast = page.locator(".reader-toast");
     const expected = "\u00a0当前正文选区\u00a0";
     assert.equal(await selectBody(), expected);
-    await copy.tap();
+    await page.waitForFunction(() => Boolean(document.querySelector(".selection-capsule")?.style.top));
+    await capture("selection-toolbar-320");
+    const assertToolbarGeometry = async (insets, rowCount) => {
+      const { fits, targets, coarse, scrollWidth, clientWidth, rows } = await toolbar.evaluate((element, insets) => {
+        const { left, right, top, bottom } = element.getBoundingClientRect();
+        const items = [...element.querySelectorAll("button")];
+        return {
+          coarse: matchMedia("(pointer: coarse)").matches,
+          fits: left >= insets.left / 2 && right <= innerWidth - insets.right / 2 &&
+            top >= insets.top / 2 && bottom <= innerHeight - insets.bottom / 2,
+          scrollWidth: element.scrollWidth,
+          clientWidth: element.clientWidth,
+          rows: new Set(items.map(item => item.getBoundingClientRect().top)).size,
+          targets: items.map(item => {
+            const r = item.getBoundingClientRect();
+            const hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+            return r.width === 44 && r.height === 44 && r.left >= left && r.right <= right && item.contains(hit);
+          }),
+        };
+      }, insets);
+      assert.equal(coarse, true);
+      assert.equal(fits, true, "capsule must stay inside the narrow viewport's insets");
+      assert.equal(scrollWidth, clientWidth, "the touch toolbar must not scroll horizontally");
+      assert.equal(rows, rowCount);
+      assert.deepEqual(targets, [true, true, true, true, true], "all five 44px touch targets must be fully visible and directly reachable");
+    };
+    await assertToolbarGeometry(selectionSafe, 1);
+    const translate = toolbar.getByRole("button", { name: "翻译", exact: true });
+    const translation = page.getByRole("dialog", { name: "翻译", exact: true });
     const calls = () => page.evaluate(() => window.clipboardCalls);
+    const readingPage = page.locator(".running-foot > span");
+    const originalPage = await readingPage.textContent();
+    const progressLocator = () => page.evaluate(() => {
+      const key = Object.keys(localStorage).find(key => key.startsWith("atha.reader.progress."));
+      return JSON.parse(localStorage.getItem(key)).locator;
+    });
+    const originalLocator = await progressLocator();
+    await translate.tap();
+    await translation.getByText("暂未接入翻译", { exact: true }).waitFor();
+    await capture("translation-panel-320");
+    assert.deepEqual(await calls(), [], "translation must not invoke the host");
+    assert.equal(await progressLocator(), originalLocator);
+    await waitForMode("bars:immersive");
+    assert.equal(await page.evaluate(() => window.__athaHandleBack()), true);
+    await translation.waitFor({ state: "hidden" });
+    await page.waitForFunction(() => document.activeElement?.matches(".reader-shell"));
+    assert.equal(await readingPage.textContent(), originalPage);
+    assert.equal(await progressLocator(), originalLocator);
+
+    // With 212 CSS px available, wrap the controls instead of shrinking any target.
+    const tighter = { ...selectionSafe, right: 112 };
+    await send(tighter);
+    await selectBody();
+    await page.waitForFunction(() => document.querySelector(".selection-capsule")?.getBoundingClientRect().right <= 264);
+    await assertToolbarGeometry(tighter, 2);
+    await capture("selection-toolbar-wrap");
+    await send(selectionSafe);
+    await selectBody();
+    await page.waitForFunction(() => document.querySelector(".selection-capsule")?.clientWidth === 228);
+    await waitForMode("selection:body");
+    await copy.tap();
     const expectedCall = { command: "plugin:clipboard-manager|write_text", args: { text: expected } };
     assert.deepEqual(await calls(), [expectedCall], "Android must write the exact selected text through native IPC");
     assert.deepEqual(await page.evaluate(() => window.copyPress), ["touch", true], "touch down must not collapse selection");
@@ -233,7 +298,7 @@ async function run() {
     assert.deepEqual({ reselected, copiedLines }, { reselected: expected, copiedLines: "甲\n乙" },
       "a new selection of the same text survives, and copied text retains explicit line breaks");
     assert.deepEqual(errors, []);
-    console.log("Android touch copy, native IPC payload, failure/retry and later selection passed (Chromium mock).");
+    console.log("Android touch toolbar fit/wrap, translation and Back, exact copy IPC, failure/retry and later selection passed (Chromium mock).");
     return;
   }
   await send({ ...safe, left: -2 });

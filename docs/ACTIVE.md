@@ -21,6 +21,8 @@
 - `change`：恢复 V2 书架、应用设置与阅读控件 → `docs/changes/restore-reader-chrome.md`
 - `change`：阅读正文的有序列表裁切与括号编号 → `docs/changes/reader-list-marker-clipping.md`
 - `change`：记忆按原文检索 → `docs/changes/memory-source-filter.md`
+- `change`：正文选区使用等权图标 → `docs/changes/reader-selection-icon-toolbar.md`
+- `change`：正文选区的翻译面板（依赖 #49） → `docs/changes/reader-translation-shell.md`
 
 后续验收在以下 Issue 跟进：
 

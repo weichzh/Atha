@@ -111,7 +111,7 @@ const [dictionaryId, query, done] = arguments;
   point=$(wait_for_script "$reader_highlight_script" "($visible_source_highlight) and .point != null" \
     'the exact dictionary query was not selectable in the reader' "$search_args" | jq -ce .point)
   perform_pointer_action "$point" drag || die 'trusted drag did not select the dictionary query'
-  click_label '.selection-capsule button' '查词'
+  webdriver_click_element '.selection-capsule button[aria-label="查词"]' || die 'could not click selection lookup'
   wait_for_script '
 const card = document.querySelector(".dict-card");
 const html = card?.querySelector(".dict-html");

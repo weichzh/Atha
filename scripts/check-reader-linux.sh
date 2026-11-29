@@ -41,6 +41,7 @@ usage() {
     '  source-return  Author an EPUB note and resolve its exact visible source.' \
     '  clipboard      Trusted Linux X11 selection copy in a private Xvfb session.' \
     '  highlights     Styled existing annotation, reopen, and same visible source.' \
+    '  translation   Open and dismiss the selection translation panel without moving the source.' \
     '  gestures       Public fixture: pagination, previous boundary and mouse motion.' \
     '  formula        Private EPUB: formula loading, pagination and mouse motion.' \
     '  association    Cold and repeated multi-file launch, followed by plain launch.' \
@@ -82,7 +83,7 @@ select_scenario() {
 
 while (($#)); do
   case "$1" in
-    shelf|library|settings|dictionary|workspace|themes|memory|source-return|clipboard|highlights|gestures|formula|association)
+    shelf|library|settings|dictionary|workspace|themes|memory|source-return|clipboard|highlights|translation|gestures|formula|association)
       select_scenario "$1"; shift ;;
     --shelf) select_scenario shelf; shift ;;
     --association-launch) select_scenario association; shift ;;
@@ -155,7 +156,7 @@ fi
 
 dependencies=(base64 curl jq sha256sum ss systemctl systemd-run WebKitWebDriver)
 case "$scenario" in
-  source-return|highlights) dependencies+=(python3) ;;
+  source-return|highlights|translation) dependencies+=(python3) ;;
   clipboard) dependencies+=(python3 xvfb-run xauth Xvfb xclip timeout cmp) ;;
 esac
 for command in "${dependencies[@]}"; do
@@ -1482,6 +1483,10 @@ case "$scenario" in
   highlights)
     verify_annotation_highlight_style
     details=$(jq -cn --argjson evidence "$annotation_highlight_evidence" '{annotationHighlight:$evidence}')
+    ;;
+  translation)
+    verify_selection_translation
+    details='{"translationShell":{"trustedMouseSelection":true,"status":"not-connected","closeButton":true,"escape":true,"positionUnchanged":true}}'
     ;;
   gestures)
     set_window_size 600 760

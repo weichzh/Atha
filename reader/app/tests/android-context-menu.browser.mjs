@@ -35,10 +35,10 @@ try {
       unregisterCallback() {},
       async invoke(command) {
         switch (command) {
-          case "list_library_shelf":
-            return { grouping: { groups: [], members: [] }, books };
           case "list_library_books":
             return books;
+          case "list_library_shelf":
+            return { grouping: { groups: [], members: [] }, books };
           case "pending_library_book_deletions":
           case "reading_memory_search":
           case "list_local_dictionaries":

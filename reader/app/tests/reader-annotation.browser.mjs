@@ -30,6 +30,13 @@ const open = async (page, index = 0) => {
 const capsule = page => page.getByRole("toolbar", { name: "选区操作" });
 const button = (root, name) => root.getByRole("button", { name, exact: true });
 const back = page => page.evaluate(() => window.__athaHandleBack());
+const lookup = async (page, passage) => {
+  const card = page.getByLabel("离线查词结果");
+  await button(capsule(page), "查词").click();
+  await card.getByText(passage, { exact: true }).waitFor();
+  assert.equal(await back(page), true, "native Back closes the lookup before dismissing the selection");
+  await card.waitFor({ state: "hidden" });
+};
 const close = async page => {
   const exit = button(page, "返回书架");
   if (!(await exit.isVisible())) await page.keyboard.press("h");
@@ -161,6 +168,15 @@ try {
   await prev();
 
   await clickText(page, "#target", true);
+  await capsule(page).screenshot({ path: fileURLToPath(new URL(prefix + "-selection-menu.png", artifacts)) });
+  await assertActions(page, ["标注", "对话", "查词", "翻译", "复制"]);
+  await lookup(page, passage);
+  await button(capsule(page), "对话").click();
+  await page.locator(".source-quote").getByText(passage, { exact: true }).waitFor();
+  await button(page, "放弃草稿").click();
+  assert.deepEqual(await stored(page), [], "opening and discarding a conversation must not save a mark");
+  await button(page, "关闭笔记工作区").click();
+  await clickText(page, "#target", true);
   await button(capsule(page), "标注").click();
   await page.getByRole("status").getByText("已高亮原文").waitFor();
   await capsule(page).waitFor({ state: "hidden" });
@@ -182,6 +198,7 @@ try {
   const targetMark = [{ text: passage, parent: "target" }];
   await clickText(page, "#target");
   await assertStoredActions(page);
+  await lookup(page, passage);
   await button(capsule(page), "对话").click();
   await page.locator(".editorial-quote-box").getByText(passage, { exact: true }).waitFor();
   assert.deepEqual(await readMark(page, "atha-active-annotation"), targetMark);
@@ -200,7 +217,8 @@ try {
   await clickText(page, "#target");
   await assertStoredActions(page);
   await page.screenshot({ path: fileURLToPath(new URL(prefix + "-stored-menu.png", artifacts)) });
-  await back(page);
+  assert.equal(await back(page), true);
+  await capsule(page).waitFor({ state: "hidden" });
 
   const pageLabel = await sectionPage().textContent();
   const savedProgress = await progress(page);
@@ -304,6 +322,52 @@ try {
   await clickText(page, "#target");
   await assertStoredActions(page);
   await back(page);
+
+  await clickText(page, "#copy", true);
+  const translate = button(capsule(page), "翻译");
+  const copy = button(capsule(page), "复制");
+  await translate.waitFor();
+  await assertActions(page, ["标注", "对话", "查词", "翻译", "复制"]);
+  const translation = page.getByRole("dialog", { name: "翻译", exact: true });
+  const closeTranslation = button(translation, "关闭翻译");
+  const progressLocator = () => page.evaluate(() => {
+    const key = Object.keys(localStorage).find(key => key.startsWith("atha.reader.progress."));
+    return JSON.parse(localStorage.getItem(key)).locator;
+  });
+  const originalLocator = await progressLocator();
+  const requests = [];
+  const recordRequest = request => requests.push(request.method());
+  page.on("request", recordRequest);
+  for (const action of ["close", "escape"]) {
+    if (action === "close") {
+      await translate.click();
+    } else {
+      await translate.focus();
+      await page.keyboard.press("Enter");
+    }
+    await translation.getByText("暂未接入翻译", { exact: true }).waitFor();
+    await page.waitForFunction(() => document.activeElement?.getAttribute("aria-label") === "关闭翻译");
+    assert.equal(await translation.getByText("FreshSelection", { exact: false }).count(), 0);
+    assert.equal(await progressLocator(), originalLocator);
+    if (action === "close") {
+      await page.screenshot({ path: fileURLToPath(new URL(prefix + "-translation-panel-1320.png", artifacts)) });
+      await closeTranslation.click();
+    } else {
+      await page.keyboard.press("Escape");
+    }
+    await translation.waitFor({ state: "hidden" });
+    await page.waitForFunction(() => document.activeElement?.matches(".reader-shell"));
+    assert.equal(await progressLocator(), originalLocator);
+  }
+  page.off("request", recordRequest);
+  assert.deepEqual(requests, [], "translation makes no requests");
+  assert.deepEqual(await stored(page), saved, "translation leaves the saved messages and anchors intact");
+  await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+  await copy.click();
+  await capsule(page).waitFor({ state: "hidden" });
+  assert.equal(await page.evaluate(() => navigator.clipboard.readText()), "FreshSelection",
+    "the original selection is still available for copy when the panel closes");
+
   await page.keyboard.press("h");
   await button(page, "排版与主题设置").click();
   const settings = page.getByRole("dialog", { name: "阅读排版设置" });
@@ -347,12 +411,40 @@ try {
   await expectPaint(page, await sample(page, "#target", prefix + "-mark-deleted"), dark, [81, 193, 153], 0.38);
   assert.ok((await stored(page))[0].messages[0].deleted);
 
-  await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
   await clickText(page, "#copy", true);
-  await button(capsule(page), "复制").click();
+  const background = () => copy.evaluate(el => getComputedStyle(el).backgroundColor);
+  const idle = await background();
+  await copy.hover();
+  const hovered = await background();
+  await page.mouse.down();
+  const pressed = await background();
+  await page.mouse.up();
   await page.getByRole("status").getByText("已复制").waitFor();
   assert.equal(await page.evaluate(() => navigator.clipboard.readText()), "FreshSelection");
   await capsule(page).waitFor({ state: "hidden" });
+
+  await page.evaluate(() => navigator.clipboard.writeText("keyboard-copy sentinel"));
+  await clickText(page, "#copy", true);
+  // Enter the toolbar through the normal tab sequence, then traverse all its actions.
+  const focusedAction = () => page.evaluate(() => document.activeElement
+    ?.closest(".selection-capsule button")?.getAttribute("aria-label"));
+  for (let i = 0; i < 20 && !await focusedAction(); i++) await page.keyboard.press("Tab");
+  assert.equal(await focusedAction(), "标注");
+  for (const name of ["对话", "查词", "翻译", "复制"]) {
+    await page.keyboard.press("Tab");
+    assert.equal(await focusedAction(), name);
+  }
+  const focus = await copy.evaluate(el => {
+    const style = getComputedStyle(el);
+    return { visible: el.matches(":focus-visible"), background: style.backgroundColor, outline: style.outlineStyle };
+  });
+  assert.equal(focus.visible, true);
+  assert.equal(focus.outline, "none");
+  assert.equal(new Set([idle, hovered, pressed, focus.background]).size, 4, "rest, hover, press and focus differ");
+  await capsule(page).screenshot({ path: fileURLToPath(new URL(prefix + "-selection-focus.png", artifacts)) });
+  await page.keyboard.press("Enter");
+  await capsule(page).waitFor({ state: "hidden" });
+  assert.equal(await page.evaluate(() => navigator.clipboard.readText()), "FreshSelection");
 
   // A new warm-dark capture retains its own ink and canvas in the history view.
   await clickText(page, "#copy", true);
@@ -360,7 +452,8 @@ try {
   await page.getByRole("status").getByText("已高亮原文").waitFor();
   await clickText(page, "#copy");
   await button(capsule(page), "对话").click();
-  await button(page, "历史快照").click();
+  await button(page, "更多原文操作").click();
+  await page.getByRole("menuitem", { name: "历史快照" }).click();
   const snapshot = page.getByRole("dialog", { name: "原文历史快照" });
   const captured = snapshot.locator('.book[data-theme="dark"][data-theme-palette="warm-dark"]');
   await captured.getByText("FreshSelection").waitFor();
@@ -446,15 +539,33 @@ try {
   console.log(`${prefix}${warmNight ? " / 暖暗" : ""}：纯标注像素、样式选择、保存失败回退、跨书和重载通过。`);
 
   assert.deepEqual(errors, []);
-  console.log(`${prefix}：纯标注、清除选区后像素、精确 Range、翻页、重开、回跳、对页、暗色滚动和删除通过。`);
+  console.log(`${prefix}：选区菜单、翻译壳鼠标／键盘与 Locator、复制、纯标注、精确 Range、翻页、重开、回跳、对页、暗色滚动和删除通过。`);
 } finally {
   await browser?.close();
   await new Promise(resolve => preview.httpServer.close(resolve));
 }
 
+async function assertActions(page, labels) {
+  const actions = await capsule(page).getByRole("button").evaluateAll(buttons => buttons.map(item => {
+    const { width, height, color, backgroundColor } = getComputedStyle(item);
+    return {
+      name: item.getAttribute("aria-label"), title: item.title, text: item.textContent.trim(),
+      icon: Boolean(item.querySelector('svg[aria-hidden="true"]')),
+      width, height, color, backgroundColor,
+    };
+  }));
+  assert.deepEqual(actions.map(({ name, title, text, icon }) => ({ name, title, text, icon })),
+    labels.map(name => ({ name, title: name, text: "", icon: true })));
+  const neutral = actions.filter(({ name }) => name !== "删除");
+  for (const { width, height, color, backgroundColor } of neutral) {
+    assert.equal(width, height, "each control has a square hit area");
+    assert.equal(width, neutral[0].width, "all ordinary buttons have equal dimensions");
+    assert.equal(color, neutral[0].color, "all ordinary icons have equal emphasis");
+    assert.equal(backgroundColor, "rgba(0, 0, 0, 0)", "no ordinary action is highlighted by default");
+  }
+}
+
 async function assertStoredActions(page) {
-  const actions = capsule(page);
-  await button(actions, "删除").waitFor();
-  assert.deepEqual((await actions.getByRole("button").allTextContents()).map(text => text.trim()),
-    ["对话", "查词", "删除"]);
+  await button(capsule(page), "删除").waitFor();
+  await assertActions(page, ["对话", "查词", "删除"]);
 }

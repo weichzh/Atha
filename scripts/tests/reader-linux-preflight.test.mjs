@@ -468,7 +468,7 @@ verify_dictionary_gate`;
   // SHA-256 of the deliberately tiny synthetic candidate definition "hello".
   const good = run('2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824');
   assert.equal(good.status, 0, good.stderr);
-  assert.match(good.stdout, /trusted-drag-route\nlabel:查词\nclick:.*关闭词典/);
+  assert.match(good.stdout, /trusted-drag-route\nclick:\.selection-capsule button\[aria-label="查词"\]\nclick:.*关闭词典/);
   const script = readFileSync(join(f.root, 'native-lookup.js'), 'utf8');
   assert.doesNotThrow(() => new Function(script));
   assert.match(script, /invoke\("lookup_local_dictionary", \{dictionaryId, query\}\)/);
