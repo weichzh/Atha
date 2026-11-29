@@ -770,6 +770,41 @@ return { titles: [...document.querySelectorAll(".book-list [data-shelf-open]")].
   wait_for_script '
 return { titles: [...document.querySelectorAll(".book-list [data-shelf-open]")].map(book => book.title) };
 ' '.titles == ["Atha FB2 Gate"]' 'shelf search did not isolate the public book' >/dev/null
+  execute_sync '
+window.shelfToolbarGeometry = () => {
+  const header = document.querySelector(".shelf-header").getBoundingClientRect();
+  return [header.top, header.height, document.querySelector(".sort-strip").getBoundingClientRect().top,
+    document.querySelector(".book-list-row").getBoundingClientRect().top, scrollY];
+};
+window.shelfToolbarBefore = shelfToolbarGeometry();
+return true;' >/dev/null
+  webdriver_click_element 'button[aria-label="选择"]' || die 'could not enter selection on a searched list'
+  wait_for_script '
+const input = document.querySelector(".search-field");
+return { unchanged: shelfToolbarGeometry().every((value, index) => value === shelfToolbarBefore[index]),
+  query: input.querySelector("input").value,
+  collapsed: input.inert && Math.abs(document.querySelector(".search-pill").getBoundingClientRect().width - 44) < 1,
+  importHidden: !document.querySelector(".import-btn"),
+  listIcon: Boolean(document.querySelector(".shelf-layout-toggle .lucide-list")) };' \
+    '.unchanged and .query == "Atha FB2 Gate" and .collapsed and .importHidden and .listIcon' \
+    'selection changed the searched list layout, query or view icon' >/dev/null
+  webdriver_click_element 'button[aria-label="展开搜索"]' || die 'could not expand search during selection'
+  wait_for_script '
+const input = document.querySelector(".search-field input");
+return { editable: !input.closest("[inert]") && input === document.activeElement, query: input.value };' \
+    '.editable and .query == "Atha FB2 Gate"' 'selection search did not restore the query or focus' >/dev/null
+  click_label '.selection-scope button' '全选'
+  wait_for_script '
+return { count: document.querySelector(".selection-count")?.textContent.trim(),
+  selected: Array.from(document.querySelectorAll(".shelf-catalog [aria-pressed=true]"), el => el.title) };' \
+    '.count == "已选 1 册" and .selected == ["Atha FB2 Gate"]' 'select all exceeded the search results' >/dev/null
+  webdriver_click_element 'button[aria-label="退出选择"]' || die 'could not leave selection from a searched list'
+  wait_for_script '
+return { unchanged: shelfToolbarGeometry().every((value, index) => value === shelfToolbarBefore[index]),
+  query: document.querySelector(".search-field input").value,
+  cleared: !document.querySelector(".shelf-catalog [aria-pressed]") && Boolean(document.querySelector(".import-btn")) };' \
+    '.unchanged and .query == "Atha FB2 Gate" and .cleared' 'leaving selection did not preserve layout and query' >/dev/null
+
   webdriver_click_element "$book" || die 'could not open the search result'
   wait_for_script '
 return { ready: document.querySelector(".reader-root")?.dataset.screenReady === "true",

@@ -64,7 +64,7 @@
 | `docs/agents/workflow.md`、`docs/agents/references.md`                                                          | GitHub Flow、仓库检查入口和外部技术参考                                                                                                                                                                                                 | 当前入口                                                                |
 | `docs/`                                                                                                         | 当前事实、路线、长期决策、活动 change 与未决研究                                                                                                                                                                                        | 已建立                                                                  |
 
-书架五项排序、旧会话和开书回焦点的 Chromium 专项：先构建前端，再运行 `node reader/app/tests/shelf-sort.browser.mjs`。结果按浏览器证据记录。
+书架五项排序、旧会话和开书回焦点的 Chromium 专项：先构建前端，再运行 `node reader/app/tests/shelf-sort.browser.mjs`。结果按浏览器证据记录。 `node reader/app/tests/reader-app.browser.mjs --shelf-entry` 另覆盖选择工具栏的双视图几何、搜索展开、键盘／触屏选择、批量操作和开书入口。
 
 `BookCover.svelte` 用已解码图像的原始宽高比决定封面盒，原 5:7 尺寸只作为宽高上限和缺图占位；收藏与进度位于画面之外。同文档开书测量并克隆实际封面盒，再接到已排版纸面；桌面跨文档只传开书标签。构建后运行 `node reader/app/tests/reader-first-open.browser.mjs artwork cover recent mobile facing` 检查绘制像素、首帧接手和真实单双页几何。
 

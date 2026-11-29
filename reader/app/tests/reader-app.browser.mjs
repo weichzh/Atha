@@ -194,9 +194,114 @@ async function verifyFootnotePreview(browser, previewUrl) {
   }
 }
 
+async function verifyShelfToolbarGeometry(pages, previewUrl) {
+  const failures = [];
+  for (const page of pages) {
+    const width = page.viewportSize().width;
+    await page.goto(previewUrl);
+    const pill = page.locator(".search-pill");
+    const search = page.getByRole("searchbox");
+    const importButton = page.getByRole("button", { name: "导入", exact: true });
+    const expand = page.getByRole("button", { name: "展开搜索" });
+    const focused = (locator) => locator.evaluate(el => document.activeElement === el);
+    for (const [layout, icon, next, target] of [
+      ["grid", "layout-grid", "清单列表", "切换清单列表"],
+      ["list", "list", "封面网格", "切换封面网格"],
+    ]) {
+      const section = page.locator(`.shelf-catalog.book-${layout}`);
+      const card = section.locator("[data-shelf-open]").first();
+      const reduced = layout === "list";
+      if (reduced) {
+        await page.emulateMedia({ reducedMotion: "reduce" });
+        await search.fill("潮汐");
+      }
+      await card.waitFor();
+      const sample = () => card.evaluate(el => {
+        const rect = (selector) => document.querySelector(selector).getBoundingClientRect();
+        const row = el.closest(".book-card,.book-list-row");
+        return { id: el.dataset.shelfOpen, headerY: rect(".shelf-header").y,
+          headerHeight: rect(".shelf-header").height, sortY: rect(".sort-strip").y,
+          cardY: row.getBoundingClientRect().y, scrollY: window.scrollY };
+      });
+      const select = page.getByRole("button", { name: "选择", exact: true });
+      const done = page.getByRole("button", { name: "退出选择" });
+      const view = page.getByRole("button", { name: next });
+      assert.equal(await select.textContent().then(text => text.trim()), "");
+      assert.equal(await select.locator("svg.lucide-square-check-big").count(), 1);
+      assert.equal(await view.locator(`svg.lucide-${icon}`).count(), 1);
+      assert.equal(await view.getAttribute("title"), target);
+      if (layout === "grid") {
+        await section.locator("img.loaded").first().waitFor();
+        await page.screenshot({ path: path.join(screenshotDir, `shelf-toolbar-${width}-browse.png`), animations: "disabled" });
+      }
+      // Observe actual intermediate sizes instead of inferring animation from CSS syntax.
+      await pill.evaluate(el => {
+        el.dataset.shelfProbe = "";
+        el.addEventListener("transitionrun", event => {
+          if (event.propertyName !== "flex-grow") return;
+          requestAnimationFrame(() => {
+            el.dataset.shelfProbe = String(el.getBoundingClientRect().width);
+          });
+        });
+      });
+      const before = await sample();
+      const openWidth = (await pill.boundingBox()).width;
+      await view.focus();
+      await page.keyboard.press("Tab");
+      assert.ok(await focused(select), "the icon-only select button is in the tab order");
+      await page.keyboard.press("Enter");
+      await done.waitFor();
+      if (!reduced) {
+        await pill.locator(':scope[data-shelf-probe]:not([data-shelf-probe=""])').waitFor();
+        const middle = Number(await pill.getAttribute("data-shelf-probe"));
+        assert.ok(middle > 44 && middle < openWidth, `intermediate search width: ${middle}`);
+      } else {
+        assert.equal(await pill.evaluate(el => el.getBoundingClientRect().width), 44);
+        assert.equal(await pill.getAttribute("data-shelf-probe"), "");
+      }
+      await page.waitForFunction(() => document.querySelector(".search-pill").getBoundingClientRect().width === 44);
+      assert.ok(await search.evaluate(el => el.closest(".search-field").inert), "collapsed search is inert");
+      assert.equal(await importButton.count(), 0);
+      assert.ok(await focused(done));
+      assert.equal(await view.locator(`svg.lucide-${icon}`).count(), 1);
+      for (const control of [done, view, expand, page.getByRole("button", { name: "全选", exact: true })]) {
+        const { width, height } = await control.boundingBox();
+        assert.ok(width >= 44 && height >= 44);
+      }
+      await page.screenshot({ path: path.join(screenshotDir, `shelf-toolbar-${width}-select-${layout}.png`), animations: "disabled" });
+      const during = await sample();
+
+      await page.keyboard.press("Tab");
+      assert.ok(await focused(expand), "the inert input must not intercept the next Tab");
+      await page.keyboard.press("Space");
+      await search.waitFor();
+      assert.ok(await focused(search));
+      assert.equal(await search.inputValue(), reduced ? "潮汐" : "");
+      await assertBorderless(page, [".search-pill", ".search-field input"]);
+      await page.keyboard.press("Escape");
+      assert.ok(await focused(expand));
+      assert.ok(await search.evaluate(el => el.closest(".search-field").inert));
+      await done.press("Enter");
+      assert.ok(await focused(select));
+      assert.equal(await search.inputValue(), reduced ? "潮汐" : "");
+      await importButton.waitFor();
+      const after = await sample();
+      console.log(`Shelf toolbar ${width} ${layout}: ${JSON.stringify({ before, during, after })}`);
+      if (JSON.stringify(before) !== JSON.stringify(during) || JSON.stringify(before) !== JSON.stringify(after)) {
+        failures.push({ width, layout, before, during, after });
+      }
+      await view.click();
+    }
+    await assertNoHorizontalOverflow(page, `shelf-toolbar-${width}`);
+    await page.emulateMedia({ reducedMotion: null });
+    await search.fill("");
+  }
+  assert.deepEqual(failures, [], "Entering/exiting selection must not move the shelf");
+}
+
 async function verifyShelfSelection(browser, previewUrl) {
   const desktop = await browser.newPage({ viewport: { width: 1440, height: 900 } });
-  const phone = await browser.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true });
+  const phone = await browser.newPage({ viewport: { width: 360, height: 740 }, hasTouch: true });
   const group = (page) => page.getByRole("group", { name: "选中书籍操作" });
   const card = (page, title) => page.locator(`.shelf-catalog button[title="${title}"]`);
   const primary = "潮汐与纸页：数字阅读中的对话形态";
@@ -207,6 +312,7 @@ async function verifyShelfSelection(browser, previewUrl) {
   const booksAt = (page) => page.evaluate(() => JSON.parse(localStorage.getItem("atha.demo.books.v1")));
 
   try {
+    await verifyShelfToolbarGeometry([desktop, phone], previewUrl);
     await desktop.goto(previewUrl);
     await card(desktop, first).click({ button: "right" });
     await selectionCount(desktop, 1);
@@ -220,8 +326,15 @@ async function verifyShelfSelection(browser, previewUrl) {
     assert.equal(await group(desktop).getByRole("button", { name: "换封面" }).count(), 0);
     await desktop.screenshot({ path: path.join(screenshotDir, "15-shelf-selection-desktop.png") });
     const search = desktop.getByRole("searchbox");
+    await desktop.getByRole("button", { name: "展开搜索" }).click();
     await search.fill("江南纸坊");
     await selectionCount(desktop, 1);
+    const confirm = desktop.getByRole("alertdialog");
+    const cancel = confirm.getByRole("button", { name: "取消", exact: true });
+    await group(desktop).getByRole("button", { name: "移出", exact: true }).click();
+    await confirm.getByText(`从书架移出《${first}》，保留对话消息和历史快照。`).waitFor();
+    await cancel.click();
+    await confirm.waitFor({ state: "hidden" });
     await search.fill("");
     assert.equal(await card(desktop, second).getAttribute("aria-pressed"), "false");
     await group(desktop).getByRole("button", { name: "换封面" }).click();
@@ -243,8 +356,7 @@ async function verifyShelfSelection(browser, previewUrl) {
     for (const title of [first, second, third]) await card(desktop, title).click();
     await selectionCount(desktop, 3);
     await group(desktop).getByRole("button", { name: "删除", exact: true }).click();
-    const confirm = desktop.getByRole("alertdialog");
-    await confirm.getByRole("button", { name: "取消", exact: true }).click();
+    await cancel.click();
     await confirm.waitFor({ state: "hidden" });
     await selectionCount(desktop, 3);
     assert.ok((await booksAt(desktop)).filter(book => [first, second, third].includes(book.title)).length === 3);
@@ -290,36 +402,59 @@ async function verifyShelfSelection(browser, previewUrl) {
     await deliver("touchEnd", []);
     assert.equal(await card(phone, primary).getAttribute("aria-pressed"), "true");
     assert.equal(await phone.locator(".reader-root").count(), 0);
-    await assertNoHorizontalOverflow(phone, "shelf-selection-mobile-390");
+    await assertNoHorizontalOverflow(phone, "shelf-selection-mobile-360");
     const shelfNav = phone.getByRole("navigation", { name: "主导航" });
     assert.equal(await shelfNav.isVisible(), false, "The action bar replaces mobile navigation while selecting");
-    await phone.screenshot({ path: path.join(screenshotDir, "16-shelf-selection-mobile-390.png") });
+    await phone.screenshot({ path: path.join(screenshotDir, "16-shelf-selection-mobile-360.png") });
     assert.equal(await phone.evaluate(() => window.__athaHandleBack()), true);
     await group(phone).waitFor({ state: "hidden" });
     await shelfNav.waitFor();
-    await phone.getByRole("button", { name: "选择", exact: true }).click();
-    const selectionHeader = phone.getByRole("toolbar", { name: "批量选择" });
     await phone.getByRole("searchbox").fill("潮汐");
+    await phone.getByRole("button", { name: "选择", exact: true }).tap();
+    const selectionHeader = phone.getByRole("toolbar", { name: "批量选择" });
+    await phone.getByRole("button", { name: "展开搜索" }).tap();
+    assert.equal(await phone.getByRole("searchbox").inputValue(), "潮汐");
+    await phone.screenshot({ path: path.join(screenshotDir, "shelf-toolbar-360-search-expanded.png"), animations: "disabled" });
     await selectionHeader.getByRole("button", { name: "全选", exact: true }).click();
     await selectionCount(phone, 1);
     assert.equal(await card(phone, primary).getAttribute("aria-pressed"), "true");
     await selectionHeader.getByRole("button", { name: "取消全选" }).click();
     await selectionCount(phone, 0);
-    await phone.getByRole("searchbox").fill("");
-    await selectionHeader.getByRole("button", { name: "退出选择" }).click();
+    await selectionHeader.getByRole("button", { name: "退出选择" }).tap();
     await shelfNav.waitFor();
+    assert.equal(await phone.getByRole("searchbox").inputValue(), "潮汐");
+    await phone.getByRole("button", { name: "选择", exact: true }).tap();
+    await selectionCount(phone, 0);
+    assert.equal(await card(phone, primary).getAttribute("aria-pressed"), "false");
+    await selectionHeader.getByRole("button", { name: "退出选择" }).tap();
+    await phone.getByRole("searchbox").fill("");
     const lastCard = phone.locator(".shelf-catalog [data-shelf-open]").last();
+    // Visit the real row before measuring the bottom. After clearing search,
+    // off-screen cards can still be using their content-visibility estimates.
     await lastCard.scrollIntoViewIfNeeded();
-    const deep = await lastCard.boundingBox();
-    await deliver("touchStart", [{ x: deep.x + deep.width / 2, y: deep.y + deep.height / 2 }]);
+    const deep = await lastCard.evaluate(async el => {
+      window.scrollTo(0, document.documentElement.scrollHeight);
+      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      const { x, y, width, height } = el.getBoundingClientRect();
+      return { x, y, width, height, scrollY: window.scrollY };
+    });
+    const deepScroll = deep.scrollY;
+    const point = { x: deep.x + deep.width / 2, y: deep.y + deep.height / 2 };
+    assert.ok(deepScroll > 200 && await lastCard.evaluate((el, { x, y }) =>
+      el.contains(document.elementFromPoint(x, y)), point), "must press the actual last card at the bottom");
+    await deliver("touchStart", [point]);
     await selectionCount(phone, 1);
     await deliver("touchEnd", []);
     assert.ok(await phone.evaluate(() => window.scrollY > 200));
     const done = selectionHeader.getByRole("button", { name: "退出选择" });
     const doneBox = await done.boundingBox();
     assert.ok(doneBox.y >= 0 && doneBox.y + doneBox.height <= 160, JSON.stringify(doneBox));
-    await done.tap();
+    await phone.screenshot({ path: path.join(screenshotDir, "shelf-toolbar-360-deep.png"), animations: "disabled" });
+    await phone.touchscreen.tap(doneBox.x + doneBox.width / 2, doneBox.y + doneBox.height / 2);
     await shelfNav.waitFor();
+    assert.equal(await phone.evaluate(() => window.scrollY), deepScroll);
+    assert.equal((await lastCard.boundingBox()).y, deep.y);
+    assert.ok(await lastCard.evaluate(el => document.activeElement === el));
     await card(phone, primary).tap();
     await waitForReaderEntry(phone);
     assert.equal(await phone.evaluate(() => window.__athaHandleBack()), true);
@@ -643,9 +778,8 @@ async function verifyCompactShelfToolbar(browser, previewUrl) {
     await phone.locator(".book-grid .cover-art img.loaded").first().waitFor();
     await assertNoHorizontalOverflow(phone, "compact-shelf-360");
     const searchBox = await search.boundingBox();
-    const selectBox = await phone.getByRole("button", { name: "选择", exact: true }).boundingBox();
-    assert.ok(Math.abs(searchBox.y + searchBox.height / 2 - selectBox.y - selectBox.height / 2) < 2);
-    await phone.getByRole("button", { name: "导入", exact: true }).waitFor();
+    const importBox = await phone.getByRole("button", { name: "导入", exact: true }).boundingBox();
+    assert.ok(Math.abs(searchBox.y + searchBox.height / 2 - importBox.y - importBox.height / 2) < 2);
     assert.equal(await order.getByRole("button").count(), 5);
     assert.equal(await order.getByRole("tab").count(), 0);
     await phone.screenshot({ path: path.join(screenshotDir, "shelf-toolbar-360.png"), animations: "disabled" });
@@ -869,8 +1003,9 @@ async function run() {
     await page.waitForSelector(".book-card");
     if (shelfEntryOnly) {
       await verifyDemoShelfEntry(page);
+      await verifyShelfSelection(browser, previewUrl);
       assert.deepEqual(pageErrors, []);
-      console.log("Demo shelf layout, bidirectional favorites and reader entry passed.");
+      console.log("Demo shelf layout, selection toolbar, bidirectional favorites and reader entry passed.");
       return;
     }
     await page.waitForTimeout(450);

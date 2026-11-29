@@ -1255,7 +1255,7 @@ if ($null -ne $resolvedBook) {
         Invoke-UiNode -XPath $searchXPath
         $searchToken = ([Guid]::NewGuid().ToString('N')).Substring(0, 12)
         Invoke-Adb shell input text $searchToken | Out-Null
-        Wait-UiNode -XPath "//node[@package='$package' and @text='没有找到书籍']" | Out-Null
+        Wait-UiNode -XPath "//node[@package='$package' and @text='没有符合当前条件的书籍。']" | Out-Null
         Invoke-Adb shell input keyevent 123 | Out-Null
         for ($index = 0; $index -lt $searchToken.Length; $index++) {
             Invoke-Adb shell input keyevent 67 | Out-Null
@@ -1263,48 +1263,43 @@ if ($null -ne $resolvedBook) {
         Invoke-Adb shell input keyevent 111 | Out-Null
         Wait-UiNode -XPath $bookXPath | Out-Null
 
-        foreach ($viewName in @('默认', '进度', '书名', '作者')) {
-            $viewXPath = "//node[@package='$package' and @class='android.widget.Button' and @text='$viewName' and @clickable='true']"
-            Assert-UiNodeTouchTarget -XPath $viewXPath
-            Invoke-UiNode -XPath $viewXPath
-            if ($viewName -eq '进度') {
-                Wait-UiNode -XPath "//node[@package='$package' and @text='在读']" | Out-Null
-                Wait-UiNode -XPath "//node[@package='$package' and @text='未开始']" | Out-Null
-                Start-Sleep -Seconds 2
-                Save-UiScreenshot -Name 'library-android-progress'
-            }
+        foreach ($sortName in @('进度', '作者', '书名')) {
+            $sortXPath = "//node[@package='$package' and @class='android.widget.Button' and @text='$sortName' and @clickable='true']"
+            Assert-UiNodeTouchTarget -XPath $sortXPath
+            Invoke-UiNode -XPath $sortXPath
+            Wait-UiNode -XPath $bookXPath | Out-Null
             Assert-AppHealthy -ExpectedProcessId $shelfLaunch.ProcessId
         }
 
-        $defaultViewXPath = "//node[@package='$package' and @class='android.widget.Button' and @text='默认' and @clickable='true']"
-        Invoke-UiNode -XPath $defaultViewXPath
         Wait-UiNode -XPath $bookXPath | Out-Null
         Start-Sleep -Seconds 2
         Save-UiScreenshot -Name 'library-android-default'
 
-        $selectXPath = "//node[@package='$package' and @class='android.widget.Button' and @text='选择' and @clickable='true']"
-        $selectAllXPath = "//node[@package='$package' and @class='android.widget.Button' and @text='全选' and @clickable='true']"
-        $cancelXPath = "//node[@package='$package' and @class='android.widget.Button' and @text='取消' and @clickable='true']"
+        $shelfButton = "//node[@package='$package' and @class='android.widget.Button' and @clickable='true']"
+        $selectXPath = "$shelfButton[(@text='选择' or @content-desc='选择')]"
+        $selectAllXPath = "$shelfButton[@text='全选']"
+        $doneXPath = "$shelfButton[(@text='完成' or @text='退出选择' or @content-desc='退出选择')]"
+        $expandSearchXPath = "$shelfButton[(@text='展开搜索' or @content-desc='展开搜索')]"
         Assert-UiNodeTouchTarget -XPath $selectXPath
         Invoke-UiNode -XPath $selectXPath
-        Wait-UiNode -XPath "//node[@package='$package' and @text='选择书籍']" | Out-Null
+        Assert-UiNodeTouchTarget -XPath $expandSearchXPath
+        Wait-UiNode -XPath "//node[@package='$package' and @text='已选 0 册']" | Out-Null
         Assert-UiNodeTouchTarget -XPath $selectAllXPath
         Invoke-UiNode -XPath $selectAllXPath
-        Wait-UiNode -XPath "//node[@package='$package' and @text='取消全选']" | Out-Null
-        Wait-UiNode -XPath "//node[@package='$package' and @text='已选择 1 本']" | Out-Null
-        Start-Sleep -Seconds 2
+        Wait-UiNode -XPath "$shelfButton[@text='取消全选']" | Out-Null
+        Wait-UiNode -XPath "//node[@package='$package' and @text='已选 1 册']" | Out-Null
         Save-UiScreenshot -Name 'library-android-selection'
-        Assert-UiNodeTouchTarget -XPath $cancelXPath
-        Invoke-UiNode -XPath $cancelXPath
+        Assert-UiNodeTouchTarget -XPath $doneXPath
+        Invoke-UiNode -XPath $doneXPath
         Wait-UiNode -XPath $selectXPath | Out-Null
 
         Invoke-UiNode -XPath $selectXPath
         Invoke-UiNode -XPath $selectAllXPath
-        $removeXPath = "//node[@package='$package' and @class='android.widget.Button' and @text='移出书架' and @clickable='true']"
+        $removeXPath = "$shelfButton[@text='移出']"
         Assert-UiNodeTouchTarget -XPath $removeXPath
         Invoke-UiNode -XPath $removeXPath
-        Invoke-UiNode -XPath "//node[@resource-id='android:id/button1' and @clickable='true']"
-        Wait-UiNode -XPath "//node[@package='$package' and @text='开始你的书架']" | Out-Null
+        Invoke-UiNode -XPath "$shelfButton[@text='移出书架']"
+        Wait-UiNode -XPath "//node[@package='$package' and @text='书架还没有藏书。']" | Out-Null
         Assert-AppHealthy -ExpectedProcessId $shelfLaunch.ProcessId
 
         $shelfLogs = Get-AthaPrivacyLogs -ProcessId $shelfLaunch.ProcessId

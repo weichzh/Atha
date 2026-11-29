@@ -4,7 +4,7 @@
     ArrowDown,
     ArrowUp,
     Check,
-    CheckSquare,
+    ChevronLeft,
     Heart,
     Image,
     LayoutGrid,
@@ -12,6 +12,7 @@
     Plus,
     RotateCcw,
     Search,
+    SquareCheckBig,
     Tag,
     Trash2,
     X,
@@ -89,12 +90,16 @@
   let searchQuery = $state("");
   let sort = $state<ShelfOrder>({ field: "title", reversed: false });
   let layout = $state<ShelfLayout>("grid");
-  const sortDirectionId = $props.id();
+  const componentId = $props.id();
+  const sortDirectionId = `${componentId}-sort`;
   const sortDirection = $derived.by(() => {
     const [, label, forward, reverse] = shelfSorts.find(([field]) => field === sort.field)!;
     return `${label}：${sort.reversed ? reverse : forward}`;
   });
+  const searchFieldId = `${componentId}-search`;
   let searchInput = $state<HTMLInputElement>();
+  let searchToggle = $state<HTMLButtonElement>();
+  let selectionSearchOpen = $state(false);
   let coverRevision = $state<Record<string, number>>({});
   let statusMessage = $state<string | null>(null);
 
@@ -105,6 +110,7 @@
   let recentDrawerOpen = $state(false);
 
   let selecting = $state(false);
+  const searchOpen = $derived(!selecting || selectionSearchOpen);
   let selectedIds = $state<ReadonlySet<string>>(new Set());
   let batchBusy = $state(false);
   let selectionToggle = $state<HTMLButtonElement>();
@@ -294,7 +300,11 @@
         }
         return false;
       }
-      exitSelection(true);
+      if (selectionSearchOpen && (source === "back" || document.activeElement?.closest(".search-pill"))) {
+        closeSelectionSearch();
+      } else {
+        exitSelection(true);
+      }
       return true;
     });
 
@@ -400,6 +410,26 @@
     selectedIds = new Set(selectedBooks.map((book) => book.id));
   });
 
+  function closeSelectionSearch() {
+    searchToggle?.focus({ preventScroll: true });
+    selectionSearchOpen = false;
+  }
+
+  async function toggleSelectionSearch() {
+    if (selectionSearchOpen) {
+      closeSelectionSearch();
+    } else {
+      selectionSearchOpen = true;
+      await tick();
+      if (selecting && selectionSearchOpen) searchInput?.focus({ preventScroll: true });
+    }
+  }
+
+  function clearSearchFromInput() {
+    searchQuery = "";
+    searchInput?.focus({ preventScroll: true });
+  }
+
   function enterSelection(book?: LibraryBook, trigger?: HTMLElement) {
     if (!selecting) {
       selectionOrigin = trigger;
@@ -411,6 +441,7 @@
 
   function exitSelection(restoreFocus = false) {
     selecting = false;
+    selectionSearchOpen = false;
     onSelectingChange(false);
     selectedIds = new Set();
     const origin = selectionOrigin;
@@ -638,7 +669,7 @@
 <main
   class="library-shell"
   class:selecting
-  class:has-resume={!selecting && recentEntries.length > 0}
+  class:has-resume={recentEntries.length > 0}
   bind:this={pageEl}
   aria-label="书架"
   aria-busy={loading || batchBusy}
@@ -647,71 +678,84 @@
     <div class="drop-scrim glass-popover" role="status">松开鼠标，立即导入书籍至书架</div>
   {/if}
   <header class="shelf-header">
-    {#if selecting}
-      <div class="selection-header" role="toolbar" aria-label="批量选择">
-        <button type="button" class="pill-btn select-trigger" disabled={loading || batchBusy || filteredEntries.length === 0}
-          onclick={toggleSelectAll}>
-          <CheckSquare size={15} />{allFilteredSelected ? "取消全选" : "全选"}
-        </button>
-        <span class="selection-count tabular" aria-live="polite">已选 {selectedBooks.length} 册</span>
-        <button type="button" class="accent-btn select-trigger" aria-label="退出选择" disabled={batchBusy}
-          onclick={() => exitSelection(true)}>完成</button>
-      </div>
-    {:else}
+    <div class="shelf-tools" role={selecting ? "toolbar" : undefined} aria-label={selecting ? "批量选择" : undefined}>
       <div class="header-titles">
         <div class="shelf-title-group"><h1>书架</h1><span class="shelf-count tabular">{entries.length} 册</span></div>
-        <button type="button" class="accent-btn import-btn" onclick={handleImport}>
-          <Plus size={16} />
-          <span>导入</span>
-        </button>
-      </div>
-    {/if}
-
-    <div class="find-bar">
-      <div class="well-input search-pill">
-        <Search size={16} strokeWidth={1.8} class="search-icon" />
-        <input
-          type="search"
-          aria-label="搜索书名、作者、标签或系列"
-          placeholder="搜索藏书…"
-          bind:value={searchQuery}
-          bind:this={searchInput}
-        />
-        {#if searchQuery}
+        <div class="bar-controls">
           <button
             type="button"
-            class="clear-search"
-            aria-label="清空搜索"
-            onclick={() => (searchQuery = "")}
+            class="icon-btn shelf-layout-toggle"
+            aria-label={layout === "grid" ? "清单列表" : "封面网格"}
+            title={layout === "grid" ? "切换清单列表" : "切换封面网格"}
+            onclick={() => (layout = layout === "grid" ? "list" : "grid")}
           >
-            <X size={14} />
+            {#if layout === "grid"}<LayoutGrid size={17} />{:else}<List size={17} />{/if}
           </button>
-        {/if}
+
+          <button
+            type="button"
+            class="select-trigger"
+            class:icon-btn={!selecting}
+            class:accent-btn={selecting}
+            aria-label={selecting ? "退出选择" : "选择"}
+            title={selecting ? "完成选择" : "选择书籍"}
+            disabled={loading || batchBusy}
+            bind:this={selectionToggle}
+            onclick={() => selecting ? exitSelection(true) : enterSelection()}
+          >
+            {#if selecting}完成{:else}<SquareCheckBig size={18} />{/if}
+          </button>
+        </div>
       </div>
 
-      <div class="bar-controls">
-        <button
-          type="button"
-          class="icon-btn shelf-layout-toggle"
-          aria-label={layout === "grid" ? "清单列表" : "封面网格"}
-          title={layout === "grid" ? "切换清单列表" : "切换封面网格"}
-          onclick={() => (layout = layout === "grid" ? "list" : "grid")}
-        >
-          {#if layout === "grid"}<List size={17} />{:else}<LayoutGrid size={17} />{/if}
-        </button>
+      <div class="find-bar">
+        <div class="well-input search-pill" class:search-open={searchOpen} class:has-query={Boolean(searchQuery.trim())}>
+          {#if selecting}
+            <button
+              type="button"
+              class="icon-btn search-toggle"
+              aria-label={searchOpen ? "收起搜索" : "展开搜索"}
+              aria-expanded={searchOpen}
+              aria-controls={searchFieldId}
+              title={searchOpen ? "收起搜索" : "展开搜索"}
+              bind:this={searchToggle}
+              onclick={toggleSelectionSearch}
+            >
+              {#if searchOpen}<ChevronLeft size={18} />{:else}<Search size={17} />{/if}
+            </button>
+          {:else}
+            <span class="search-mark" aria-hidden="true"><Search size={16} strokeWidth={1.8} /></span>
+          {/if}
+          <div class="search-field" id={searchFieldId} inert={!searchOpen}>
+            <input
+              type="search"
+              aria-label="搜索书名、作者、标签或系列"
+              placeholder="搜索藏书…"
+              bind:value={searchQuery}
+              bind:this={searchInput}
+            />
+            {#if searchQuery}
+              <button type="button" class="icon-btn clear-search" aria-label="清空搜索" onclick={clearSearchFromInput}>
+                <X size={14} />
+              </button>
+            {/if}
+          </div>
+        </div>
 
-        <button
-          type="button"
-          class="pill-btn select-trigger"
-          class:active-accent={selecting}
-          aria-pressed={selecting}
-          disabled={loading || batchBusy}
-          bind:this={selectionToggle}
-          onclick={() => selecting ? exitSelection(true) : enterSelection()}
-        >
-          <span>{selecting ? "取消" : "选择"}</span>
-        </button>
-
+        {#if selecting}
+          <div class="selection-scope">
+            <button type="button" class="pill-btn select-all"
+              disabled={loading || batchBusy || filteredEntries.length === 0}
+              onclick={toggleSelectAll}
+            >{allFilteredSelected ? "取消全选" : "全选"}</button>
+            <span class="selection-count tabular" role="status">已选 {selectedBooks.length} 册</span>
+          </div>
+        {:else}
+          <button type="button" class="accent-btn import-btn" onclick={handleImport}>
+            <Plus size={16} />
+            <span>导入</span>
+          </button>
+        {/if}
       </div>
     </div>
 
@@ -1026,18 +1070,19 @@
     pointer-events: none;
   }
 
-  .shelf-header {
+  .shelf-header,
+  .shelf-tools {
     display: flex;
     flex-direction: column;
     gap: 12px;
-    margin-bottom: 18px;
   }
+
+  .shelf-header { margin-bottom: 18px; }
 
   .library-shell.selecting .shelf-header {
     position: sticky;
     top: var(--safe-area-top);
     z-index: 30;
-    padding-block: 6px;
     background: var(--bg-canvas);
   }
 
@@ -1064,71 +1109,108 @@
   }
 
   .search-pill {
-    flex: 1;
+    /* Animate only the free space on this row; the following rows never reflow vertically. */
+    flex: 0 0 44px;
     min-width: 0;
     display: flex;
     align-items: center;
-    gap: 10px;
     height: 44px;
-    padding: 0 12px;
   }
+
+  .search-pill.search-open { flex-grow: 1; }
 
   .search-pill:focus-within {
     background: var(--bg-well-hover);
     box-shadow: none;
   }
 
-  .search-pill input:focus-visible {
-    outline-offset: 2px;
-  }
-
-  .search-pill :global(.search-icon) {
-    color: var(--ink-muted);
-    flex: none;
-  }
-
-  .search-pill input {
-    width: 100%;
-    min-width: 0;
-    font-size: 14px;
-  }
-
-  .search-pill input::placeholder {
-    color: var(--ink-muted);
-  }
-
+  .search-mark,
+  .search-toggle,
   .clear-search {
-    width: 24px;
-    height: 24px;
-    border-radius: 999px;
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    color: var(--ink-muted);
+    flex: 0 0 44px;
+    height: 44px;
+    color: var(--ink-secondary);
   }
 
-  .clear-search:hover {
-    background: var(--bg-well-hover);
-    color: var(--ink-primary);
+  .search-toggle:focus-visible,
+  .clear-search:focus-visible {
+    outline-offset: -3px;
   }
 
-  .bar-controls {
+  .search-pill:has(input:focus-visible) :is(.search-mark, .search-toggle),
+  .search-pill.has-query:not(.search-open) .search-toggle {
+    border-radius: var(--radius-pill);
+    background: var(--accent-soft);
+    color: var(--accent);
+  }
+
+  .search-field {
+    display: flex;
+    align-items: center;
+    flex: 1;
+    min-width: 0;
+    opacity: 0;
+    overflow: hidden;
+  }
+
+  .search-open .search-field { opacity: 1; }
+
+  .search-field input {
+    flex: 1;
+    min-width: 0;
+    height: 44px;
+    padding: 0 8px 0 0;
+    font-size: 14px;
+  }
+
+  .search-field input::placeholder { color: var(--ink-muted); }
+  .search-field input::-webkit-search-cancel-button { appearance: none; }
+  .search-field input:focus-visible { outline: none; }
+
+  @media (forced-colors: active) {
+    .search-field input:focus-visible { outline: 2px solid Highlight; outline-offset: -3px; }
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .search-pill {
+      transition: flex-grow 180ms var(--ease-smooth), background-color 180ms var(--ease-smooth);
+    }
+    .search-field { transition: opacity 150ms var(--ease-smooth); }
+  }
+
+  .bar-controls,
+  .selection-scope {
     display: flex;
     flex: none;
     align-items: center;
-    gap: 6px;
+    gap: 8px;
   }
+
+  .selection-scope { white-space: nowrap; }
 
   .shelf-layout-toggle,
   .select-trigger,
+  .select-all,
   .import-btn {
     min-width: 44px;
     min-height: 44px;
   }
 
-  .shelf-layout-toggle {
+  .shelf-layout-toggle,
+  .select-trigger.icon-btn {
     background: var(--bg-well);
   }
+
+  .shelf-layout-toggle:hover:not(:disabled),
+  .select-trigger.icon-btn:hover:not(:disabled) {
+    background: var(--bg-well-hover);
+  }
+
+  .select-trigger { padding-inline: 8px; }
+  .select-all { padding-inline: 10px; }
 
   .shelf-title-group {
     display: flex;
@@ -1140,16 +1222,6 @@
     font-size: 12px;
     color: var(--ink-secondary);
   }
-
-  .selection-header {
-    display: grid;
-    grid-template-columns: 1fr auto 1fr;
-    align-items: center;
-    gap: 8px;
-  }
-
-  .selection-header button:first-child { justify-self: start; }
-  .selection-header button:last-child { justify-self: end; }
 
   .sort-strip {
     display: flex;
@@ -1207,11 +1279,6 @@
     overflow: hidden;
     clip-path: inset(50%);
     white-space: nowrap;
-  }
-
-  :global(.pill-btn.active-accent) {
-    background: var(--accent-soft);
-    color: var(--accent);
   }
 
   .search-feedback {
@@ -1466,7 +1533,11 @@
     background: var(--bg-glass-strong);
   }
 
-  .selection-count { font-weight: 600; white-space: nowrap; }
+  .selection-count {
+    color: var(--ink-secondary);
+    font-size: 13px;
+    font-weight: 600;
+  }
 
   .selection-hint {
     padding: 0 8px;
@@ -1600,7 +1671,7 @@
 
   @media (max-width: 899px) {
     .library-shell {
-      padding: 14px 16px 104px;
+      padding: 14px 16px max(104px, calc(96px + var(--safe-area-bottom)));
     }
 
     .shelf-section { margin-top: 14px; }
@@ -1611,15 +1682,9 @@
       font-size: 26px;
     }
 
-    .select-trigger { padding: 0 10px; }
-
     .book-grid {
       grid-template-columns: repeat(var(--shelf-mobile-cols), minmax(0, 1fr));
       gap: 18px 12px;
-    }
-
-    .library-shell.selecting {
-      padding-bottom: calc(96px + var(--safe-area-bottom));
     }
 
     .shelf-actions {
@@ -1645,7 +1710,7 @@
     }
 
     .library-shell.has-resume {
-      padding-bottom: 164px;
+      padding-bottom: max(164px, calc(96px + var(--safe-area-bottom)));
     }
   }
 </style>

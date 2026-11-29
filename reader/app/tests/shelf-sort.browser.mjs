@@ -66,6 +66,10 @@ async function exercise(browser, url, width, captures) {
         await session.detach();
       }
       await page.getByRole("button", { name: "选择", exact: true }).focus();
+      for (const control of [page.getByRole("searchbox"), page.getByRole("button", { name: "导入", exact: true })]) {
+        await page.keyboard.press("Tab");
+        assert.ok(await control.evaluate(el => el === document.activeElement));
+      }
       for (const label of labels) {
         await page.keyboard.press("Tab");
         assert.ok(await option(page, label).evaluate((el) => el === document.activeElement));
