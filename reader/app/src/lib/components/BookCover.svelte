@@ -9,11 +9,12 @@
     percent?: number | null;
     compact?: boolean;
     preview?: boolean;
+    shelfShadow?: boolean;
     showFavorite?: boolean;
     coverRevision?: number;
   }
 
-  let { book, index, percent = null, compact = false, preview = false, coverRevision = 0, showFavorite = true }: Props = $props();
+  let { book, index, percent = null, compact = false, preview = false, shelfShadow = false, coverRevision = 0, showFavorite = true }: Props = $props();
 
   let imageRatio = $state<number | null>(null);
   let imageFailed = $state(false);
@@ -31,7 +32,7 @@
 </script>
 
 <div class="cover-stage" class:compact class:preview data-tone={tone}>
-  <div class="cover-art" style:--cover-ratio={imageRatio ?? 5 / 7}>
+  <div class="cover-art" class:shelf-shadow={shelfShadow && !preview} style:--cover-ratio={imageRatio ?? 5 / 7}>
     {#if src && !imageFailed}
       <img
         {src}
@@ -99,6 +100,19 @@
     aspect-ratio: var(--cover-ratio);
     background: var(--bg-elevated);
     box-shadow: var(--shadow-book);
+  }
+
+  /* Keep the light on the artwork so its opening clone starts with the same shadow. */
+  .cover-art.shelf-shadow {
+    box-shadow:
+      1px 2px 2px -1px var(--shelf-cover-contact-ink),
+      3px 4px 4px -2px var(--shelf-cover-cast-ink);
+  }
+
+  .compact .cover-art.shelf-shadow {
+    box-shadow:
+      1px 1.5px 2px -0.5px var(--shelf-cover-contact-ink),
+      2px 2px 3px -1.5px var(--shelf-cover-cast-ink);
   }
 
   .preview { min-height: 0; justify-content: center; align-items: center; }
