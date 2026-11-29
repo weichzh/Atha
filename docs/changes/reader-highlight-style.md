@@ -36,7 +36,7 @@ none
 
 ## Checks
 
-前端类型、构建、定向单测、现有 Chromium 标注浏览器入口和候选基底工作流门。若本机已装 Chrome 114，用同一产物复验。Linux 原生、GitHub 独立审查由父任务继续。
+前端类型、构建、定向单测、现有 Chromium 标注浏览器入口和候选基底工作流门。Linux 用 `mise run reader:verify -- highlights --application "$app"` 消费 `linux:run -- --build-only` 保留的候选。
 
 ## Iteration Control
 
@@ -67,9 +67,9 @@ none
 
 ## Review
 
-待独立审查。
+交 GitHub Codex 独立审查。
 
 ## Evidence And Residual Risks
 
 - 本机可用的 Chromium 为 149、153 和 158，未找到 Chrome 114 可执行文件。旧 WebView 的故障与默认字面色证据见[标注绘制记录](reader-annotation-rendering.md)；本轮新增样式仍应在实际目标上对照像素。
-- 真壳最小判据：沿用[公开 Markdown](../../reader/app/tests/fixtures/atha-clipboard.md)或原创 EPUB，先以旧样式记录标注过的同一原文框，再选青绿／清晰。面板关掉且原生选择已收起后，检查仅该原文的底色改变、文字仍可读且可点击；切暗色、离书重开后用同一处复核。Linux WebKitGTK、PCT-AL10 与 Windows WebView2 的结果分别登记。
+- Linux WebKitGTK / Wayland 在原创 EPUB 的同一可见原文框比较截图：默认暖黄主色 RGB 为 (70, 57, 34)，切到青绿／清晰后为 (43, 85, 70)，刷新后仍为后者；页码、Locator 和原文框坐标不变，AppLog 隐私通过。先刷新清掉用于定位的临时搜索高亮，再对比存储的标注；两个场景探针调整后都复用同一构建。命中与像素收据见 `artifacts/local/audits/reader-highlight-style/native/`。PCT-AL10 和 Windows WebView2 未检。
