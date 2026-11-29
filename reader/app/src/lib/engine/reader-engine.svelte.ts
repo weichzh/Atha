@@ -847,7 +847,7 @@ export class ReaderEngine {
         if (this.disposed) return;
         this.readerState.activateShelfReading();
         this.statistics.setStable(true);
-        if (!this.initialJumpLocated) this.showToast("未找到原文位置，可返回阅读记忆查看历史快照");
+        if (!this.initialJumpLocated) this.showToast("未找到原文位置，可返回记忆查看历史快照");
       }
 
       this.readerState.scheduleProgress(false, false, null);

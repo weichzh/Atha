@@ -15,7 +15,7 @@ description: 现代极简书房无框线前端的代码位置、结构、尺寸�
 | `reader/app/src/lib/components/NavRail.svelte`                                                              | 悬浮玻璃左侧导航轨（>= 900 px）与贴底的图标加标签导航（< 900 px）                                       |
 | `reader/app/src/lib/components/LibraryView.svelte`、`BookCover.svelte`                                      | 无框线书架、双向排序与搜索、网格/清单、崩溃恢复、拖放导入与桌面单书菜单                                 |
 | `reader/app/src/lib/components/RecentReadingDrawer.svelte`                                                  | 最近在读浮动按钮、原生模态抽屉、把手手势与开书时原位保留封面                                            |
-| `reader/app/src/lib/components/MemoryView.svelte`、`SnapshotPreview.svelte`                                 | 跨书阅读记忆中心：全文检索、最近阅读投影、安全跳回原书与历史快照预览                                    |
+| `reader/app/src/lib/components/MemoryView.svelte`、`SnapshotPreview.svelte`                                 | 记忆：全文检索、密度切换、筛选排序、选择复制、最近翻阅与原文／快照                                      |
 | `reader/app/src/lib/components/AppSettingsView.svelte`、`ConfirmDialog.svelte`                              | 分组设置、应用外观、全书阅读默认重置、离线词典与完整 `.atha-data` 备份/恢复/存储分类统计                |
 | `reader/app/src/lib/components/ReaderView.svelte`                                                           | 经典与极简阅读控件、独立进度浮层、`directory` 目录/书签/搜索工作区与快捷键响应                          |
 | `reader/app/src/lib/components/NotesWorkspace.svelte`、`MessageComposer.svelte`、`MessageActionMenu.svelte` | 竖屏两页/横屏 `A+B` / `A+B+C` 笔记对话工作区、按需 Tiptap/Markdown 输入器与 `@floating-ui/dom` 消息菜单 |
@@ -61,7 +61,7 @@ tauri://localhost/index.html?manifest=...&state=...（或打开书籍后切换�
 ## 手工调整入口
 
 - **颜色与动效 Token**：`reader/app/src/styles/tokens.css` 与 `book-theme.css`；`library.test.ts` 检查 `app.css` 等功能样式保持零硬编码颜色字面量；
-- **深色应用壳**：「黑曜石暗色」在书架、阅读记忆和设置使用石墨表面、暖铜强调和不透明导航；导航尺寸和阅读正文配色不随应用壳色板改变。
+- **深色应用壳**：「黑曜石暗色」在书架、记忆和设置使用石墨表面、暖铜强调和不透明导航；导航尺寸和阅读正文配色不随应用壳色板改变。
 - **应用壳与阅读外围 UI**：`reader/app/src/styles/app.css` 及对应组件 scoped `<style>`；
 - **书内正文排版**：`reader/app/src/styles/book-reader.css`（及静态模板回退 `reader/atha-reader.css`）；
 - **交互原语**：统一使用 `bits-ui@2.22.0`（Dialog / AlertDialog / Popover / Select / Slider / Switch）与 `@floating-ui/dom@1.8.0`、按需加载 Tiptap 与 CodeMirror 6，不引入 Tailwind CSS。
@@ -76,7 +76,7 @@ tauri://localhost/index.html?manifest=...&state=...（或打开书籍后切换�
 - 设置：桌面同时显示可搜索分组与当前设置，窄屏在列表与子页间切换；返回保留查询、位置和进入按钮的焦点。数据操作仍以原确认和备份适配器为准。
 - 阅读控件：经典底栏是目录、笔记、进度、日夜和样式；进度入口打开翻页、进度滑杆和阅读统计。极简顶栏是返回、章节与三点菜单，底栏是切章与进度。沉浸栏显示章节、时间、页码和可读到的 Android 电量。分页下拉可预览书签，极简分页可上滑打开笔记。
 - 应用设置：分组卡片显示当前值，按需展开搜索。窄屏进入独立子页，返回恢复搜索与入口焦点；桌面并列展示。全局控件样式和分页动效不改变某本书的连续滚动。
-- 阅读记忆：同文档返回或恢复历史页面时按原查询重读书架与消息；只有当前请求能更新结果。读取失败可保留查询重试。
+- 记忆：工具槽与书架对齐，搜索保留原生输入法信号，选择时可收起再展开。按消息身份选择当前结果，复制原文和笔记／回复；失败不清除选择。同文档返回或恢复历史页面时按原条件重读书架与消息。只有当前请求能更新检索或快照结果；读取失败保留条件以便重试。
 - Android：书架、阅读控件和浮层使用宿主给出的同一安全区。软键盘由宿主避让；收起仅让搜索失焦，不清查询。正文选区让 Atha 菜单接管时保留原生手柄，编辑器菜单保持平台行为。
 - 正文复制：`SelectionPill.svelte` 在复制按钮的主指针按下时保留选区，在 click 时由 `ReaderEngine` 读取当前正文 Range 的原样字符串。写入成功后只清除仍匹配的选区；写入失败保留选区以便重试。查词、标注与引用仍按各自的文本契约处理。
 - 笔记对话：原文在先，排版工具按需展开；窄屏的笔记列表与对话使用同一底部面板。桌面紧凑可视化编辑可用 Enter 发送，触控、Markdown 或展开编辑器中 Enter 保留换行。

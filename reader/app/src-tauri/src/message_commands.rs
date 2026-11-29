@@ -3,8 +3,9 @@ use std::time::Instant;
 use atha_backend::messages::{
     ConversationView, CreatedMessage, CreatedRevision, CreatedRoot, CreatedSource, EditionInput,
     LegacyImport, LegacyImportResult, MessageError, MessageRelationships, MessageSearch,
-    MessageSearchHit, ReadingMemoryHit, ReplyDraft, ReselectDraft, RevisionView, RichTextInput,
-    RootMessageDraft, RootMessageView, SnapshotResourceData, SourceCaptureView,
+    MessageSearchHit, ReadingMemoryFilter, ReadingMemoryHit, ReadingMemorySort, ReplyDraft,
+    ReselectDraft, RevisionView, RichTextInput, RootMessageDraft, RootMessageView,
+    SnapshotResourceData, SourceCaptureView,
 };
 use tauri::{AppHandle, State, WebviewWindow};
 use tauri_plugin_dialog::DialogExt;
@@ -19,12 +20,14 @@ pub(crate) async fn reading_memory_search(
     window: WebviewWindow,
     runtime: State<'_, ReaderRuntime>,
     query: String,
+    filter: Option<ReadingMemoryFilter>,
+    sort: Option<ReadingMemorySort>,
 ) -> Result<Vec<ReadingMemoryHit>, String> {
     require_library_window(&window)?;
     let _operation = begin_local_data_operation(&runtime)?;
     runtime
         .messages
-        .reading_memory_search(&query)
+        .reading_memory_search_with(&query, filter.unwrap_or_default(), sort.unwrap_or_default())
         .map_err(message_error("reading-memory-search"))
 }
 

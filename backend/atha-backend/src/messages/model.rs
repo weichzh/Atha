@@ -263,6 +263,23 @@ pub struct MessageSearchHit {
     pub text: String,
 }
 
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ReadingMemoryFilter {
+    #[default]
+    All,
+    Annotation,
+    Conversation,
+}
+
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ReadingMemorySort {
+    #[default]
+    Relevance,
+    Recent,
+}
+
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ReadingMemoryHit {

@@ -375,7 +375,7 @@
           <section class="settings-block">
             <div class="block-head">
               <h2 id="current-setting-heading">应用外观</h2>
-              <span class="scope-tag">作用域：书架、阅读记忆与设置界面</span>
+              <span class="scope-tag">作用域：书架、记忆与设置界面</span>
             </div>
             <p class="block-desc">决定书房工具界面的明暗呈现，不会覆盖书籍正文内的日间 / 纸色 / 夜间主题。</p>
 

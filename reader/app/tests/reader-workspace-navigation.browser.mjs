@@ -30,7 +30,7 @@ async function progress(page) {
   return page.evaluate(key => JSON.parse(JSON.parse(localStorage.getItem(key)).locator).start, progressKey);
 }
 
-async function verifyAtWidth(browser, url, width, height, threePanes) {
+async function verifyAtWidth(browser, url, width, height, threePanes, verifyReturnRefresh = false) {
   // Keep the real pane outros: a read just after a Svelte update may see a transitioning flex box.
   const page = await browser.newPage({ viewport: { width, height } });
   const regionA = page.locator(".region-a");
@@ -53,7 +53,7 @@ async function verifyAtWidth(browser, url, width, height, threePanes) {
       body: `<html xmlns="http://www.w3.org/1999/xhtml"><head><title>渡口手记</title></head><body>${[...before, quote, ...after].map(text => `<p>${text}</p>`).join("")}</body></html>`,
     }));
     await page.goto(url);
-    await page.getByRole("tab", { name: "阅读记忆" }).click();
+    await page.getByRole("tab", { name: "记忆" }).click();
     await page.getByRole("heading", { name: "最近记忆片段" }).waitFor();
     const sourceLocator = await page.evaluate(({ quote, note, offset, progressKey }) => {
       const key = "atha.demo.messages.v1";
@@ -76,6 +76,12 @@ async function verifyAtWidth(browser, url, width, height, threePanes) {
     await page.locator(".hit-row").filter({ hasText: note }).getByRole("button", { name: "跳回原书" }).click();
     await page.waitForSelector(".reader-root[data-screen-ready=true] .pane-c");
     await thread.getByText(quote, { exact: true }).waitFor();
+    const newReply = `${note}，我在退潮时确认了第二次。`;
+    if (verifyReturnRefresh) {
+      await thread.locator(".ProseMirror").fill(newReply);
+      await thread.locator(".send-btn").click();
+      await thread.locator(".message-node").getByText(newReply, { exact: true }).waitFor();
+    }
 
     const medium = width >= 800 && !threePanes;
     if (medium) {
@@ -166,6 +172,10 @@ async function verifyAtWidth(browser, url, width, height, threePanes) {
     assert.deepEqual(errors, []);
     assert.equal(await page.evaluate(() => window.__athaHandleBack()), true);
     await page.locator(".memory-shell").getByText(note, { exact: true }).waitFor();
+    if (verifyReturnRefresh) {
+      await page.locator(".memory-shell").getByText(newReply, { exact: true }).waitFor();
+      assert.equal(await page.locator(".memory-shell").getByRole("searchbox").inputValue(), note);
+    }
   } finally {
     await page.close();
   }
@@ -175,4 +185,9 @@ export async function verifyReaderWorkspaceNavigation(browser, url) {
   for (const [width, height, threePanes] of [[1000, 713, false], [360, 713, false], [1400, 1100, false], [1400, 900, true]]) {
     await verifyAtWidth(browser, url, width, height, threePanes);
   }
+}
+
+// The memory slice reuses the real original-passage assertion at one target width.
+export function verifyReadingMemoryJump(browser, url) {
+  return verifyAtWidth(browser, url, 360, 713, false, true);
 }

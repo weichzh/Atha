@@ -6,9 +6,9 @@ use std::{
 };
 
 use atha_backend::messages::{
-    EditionInput, LegacyAnnotationInput, LegacyImport, MessageSearch, MessageStore, ReplyDraft,
-    ReselectDraft, RichTextInput, RootMessageDraft, SnapshotResourceInput, SourceAnchorInput,
-    SourceSnapshotInput,
+    EditionInput, LegacyAnnotationInput, LegacyImport, MessageSearch, MessageStore,
+    ReadingMemoryFilter, ReadingMemorySort, ReplyDraft, ReselectDraft, RichTextInput,
+    RootMessageDraft, SnapshotResourceInput, SourceAnchorInput, SourceSnapshotInput,
 };
 use sha2::{Digest, Sha256};
 use zip::{CompressionMethod, ZipArchive, ZipWriter, write::SimpleFileOptions};
@@ -845,6 +845,7 @@ fn reading_memory_recent_limits_and_orders_only_visible_messages_with_a_root_anc
     let visible = create_root();
     let older = reply_to(&visible);
     let mut tied_ids: Vec<_> = (0..200).map(|_| reply_to(&visible).message_id).collect();
+    let older_annotation = create_root();
     let deleted_reply = reply_to(&visible);
     store
         .delete(&deleted_reply.message_id, &deleted_reply.revision_id)
@@ -868,6 +869,7 @@ fn reading_memory_recent_limits_and_orders_only_visible_messages_with_a_root_anc
     connection
         .execute(
             "UPDATE message SET updated_at_ms = ?1 + CASE
+                WHEN lower(hex(id)) = ?5 THEN -2
                 WHEN deleted_at_ms IS NOT NULL OR lower(hex(conversation_id)) <> ?2 THEN 3
                 WHEN lower(hex(id)) = ?3 THEN 2
                 WHEN lower(hex(id)) = ?4 THEN -1
@@ -878,6 +880,7 @@ fn reading_memory_recent_limits_and_orders_only_visible_messages_with_a_root_anc
                 visible.conversation_id,
                 visible.message_id,
                 older.message_id,
+                older_annotation.message_id,
             ],
         )
         .expect("set deterministic fixture times");
@@ -909,6 +912,39 @@ fn reading_memory_recent_limits_and_orders_only_visible_messages_with_a_root_anc
             && hit.canonical_locator == source.canonical_locator
             && hit.updated_at < recent[0].updated_at
     }));
+    for query in ["", "几", source.selected_text.as_str()] {
+        let annotation_ids: Vec<_> = store
+            .reading_memory_search_with(
+                query,
+                ReadingMemoryFilter::Annotation,
+                ReadingMemorySort::Recent,
+            )
+            .expect("filter before the result limit")
+            .into_iter()
+            .map(|hit| hit.message_id)
+            .collect();
+        assert_eq!(
+            annotation_ids,
+            [
+                visible.message_id.clone(),
+                older_annotation.message_id.clone()
+            ]
+        );
+    }
+    let conversation_hits = store
+        .reading_memory_search_with(
+            "",
+            ReadingMemoryFilter::Conversation,
+            ReadingMemorySort::Relevance,
+        )
+        .expect("select replies even with a source-only root");
+    assert_eq!(
+        conversation_hits
+            .into_iter()
+            .map(|hit| hit.message_id)
+            .collect::<Vec<_>>(),
+        tied_ids
+    );
 }
 
 #[test]
@@ -991,6 +1027,31 @@ fn reading_memory_search_projects_cross_book_results_and_excludes_tombstones() {
         .expect("literal short search");
     assert_eq!(escaped_hits.len(), 1);
     assert_eq!(escaped_hits[0].message_id, first.message_id);
+
+    rusqlite::Connection::open(root.0.join("Messages/Messages.sqlite3"))
+        .expect("open fixture")
+        .execute(
+            "UPDATE message SET updated_at_ms = (SELECT max(updated_at_ms) + 1 FROM message)
+             WHERE lower(hex(id)) = ?1",
+            [&reply.message_id],
+        )
+        .expect("make the lower relevance reply newest");
+    let relevant = store
+        .reading_memory_search_with(
+            "共同记忆",
+            ReadingMemoryFilter::Conversation,
+            ReadingMemorySort::Relevance,
+        )
+        .expect("filter without changing FTS order");
+    assert_eq!(relevant[0].message_id, other.message_id);
+    let newest = store
+        .reading_memory_search_with(
+            "共同记忆",
+            ReadingMemoryFilter::Conversation,
+            ReadingMemorySort::Recent,
+        )
+        .expect("sort FTS matches by recency");
+    assert_eq!(newest[0].message_id, reply.message_id);
 
     store
         .delete(&other.message_id, &other.revision_id)

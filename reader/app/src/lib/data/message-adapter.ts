@@ -10,7 +10,9 @@ import {
   type MessageSearchHit,
   type MessageView,
   type ReadingMemoryClient,
+  type ReadingMemoryFilter,
   type ReadingMemoryHit,
+  type ReadingMemorySort,
   type ReplyDraft,
   type ReselectDraft,
   type RevisionView,
@@ -446,7 +448,7 @@ const demoMessageClient: MessageClient = {
 };
 
 const demoReadingMemoryClient: ReadingMemoryClient = {
-  async search(query: string): Promise<ReadingMemoryHit[]> {
+  async search(query: string, filter?: ReadingMemoryFilter, sort?: ReadingMemorySort): Promise<ReadingMemoryHit[]> {
     const store = loadStore();
     const recentQuery = isReadingMemoryRecentQuery(query);
     const q = recentQuery ? "" : query.trim().toLocaleLowerCase();
@@ -461,6 +463,8 @@ const demoReadingMemoryClient: ReadingMemoryClient = {
       };
       for (const msg of conv.messages) {
         if (msg.deleted) continue;
+        if (filter === "annotation" && (msg.id !== root.id || msg.kind !== "source-only")) continue;
+        if (filter === "conversation" && msg.kind !== "text") continue;
         const haystack = `${edition.title}\n${edition.authors.join(" ")}\n${root.source.selectedText}\n${msg.text}`.toLocaleLowerCase();
         if (recentQuery || (q.length > 0 && haystack.includes(q))) {
           hits.push({
@@ -472,7 +476,7 @@ const demoReadingMemoryClient: ReadingMemoryClient = {
             authors: edition.authors,
             section: root.source.section,
             selectedText: root.source.selectedText,
-            text: msg.text || "（仅高亮标注）",
+            text: msg.text,
             canonicalLocator: root.source.canonicalLocator,
             updatedAt: msg.updatedAt,
           });
@@ -481,7 +485,7 @@ const demoReadingMemoryClient: ReadingMemoryClient = {
     }
     return hits.sort((a, b) => {
       const byTime = b.updatedAt - a.updatedAt;
-      if (byTime || !recentQuery || a.messageId === b.messageId) return byTime;
+      if (byTime || (!recentQuery && sort !== "recent") || a.messageId === b.messageId) return byTime;
       return a.messageId < b.messageId ? -1 : 1;
     }).slice(0, 200);
   },
