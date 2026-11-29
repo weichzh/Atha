@@ -18,10 +18,13 @@ use atha_backend::{
     reader::{
         dictionary::LocalDictionaries,
         epub::READER_MANIFEST,
-        library::{LibraryError, LocalLibrary},
+        library::{
+            LibraryBook, LibraryError, LocalLibrary, ShelfGroupChange, ShelfGroups,
+            ShelfRegistration,
+        },
     },
 };
-use serde_json::Value;
+use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use zip::{CompressionMethod, ZipArchive, ZipWriter, write::SimpleFileOptions};
 
@@ -965,6 +968,352 @@ fn private_dictionary_round_trip_stays_content_free() {
     destination_data
         .finish_restore(&pending.token)
         .expect("finish dictionary restore");
+}
+
+const GROUPS_ENTRY: &str = "Library/ShelfGroups.v1";
+
+fn shelf_target(book: &LibraryBook) -> ShelfRegistration {
+    ShelfRegistration {
+        id: book.id.clone(),
+        registration: book.registration.clone(),
+    }
+}
+
+fn shelf_group(library: &LocalLibrary, name: &str) -> String {
+    let result = library
+        .change_shelf_groups(ShelfGroupChange::Create { name: name.into() })
+        .unwrap();
+    result.groups.last().unwrap().id.clone()
+}
+
+fn move_to_shelf_group(
+    library: &LocalLibrary,
+    group: Option<&str>,
+    books: &[&LibraryBook],
+) -> Result<ShelfGroups, LibraryError> {
+    library.change_shelf_groups(ShelfGroupChange::Move {
+        group_id: group.map(str::to_owned),
+        books: books.iter().map(|book| shelf_target(book)).collect(),
+    })
+}
+
+fn stage_shelf_fixture(
+    root: &TestRoot,
+    library: &LocalLibrary,
+    title: &str,
+) -> (PathBuf, LibraryBook) {
+    let source = root.path().join(format!("{title}.txt"));
+    fs::write(&source, format!("{title}\n\n原创公开夹具。\n")).unwrap();
+    let book = library.stage_with_title_hint(&source, Some(title)).unwrap();
+    (source, book)
+}
+
+#[test]
+fn shelf_groups_persist_and_validate_the_whole_batch_before_publish() {
+    let root = TestRoot::new("shelf-groups-atomic");
+    let mut library = LocalLibrary::open(root.path()).unwrap();
+    let (_, a) = stage_shelf_fixture(&root, &library, "甲");
+    let (_, b) = stage_shelf_fixture(&root, &library, "乙");
+    let group = shelf_group(&library, "  待读  ");
+    let empty = shelf_group(&library, "精读");
+    let before = move_to_shelf_group(&library, Some(&group), &[&a, &b]).unwrap();
+    let path = root.path().join(GROUPS_ENTRY);
+    let original = fs::read(&path).unwrap();
+
+    let mut stale_b = b.clone();
+    stale_b.registration = "0".repeat(32);
+    assert_eq!(
+        move_to_shelf_group(&library, Some(&empty), &[&a, &stale_b]),
+        Err(LibraryError::StaleShelfRegistration)
+    );
+    assert_eq!(
+        move_to_shelf_group(&library, Some(&empty), &[&a, &a]),
+        Err(LibraryError::InvalidShelfGroup)
+    );
+    assert_eq!(
+        move_to_shelf_group(&library, Some("missing"), &[&a, &b]),
+        Err(LibraryError::InvalidShelfGroup)
+    );
+    assert_eq!(fs::read(&path).unwrap(), original);
+
+    // Bytes from an interrupted adjacent write do not become durable state.
+    fs::write(
+        root.path().join("Library/.organization-staging-999-1"),
+        b"{",
+    )
+    .unwrap();
+    library = LocalLibrary::open(root.path()).unwrap();
+    assert_eq!(library.shelf().unwrap().grouping, before);
+    let renamed = library
+        .change_shelf_groups(ShelfGroupChange::Rename {
+            id: group.clone(),
+            name: "本月待读".into(),
+        })
+        .unwrap();
+    assert_eq!(renamed.groups[0].id, group);
+    assert_eq!(renamed.groups[0].name, "本月待读");
+    let moved = move_to_shelf_group(&library, Some(&empty), &[&a]).unwrap();
+    assert_eq!(
+        moved
+            .members
+            .iter()
+            .find(|member| member.id == a.id)
+            .unwrap()
+            .group_id,
+        empty
+    );
+    let removed = move_to_shelf_group(&library, None, &[&a]).unwrap();
+    assert_eq!(removed.members.len(), 1);
+    let messages = MessageStore::open(root.path()).unwrap();
+    messages.create_root(message_draft(&b.id)).unwrap();
+    let before_delete = library.shelf().unwrap().books;
+    let deleted = library
+        .change_shelf_groups(ShelfGroupChange::Delete { id: group })
+        .unwrap();
+    assert!(deleted.members.is_empty());
+    assert_eq!(deleted.groups[0].id, empty);
+    assert_eq!(library.shelf().unwrap().books, before_delete);
+    assert_eq!(messages.roots(&b.id, None).unwrap().len(), 1);
+    assert!(library.open_book(&b.id).is_ok());
+}
+
+#[test]
+fn shelf_groups_do_not_reattach_after_either_deletion_or_an_interrupted_delete() {
+    let root = TestRoot::new("shelf-groups-deletions");
+    let mut library = LocalLibrary::open(root.path()).unwrap();
+    let (source, original) = stage_shelf_fixture(&root, &library, "同版重导");
+    let group = shelf_group(&library, "独立书单");
+    move_to_shelf_group(&library, Some(&group), &[&original]).unwrap();
+    let messages = MessageStore::open(root.path()).unwrap();
+    messages.create_root(message_draft(&original.id)).unwrap();
+
+    library.remove(&original.id).unwrap();
+    library = LocalLibrary::open(root.path()).unwrap();
+    assert!(library.shelf().unwrap().grouping.members.is_empty());
+    assert!(
+        root.path()
+            .join(format!("SourceBooks/{}.txt", original.id))
+            .is_file()
+    );
+    let second = library.stage_with_title_hint(&source, None).unwrap();
+    assert_eq!(second.id, original.id);
+    assert_ne!(second.registration, original.registration);
+    assert!(library.shelf().unwrap().grouping.members.is_empty());
+    assert_eq!(
+        move_to_shelf_group(&library, Some(&group), &[&original]),
+        Err(LibraryError::StaleShelfRegistration)
+    );
+    move_to_shelf_group(&library, Some(&group), &[&second]).unwrap();
+
+    library.prepare_local_data_deletion(&second.id).unwrap();
+    library = LocalLibrary::open(root.path()).unwrap();
+    assert_eq!(library.pending_local_data_deletions().unwrap().len(), 1);
+    assert!(library.shelf().unwrap().grouping.members.is_empty());
+    assert!(
+        !root
+            .path()
+            .join(format!("SourceBooks/{}.txt", second.id))
+            .exists()
+    );
+    library.finish_local_data_deletion(&second.id).unwrap();
+    let third = library.stage_with_title_hint(&source, None).unwrap();
+    assert_eq!(third.id, second.id);
+    assert_ne!(third.registration, second.registration);
+    assert!(library.shelf().unwrap().grouping.members.is_empty());
+    move_to_shelf_group(&library, Some(&group), &[&third]).unwrap();
+
+    // A durable deletion intent exists, but the process stopped before touching the record.
+    fs::write(root.path().join(format!(".atha-delete-{}", third.id)), b"").unwrap();
+    library = LocalLibrary::open(root.path()).unwrap();
+    assert!(library.shelf().unwrap().grouping.members.is_empty());
+    library.finish_local_data_deletion(&third.id).unwrap();
+    let fourth = library.stage_with_title_hint(&source, None).unwrap();
+    assert_eq!(fourth.id, third.id);
+    assert_ne!(fourth.registration, third.registration);
+    assert!(library.shelf().unwrap().grouping.members.is_empty());
+    assert_eq!(messages.roots(&fourth.id, None).unwrap().len(), 1);
+}
+
+#[test]
+fn shelf_groups_archive_round_trip_legacy_corruption_and_rollback() {
+    let root = TestRoot::new("shelf-groups-backup");
+    let library = LocalLibrary::open(root.path()).unwrap();
+    let (_, a) = stage_shelf_fixture(&root, &library, "备份样本");
+    let (removed_source, removed) = stage_shelf_fixture(&root, &library, "脱组样本");
+    let group = shelf_group(&library, "带书分组");
+    shelf_group(&library, "空分组");
+    move_to_shelf_group(&library, Some(&group), &[&a, &removed]).unwrap();
+    library.remove(&removed.id).unwrap();
+    let reimported = library
+        .stage_with_title_hint(&removed_source, None)
+        .unwrap();
+    assert_ne!(removed.registration, reimported.registration);
+    let expected = library.shelf().unwrap().grouping;
+    assert_eq!(expected.members.len(), 1);
+
+    let dictionaries = LocalDictionaries::open(root.path()).unwrap();
+    let messages = MessageStore::open(root.path()).unwrap();
+    let data = LocalData::open(root.path()).unwrap();
+    let archive = root.path().join("grouped.atha-data");
+    let progress = browser_state(&a.id);
+    data.create_backup(&archive, &progress, &library, &dictionaries, &messages)
+        .unwrap();
+
+    let dest = TestRoot::new("shelf-groups-restore");
+    let restored = LocalLibrary::open(dest.path()).unwrap();
+    let (_, previous_book) = stage_shelf_fixture(&dest, &restored, "恢复前书籍");
+    let previous_group = shelf_group(&restored, "恢复前空组");
+    let previous = restored.shelf().unwrap().grouping;
+    let dest_messages = MessageStore::open(dest.path()).unwrap();
+    let dest_data = LocalData::open(dest.path()).unwrap();
+    LocalDictionaries::open(dest.path()).unwrap();
+    let old_progress = browser_state(&previous_book.id);
+
+    for (case, mutate) in [
+        (
+            "orphan",
+            (|state: &mut Value| state["members"][0]["id"] = json!("f".repeat(64)))
+                as fn(&mut Value),
+        ),
+        ("wrong-generation", |state| {
+            state["members"][0]["registration"] = json!("f".repeat(32))
+        }),
+        ("missing-group", |state| {
+            state["members"][0]["groupId"] = json!("f".repeat(32))
+        }),
+        ("duplicate-membership", |state| {
+            let member = state["members"][0].clone();
+            state["members"].as_array_mut().unwrap().push(member);
+        }),
+        ("nested-group", |state| {
+            state["groups"][1]["parentId"] = json!("f".repeat(32))
+        }),
+    ] {
+        let malformed = root.path().join(format!("{case}.atha-data"));
+        rewrite_archive(&archive, &malformed, |entries| {
+            let file = entries
+                .iter_mut()
+                .find(|(name, _)| name == GROUPS_ENTRY)
+                .unwrap();
+            let mut state: Value = serde_json::from_slice(&file.1).unwrap();
+            mutate(&mut state);
+            file.1 = serde_json::to_vec(&state).unwrap();
+            refresh_manifest(entries, GROUPS_ENTRY);
+        });
+        assert_eq!(
+            dest_data.prepare_restore(&malformed, &old_progress, &dest_messages),
+            Err(LocalDataError::InvalidBackup),
+            "{case}"
+        );
+        assert_eq!(restored.shelf().unwrap().grouping, previous);
+    }
+
+    let legacy = root.path().join("legacy.atha-data");
+    rewrite_archive(&archive, &legacy, |entries| {
+        entries.retain(|(name, _)| name != GROUPS_ENTRY);
+        let record_names = entries
+            .iter_mut()
+            .filter_map(|(name, bytes)| {
+                if !name.starts_with("Library/") {
+                    return None;
+                }
+                let mut value: Value = serde_json::from_slice(bytes).unwrap();
+                value.as_object_mut().unwrap().remove("registration");
+                *bytes = serde_json::to_vec(&value).unwrap();
+                Some(name.clone())
+            })
+            .collect::<Vec<_>>();
+        let manifest = entries
+            .iter_mut()
+            .find(|(name, _)| name == "manifest.json")
+            .unwrap();
+        let mut value: Value = serde_json::from_slice(&manifest.1).unwrap();
+        assert_eq!(value["schema"], json!(2));
+        value["schema"] = json!(1);
+        value["files"]
+            .as_array_mut()
+            .unwrap()
+            .retain(|file| file["path"] != GROUPS_ENTRY);
+        manifest.1 = serde_json::to_vec(&value).unwrap();
+        for name in record_names {
+            refresh_manifest(entries, &name);
+        }
+    });
+
+    // Before browser confirmation, rollback replaces the directory as one unit.
+    let pending = dest_data
+        .prepare_restore(&archive, &old_progress, &dest_messages)
+        .unwrap();
+    assert_eq!(pending.browser_state, progress);
+    dest_data
+        .commit_restore(&pending.token, &dest_messages)
+        .unwrap();
+    assert_eq!(restored.shelf().unwrap().grouping, expected);
+    assert_eq!(
+        dest_data
+            .rollback_restore(&pending.token, &dest_messages)
+            .unwrap(),
+        old_progress
+    );
+    let rollback = dest_data.pending_restore().unwrap().unwrap();
+    assert!(rollback.rollback);
+    assert_eq!(rollback.browser_state, old_progress);
+    dest_data.finish_restore(&rollback.token).unwrap();
+    assert_eq!(restored.shelf().unwrap().grouping, previous);
+    assert_eq!(
+        restored.shelf().unwrap().grouping.groups[0].id,
+        previous_group
+    );
+
+    let pending = dest_data
+        .prepare_restore(&archive, &old_progress, &dest_messages)
+        .unwrap();
+    dest_data
+        .commit_restore(&pending.token, &dest_messages)
+        .unwrap();
+    dest_data.finish_restore(&pending.token).unwrap();
+    assert_eq!(
+        LocalLibrary::open(dest.path())
+            .unwrap()
+            .shelf()
+            .unwrap()
+            .grouping,
+        expected
+    );
+
+    let pending = dest_data
+        .prepare_restore(&legacy, &old_progress, &dest_messages)
+        .unwrap();
+    dest_data
+        .commit_restore(&pending.token, &dest_messages)
+        .unwrap();
+    dest_data.finish_restore(&pending.token).unwrap();
+    let legacy_shelf = restored.shelf().unwrap();
+    assert!(legacy_shelf.grouping.groups.is_empty() && legacy_shelf.grouping.members.is_empty());
+    assert!(
+        legacy_shelf
+            .books
+            .iter()
+            .all(|book| book.registration.starts_with("legacy:"))
+    );
+    assert_eq!(legacy_shelf.books.len(), 2);
+    let legacy_book = legacy_shelf
+        .books
+        .iter()
+        .find(|book| book.id == a.id)
+        .unwrap();
+    let group = shelf_group(&restored, "旧登记也能分组");
+    move_to_shelf_group(&restored, Some(&group), &[legacy_book]).unwrap();
+    restored.remove(&legacy_book.id).unwrap();
+    let again = restored
+        .stage_with_title_hint(root.path().join("备份样本.txt"), None)
+        .unwrap();
+    assert_eq!(again.id, legacy_book.id);
+    assert!(restored.shelf().unwrap().grouping.members.is_empty());
+    assert_eq!(
+        move_to_shelf_group(&restored, Some(&group), &[legacy_book]),
+        Err(LibraryError::StaleShelfRegistration)
+    );
 }
 
 fn create_sample_backup(root: &TestRoot) -> (PathBuf, String) {

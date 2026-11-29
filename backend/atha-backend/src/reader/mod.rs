@@ -11,6 +11,7 @@ pub mod fb2;
 mod huffcdic;
 pub mod kindle;
 pub mod library;
+mod library_groups;
 pub mod resources;
 mod source;
 pub mod telemetry;

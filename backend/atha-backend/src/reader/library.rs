@@ -20,7 +20,7 @@ use super::{
     cbz,
     classification::{self, SourceClassification},
     epub::{self, ImportError, READER_MANIFEST, import_epub},
-    fb2, kindle,
+    fb2, kindle, library_groups,
     resources::{BookRoot, MAX_RESOURCE_BYTES, Resource, ResourceError},
     text,
 };
@@ -40,8 +40,13 @@ const CUSTOM_COVER_STAGING_PREFIX: &str = ".cover.staging-";
 const MAX_COVER_SIDE: usize = 8_192;
 const MAX_COVER_PIXELS: usize = 20_000_000;
 static NEXT_COVER_TEMPORARY: AtomicU64 = AtomicU64::new(0);
+
 pub use super::classification::BookOrganization;
 pub(crate) use super::classification::{BOOK_ORGANIZATION_DIR, MAX_ORGANIZATION_BYTES};
+pub(crate) use super::library_groups::{MAX_SHELF_GROUPS_BYTES, SHELF_GROUPS_FILE};
+pub use super::library_groups::{
+    ShelfGroup, ShelfGroupChange, ShelfGroupMember, ShelfGroups, ShelfRegistration,
+};
 pub const MAX_CUSTOM_COVER_BYTES: u64 = MAX_RESOURCE_BYTES;
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
@@ -53,11 +58,19 @@ pub struct LibraryBook {
     pub has_cover: bool,
     pub has_custom_cover: bool,
     pub imported_at: u64,
+    pub registration: String,
     pub prepared: bool,
     pub favorite: bool,
     pub tags: Vec<String>,
     pub subjects: Vec<String>,
     pub series: Vec<String>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LibraryShelf {
+    pub books: Vec<LibraryBook>,
+    pub grouping: ShelfGroups,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
@@ -89,6 +102,8 @@ struct StoredBook {
     authors: Vec<String>,
     cover_path: Option<String>,
     imported_at: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    registration: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     source_path: Option<String>,
 }
@@ -137,6 +152,8 @@ pub enum LibraryError {
     MissingCover,
     InvalidCover,
     InvalidOrganization,
+    InvalidShelfGroup,
+    StaleShelfRegistration,
     ReadFailed,
     WriteFailed,
     UnsupportedSource,
@@ -171,16 +188,27 @@ impl LocalLibrary {
     }
 
     pub fn list(&self) -> Result<Vec<LibraryBook>, LibraryError> {
-        let mut books = Vec::new();
+        Ok(self.public_books(&self.shelf_records()?))
+    }
+
+    fn shelf_records(&self) -> Result<Vec<StoredBook>, LibraryError> {
+        let mut records = Vec::new();
         for entry in fs::read_dir(&self.records).map_err(|_| LibraryError::ReadFailed)? {
             let entry = entry.map_err(|_| LibraryError::ReadFailed)?;
             let path = entry.path();
             if path.extension().is_none_or(|extension| extension != "json") {
                 continue;
             }
-            let record = read_record(&path)?;
-            books.push(self.public_book(&record));
+            records.push(read_record(&path)?);
         }
+        Ok(records)
+    }
+
+    fn public_books(&self, records: &[StoredBook]) -> Vec<LibraryBook> {
+        let mut books = records
+            .iter()
+            .map(|record| self.public_book(record))
+            .collect::<Vec<_>>();
         books.sort_by(|left, right| {
             right
                 .imported_at
@@ -188,7 +216,40 @@ impl LocalLibrary {
                 .then_with(|| left.title.cmp(&right.title))
                 .then_with(|| left.id.cmp(&right.id))
         });
-        Ok(books)
+        books
+    }
+
+    /// Use the same LocalData operation guard as other shelf reads.
+    pub fn shelf(&self) -> Result<LibraryShelf, LibraryError> {
+        self.ensure_roots()?;
+        let records = self.shelf_records()?;
+        let mut grouping = self.read_groups()?;
+        grouping.retain_current(&registrations(&records));
+        Ok(LibraryShelf {
+            books: self.public_books(&records),
+            grouping,
+        })
+    }
+
+    /// Production callers hold the exclusive LocalData guard through validation and publish.
+    pub fn change_shelf_groups(
+        &self,
+        change: ShelfGroupChange,
+    ) -> Result<ShelfGroups, LibraryError> {
+        self.ensure_roots()?;
+        let records = self.shelf_records()?;
+        let registrations = registrations(&records);
+        let mut grouping = self.read_groups()?;
+        grouping.retain_current(&registrations);
+        grouping.apply(change, &registrations)?;
+        classification::write_json(&self.records.join(SHELF_GROUPS_FILE), &grouping)
+            .map_err(|_| LibraryError::WriteFailed)?;
+        sync_directory(&self.records)?;
+        Ok(grouping)
+    }
+
+    fn read_groups(&self) -> Result<ShelfGroups, LibraryError> {
+        ShelfGroups::read(&self.records.join(SHELF_GROUPS_FILE))
     }
 
     pub fn import(&self, source: impl AsRef<Path>) -> Result<LibraryBook, LibraryError> {
@@ -234,6 +295,7 @@ impl LocalLibrary {
                 .collect(),
             cover_path: imported.cover_path,
             imported_at: now_millis()?,
+            registration: Some(library_groups::new_token()?),
             source_path: None,
         };
         validate_record(&record)?;
@@ -292,6 +354,7 @@ impl LocalLibrary {
                 authors: Vec::new(),
                 cover_path: None,
                 imported_at: now_millis()?,
+                registration: Some(library_groups::new_token()?),
                 source_path: Some(source_name),
             };
             validate_record(&record)?;
@@ -546,6 +609,14 @@ impl LocalLibrary {
         fs::create_dir(&target_sources).map_err(|_| LibraryError::WriteFailed)?;
         fs::create_dir(&target_organization).map_err(|_| LibraryError::WriteFailed)?;
         let (mut records, sources, covers) = self.durable_state()?;
+        let mut groups = self.read_groups()?;
+        // A removal commits by removing the registration; an interrupted cleanup is
+        // never exported. Staging independently rejects orphaned memberships.
+        groups.retain_current(&registrations(&records));
+        if !groups.groups.is_empty() {
+            classification::write_json(&target_records.join(SHELF_GROUPS_FILE), &groups)
+                .map_err(|_| LibraryError::WriteFailed)?;
+        }
         let mut organizations = self.durable_organizations(&records, false)?;
         let source_ids = sources
             .iter()
@@ -610,8 +681,16 @@ impl LocalLibrary {
         Ok(())
     }
 
-    pub(crate) fn validate_durable_state(&self) -> Result<(), LibraryError> {
+    pub(crate) fn validate_durable_state(&self, allow_groups: bool) -> Result<(), LibraryError> {
         let (records, sources, _) = self.durable_state()?;
+        let mut groups = self.read_groups()?;
+        let members = groups.members.len();
+        groups.retain_current(&registrations(&records));
+        if members != groups.members.len()
+            || (!allow_groups && records.iter().any(|record| record.registration.is_some()))
+        {
+            return Err(LibraryError::CorruptRecord);
+        }
         self.durable_organizations(&records, true)?;
         let source_ids = sources
             .iter()
@@ -848,7 +927,10 @@ impl LocalLibrary {
                 .to_str()
                 .ok_or(LibraryError::CorruptRecord)?
                 .to_owned();
-            if record_temporary(&name) {
+            if record_temporary(&name)
+                || classification::is_temporary_file(&name)
+                || name == SHELF_GROUPS_FILE
+            {
                 continue;
             }
             if let Some(id) = name.strip_suffix(CUSTOM_COVER_SUFFIX) {
@@ -1009,7 +1091,20 @@ impl StoredOrganization {
     }
 }
 
+fn registrations(records: &[StoredBook]) -> HashMap<&str, String> {
+    records
+        .iter()
+        .map(|record| (record.id.as_str(), record.registration()))
+        .collect()
+}
+
 impl StoredBook {
+    fn registration(&self) -> String {
+        self.registration
+            .clone()
+            .unwrap_or_else(|| format!("legacy:{}", self.imported_at))
+    }
+
     fn public(
         &self,
         imported: Option<&ImportedMetadata>,
@@ -1049,6 +1144,7 @@ impl StoredBook {
                         .is_some()),
             has_custom_cover,
             imported_at: self.imported_at,
+            registration: self.registration(),
             prepared,
             favorite: organization.favorite.unwrap_or(false),
             tags: organization.tags.unwrap_or(source.tags),
@@ -1069,6 +1165,8 @@ impl LibraryError {
             Self::MissingCover => "missing-library-cover",
             Self::InvalidCover => "invalid-library-cover",
             Self::InvalidOrganization => "invalid-library-organization",
+            Self::InvalidShelfGroup => "invalid-shelf-group",
+            Self::StaleShelfRegistration => "stale-shelf-registration",
             Self::ReadFailed => "library-read-failed",
             Self::WriteFailed => "library-write-failed",
             Self::UnsupportedSource => "invalid-library-source",
@@ -1472,6 +1570,10 @@ fn validate_record(record: &StoredBook) -> Result<(), LibraryError> {
             .any(|value| value.is_empty() || value.chars().count() > MAX_AUTHOR_CHARS)
         || record.imported_at == 0
         || record
+            .registration
+            .as_deref()
+            .is_some_and(|value| !library_groups::token(value))
+        || record
             .cover_path
             .as_ref()
             .is_some_and(|value| !valid_cover_path(value))
@@ -1485,7 +1587,7 @@ fn validate_record(record: &StoredBook) -> Result<(), LibraryError> {
     Ok(())
 }
 
-fn valid_id(value: &str) -> bool {
+pub(super) fn valid_id(value: &str) -> bool {
     value.len() == 64
         && value
             .bytes()

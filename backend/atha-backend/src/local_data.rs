@@ -23,12 +23,14 @@ use crate::{
         dictionary::LocalDictionaries,
         library::{
             BOOK_EXTENSIONS, BOOK_ORGANIZATION_DIR, LibraryError, LocalLibrary,
-            MAX_ORGANIZATION_BYTES,
+            MAX_ORGANIZATION_BYTES, MAX_SHELF_GROUPS_BYTES, SHELF_GROUPS_FILE,
         },
     },
 };
 
-const DATA_SCHEMA: u32 = 1;
+const DATA_SCHEMA: u32 = 1; // Browser state and recovery journal are unchanged.
+const ARCHIVE_SCHEMA: u32 = 2;
+const LEGACY_ARCHIVE_SCHEMA: u32 = 1;
 const DATA_COMPONENTS: [&str; 5] = [
     "Library",
     "SourceBooks",
@@ -210,7 +212,7 @@ impl LocalData {
                 .map_err(|_| LocalDataError::BackupFailed)?;
             write_json_file(&stage.join(BROWSER_STATE_ENTRY), browser_state)
                 .map_err(|_| LocalDataError::BackupFailed)?;
-            if validate_stage(&stage, messages)? != *browser_state {
+            if validate_stage(&stage, messages, true)? != *browser_state {
                 return Err(LocalDataError::UnsafeData);
             }
             let manifest = build_manifest(&stage)?;
@@ -244,7 +246,8 @@ impl LocalData {
         let result = (|| {
             let manifest = inspect_archive(source.as_ref())?;
             extract_archive(source.as_ref(), &stage, &manifest)?;
-            let browser_state = validate_stage(&stage, messages)?;
+            let browser_state =
+                validate_stage(&stage, messages, manifest.schema == ARCHIVE_SCHEMA)?;
             sync_directory_tree(&stage).map_err(|_| LocalDataError::RestoreFailed)?;
             write_json_file(
                 &rollback.join(PREVIOUS_BROWSER_STATE),
@@ -308,7 +311,7 @@ impl LocalData {
             return Err(LocalDataError::RecoveryFailed);
         }
         let browser_state = read_browser_state(&stage.join(BROWSER_STATE_ENTRY))?;
-        validate_stage(&stage, messages)?;
+        validate_stage(&stage, messages, true)?;
         create_real_directory(&self.root.join(BOOK_ORGANIZATION_DIR))
             .map_err(|_| LocalDataError::RestoreFailed)?;
         let result = (|| {
@@ -768,10 +771,14 @@ impl fmt::Display for LocalDataError {
 
 impl Error for LocalDataError {}
 
-fn validate_stage(stage: &Path, messages: &MessageStore) -> Result<BrowserState, LocalDataError> {
+fn validate_stage(
+    stage: &Path,
+    messages: &MessageStore,
+    allow_groups: bool,
+) -> Result<BrowserState, LocalDataError> {
     let library = LocalLibrary::open(stage).map_err(|_| LocalDataError::InvalidBackup)?;
     library
-        .validate_durable_state()
+        .validate_durable_state(allow_groups)
         .map_err(|_| LocalDataError::InvalidBackup)?;
     create_real_directory(&stage.join(BOOK_ORGANIZATION_DIR))
         .map_err(|_| LocalDataError::InvalidBackup)?;
@@ -832,14 +839,16 @@ fn build_manifest(stage: &Path) -> Result<DataManifest, LocalDataError> {
     collect_files(stage, stage, &mut files)?;
     files.sort_by(|left, right| left.path.cmp(&right.path));
     if files.len() > MAX_LOCAL_DATA_FILES
-        || files.iter().any(|file| !allowed_entry(&file.path))
+        || files
+            .iter()
+            .any(|file| !allowed_entry(&file.path, ARCHIVE_SCHEMA))
         || !files.iter().any(|file| file.path == BROWSER_STATE_ENTRY)
         || !files.iter().any(|file| file.path == MESSAGE_BACKUP_ENTRY)
     {
         return Err(LocalDataError::UnsafeData);
     }
     validate_manifest(&DataManifest {
-        schema: DATA_SCHEMA,
+        schema: ARCHIVE_SCHEMA,
         files,
     })
 }
@@ -877,7 +886,7 @@ fn collect_files(
 }
 
 fn validate_manifest(manifest: &DataManifest) -> Result<DataManifest, LocalDataError> {
-    if manifest.schema != DATA_SCHEMA
+    if !matches!(manifest.schema, LEGACY_ARCHIVE_SCHEMA | ARCHIVE_SCHEMA)
         || manifest.files.is_empty()
         || manifest.files.len() >= MAX_LOCAL_DATA_FILES
     {
@@ -888,12 +897,13 @@ fn validate_manifest(manifest: &DataManifest) -> Result<DataManifest, LocalDataE
     for file in &manifest.files {
         if file.byte_length == 0
             || !is_hash(&file.content_hash)
-            || !allowed_entry(&file.path)
+            || !allowed_entry(&file.path, manifest.schema)
             || (file
                 .path
                 .split_once('/')
                 .is_some_and(|(directory, _)| directory == BOOK_ORGANIZATION_DIR)
                 && file.byte_length > MAX_ORGANIZATION_BYTES)
+            || (is_shelf_groups_entry(&file.path) && file.byte_length > MAX_SHELF_GROUPS_BYTES)
             || previous.is_some_and(|path: &str| path >= file.path.as_str())
         {
             return Err(LocalDataError::InvalidBackup);
@@ -947,7 +957,7 @@ fn write_archive(
         archive
             .start_file(&entry.path, compressed)
             .map_err(|_| LocalDataError::BackupFailed)?;
-        let mut source = File::open(path_for_entry(stage, &entry.path)?)
+        let mut source = File::open(path_for_entry(stage, &entry.path, manifest.schema)?)
             .map_err(|_| LocalDataError::BackupFailed)?;
         std::io::copy(&mut source, &mut archive).map_err(|_| LocalDataError::BackupFailed)?;
     }
@@ -1025,7 +1035,7 @@ fn extract_archive(
 ) -> Result<(), LocalDataError> {
     let mut archive = open_archive(source)?;
     for file in &manifest.files {
-        let target = path_for_entry(stage, &file.path)?;
+        let target = path_for_entry(stage, &file.path, manifest.schema)?;
         let parent = target.parent().ok_or(LocalDataError::InvalidBackup)?;
         fs::create_dir_all(parent).map_err(|_| LocalDataError::RestoreFailed)?;
         let mut output = OpenOptions::new()
@@ -1119,9 +1129,16 @@ fn hash_file(path: &Path, error: LocalDataError) -> Result<(String, u64), LocalD
     Ok((hex(&digest.finalize()), total))
 }
 
-fn allowed_entry(path: &str) -> bool {
+fn is_shelf_groups_entry(path: &str) -> bool {
+    path.strip_prefix("Library/") == Some(SHELF_GROUPS_FILE)
+}
+
+fn allowed_entry(path: &str, schema: u32) -> bool {
     if matches!(path, BROWSER_STATE_ENTRY | MESSAGE_BACKUP_ENTRY) {
         return true;
+    }
+    if is_shelf_groups_entry(path) {
+        return schema == ARCHIVE_SCHEMA;
     }
     let parts = path.split('/').collect::<Vec<_>>();
     match parts.as_slice() {
@@ -1150,8 +1167,8 @@ fn allowed_entry(path: &str) -> bool {
     }
 }
 
-fn path_for_entry(root: &Path, entry: &str) -> Result<PathBuf, LocalDataError> {
-    if !allowed_entry(entry) {
+fn path_for_entry(root: &Path, entry: &str, schema: u32) -> Result<PathBuf, LocalDataError> {
+    if !allowed_entry(entry, schema) {
         return Err(LocalDataError::InvalidBackup);
     }
     Ok(entry
@@ -1771,6 +1788,11 @@ mod tests {
         source_library
             .stage_with_title_hint(&source_file, None)
             .expect("stage source book");
+        let incoming = source_library
+            .change_shelf_groups(crate::reader::library::ShelfGroupChange::Create {
+                name: "新资料组".into(),
+            })
+            .expect("create incoming group");
         let source_dictionaries = LocalDictionaries::open(&source.0).expect("open dictionaries");
         let source_messages = MessageStore::open(&source.0).expect("open messages");
         let source_data = LocalData::open(&source.0).expect("open source data");
@@ -1795,6 +1817,11 @@ mod tests {
         let current = current_library
             .stage_with_title_hint(&current_file, None)
             .expect("stage current book");
+        let previous = current_library
+            .change_shelf_groups(crate::reader::library::ShelfGroupChange::Create {
+                name: "旧资料组".into(),
+            })
+            .expect("create previous group");
         LocalDictionaries::open(&destination.0).expect("open current dictionaries");
         let messages = MessageStore::open(&destination.0).expect("open current messages");
         let data = LocalData::open(&destination.0).expect("open data");
@@ -1810,6 +1837,7 @@ mod tests {
             .expect("prepare restore");
         data.interrupt_restore_after_swap(&pending.token, &["Library", "SourceBooks"])
             .expect("leave partial publish");
+        assert_eq!(current_library.shelf().unwrap().grouping, incoming);
         assert_eq!(
             data.abort_restore(&pending.token),
             Err(LocalDataError::RecoveryFailed)
@@ -1822,14 +1850,9 @@ mod tests {
         reopened
             .recover(&reopened_messages)
             .expect("recover after restart");
-        assert_eq!(
-            LocalLibrary::open(&destination.0)
-                .expect("reopen library")
-                .list()
-                .expect("list library")[0]
-                .id,
-            current.id
-        );
+        let shelf = LocalLibrary::open(&destination.0).unwrap().shelf().unwrap();
+        assert_eq!(shelf.books[0].id, current.id);
+        assert_eq!(shelf.grouping, previous);
         assert_eq!(reopened.pending_restore().expect("no pending"), None);
     }
 }

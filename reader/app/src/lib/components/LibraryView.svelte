@@ -5,6 +5,11 @@
     ArrowUp,
     Check,
     ChevronLeft,
+    ChevronRight,
+    Folder,
+    FolderInput,
+    FolderOpen,
+    Pencil,
     Heart,
     Image,
     LayoutGrid,
@@ -22,7 +27,6 @@
   import { fade, scale } from "svelte/transition";
   import { cubicOut } from "svelte/easing";
   import {
-    abortLocalDataRestore,
     finishLocalDataRestore,
     importBookPaths,
     importFailureMessage,
@@ -32,9 +36,14 @@
     pendingLocalDataRestore,
     replaceLocalDataState,
     resumeBookDataDeletions,
+    shelfRegistration,
     rollbackLocalDataRestore,
     takeStartupImport,
     type LibraryBook,
+    type LibraryShelf,
+    type ShelfGroup,
+    type ShelfGroupChange,
+    type ShelfGrouping,
   } from "../../library.ts";
   import { registerBackHandler } from "../data/back-stack.ts";
   import type { DesktopMenuItem } from "../data/desktop-edit-menu.ts";
@@ -59,8 +68,9 @@
   } from "../../shelf-session.ts";
   import {
     applyShelfRemoval,
+    changeLibraryShelfGroups,
     importLibraryBooks,
-    listLibraryBooks,
+    listLibraryShelf,
     resetLibraryBookCover,
     setLibraryBookCover,
     updateLibraryBookOrganization,
@@ -82,6 +92,36 @@
   let { active, pendingCoverSource, onOpenReader, onBookMenu, onBooksUpdated, onSelectingChange }: Props = $props();
 
   let books = $state<LibraryBook[]>([]);
+  let grouping = $state<ShelfGrouping>({ groups: [], members: [] });
+  let scope = $state<string | undefined>(); // undefined is the whole library
+  let rootQuery = $state("");
+  let rootScroll = 0;
+  let scopeHeading = $state<HTMLHeadingElement>();
+  let createGroupButton = $state<HTMLButtonElement>();
+  let manageGroupButton = $state<HTMLButtonElement>();
+  let groupDialog = $state<"create" | "manage" | "move">("create");
+  let groupDialogOpen = $state(false);
+  let groupDeleteOpen = $state(false);
+  let groupDialogTrigger: HTMLElement | undefined;
+  let returnToMove = $state(false);
+  let groupName = $state("");
+  let moveDestination = $state("");
+  let groupError = $state("");
+  let groupRevision = 0;
+  const ungrouped = "ungrouped";
+  const activeGroup = $derived(grouping.groups.find((group) => group.id === scope));
+  const scopeLabel = $derived(scope === ungrouped ? "未分组" : activeGroup?.name ?? "全部藏书");
+  const members = $derived.by(() => {
+    const registrations = new Map(books.map((book) => [book.id, shelfRegistration(book).registration]));
+    return new Map(grouping.members
+      .filter(({ id, registration }) => registrations.get(id) === registration)
+      .map(({ id, groupId }) => [id, groupId]));
+  });
+  const counts = $derived.by(() => {
+    const result = new Map<string, number>();
+    for (const id of members.values()) result.set(id, (result.get(id) ?? 0) + 1);
+    return result;
+  });
   let loading = $state(true);
   let loadFailed = $state(false);
   let dragActive = $state(false);
@@ -112,7 +152,7 @@
 
   let selecting = $state(false);
   const searchOpen = $derived(!selecting || selectionSearchOpen);
-  let selectedIds = $state<ReadonlySet<string>>(new Set());
+  let selection = $state<ReadonlyMap<string, string>>(new Map());
   let batchBusy = $state(false);
   let selectionToggle = $state<HTMLButtonElement>();
   let selectionOrigin: HTMLElement | undefined;
@@ -141,9 +181,11 @@
   const readingMap = $derived(readShelfReading(books));
   const entries = $derived(indexShelf(books, readingMap));
   const recentEntries = $derived(recentShelf(entries));
-  const filteredEntries = $derived(browseShelf(entries, searchQuery, sort));
+  const scopedEntries = $derived(scope ? entries.filter(({ book }) =>
+    scope === ungrouped ? !members.has(book.id) : members.get(book.id) === scope) : entries);
+  const filteredEntries = $derived(browseShelf(scopedEntries, searchQuery, sort));
   const selectedBooks = $derived(
-    filteredEntries.filter(({ book }) => selectedIds.has(book.id)).map(({ book }) => book),
+    filteredEntries.filter(({ book }) => isSelected(book)).map(({ book }) => book),
   );
   const allFilteredSelected = $derived(filteredEntries.length > 0 && selectedBooks.length === filteredEntries.length);
   const singleBook = $derived(selectedBooks.length === 1 ? selectedBooks[0] : undefined);
@@ -169,6 +211,7 @@
     }
     writeShelfSession({
       query: searchQuery,
+      ...(scope && { scope, rootQuery }),
       sort,
       layout,
       position: pos,
@@ -181,7 +224,10 @@
 
   async function restoreSessionAndFocus() {
     const saved = readShelfSession();
-    searchQuery = saved.query;
+    scope = saved.scope === ungrouped || grouping.groups.some((group) => group.id === saved.scope)
+      ? saved.scope : undefined;
+    rootQuery = saved.rootQuery ?? "";
+    searchQuery = saved.scope && !scope ? rootQuery : saved.query;
     sort = saved.sort;
     layout = saved.layout;
     await tick();
@@ -217,7 +263,7 @@
         if (pending) {
           if (pending.rollback) {
             replaceLocalDataState(pending.browserState);
-            await abortLocalDataRestore(pending.token);
+            await finishLocalDataRestore(pending.token);
           } else {
             try {
               replaceLocalDataState(pending.browserState);
@@ -225,6 +271,7 @@
             } catch {
               const rolledBack = await rollbackLocalDataRestore(pending.token);
               replaceLocalDataState(rolledBack);
+              await finishLocalDataRestore(pending.token);
             }
           }
           if (generation !== shelfLoadGeneration) return;
@@ -233,10 +280,9 @@
         if (generation !== shelfLoadGeneration) return;
       }
 
-      const loaded = await listLibraryBooks();
+      const loaded = await listLibraryShelf();
       if (generation !== shelfLoadGeneration) return;
-      books = loaded;
-      onBooksUpdated?.(books);
+      applyShelf(loaded);
       loading = false;
       await restoreSessionAndFocus();
       if (generation !== shelfLoadGeneration) return;
@@ -245,6 +291,11 @@
         const startup = await takeStartupImport();
         if (generation !== shelfLoadGeneration) return;
         if (startup?.bookId) {
+          if (scope) {
+            scope = undefined;
+            searchQuery = rootQuery;
+            await tick();
+          }
           const target = books.find((b) => b.id === startup.bookId);
           if (target) {
             const cardEl = document.querySelector<HTMLElement>(
@@ -288,6 +339,16 @@
         return true;
       }
       if (batchBusy) return true;
+      if (groupDeleteOpen || groupDialogOpen) {
+        if (source === "escape") return false;
+        if (groupDeleteOpen) {
+          groupDeleteOpen = false;
+          void tick().then(() => manageGroupButton?.focus());
+        } else {
+          closeGroupDialog();
+        }
+        return true;
+      }
       if (confirmState.open || editDialogOpen) {
         if (source === "escape") return false; // Let Bits UI dismiss its own top layer.
         if (confirmState.open) confirmState.open = false;
@@ -298,6 +359,10 @@
         if (source === "back" && (searchQuery || document.activeElement === searchInput)) {
           searchQuery = "";
           searchInput?.blur();
+          return true;
+        }
+        if (scope) {
+          void leaveScope();
           return true;
         }
         return false;
@@ -321,9 +386,10 @@
             dragActive = false;
           } else if (payload.type === "drop") {
             dragActive = false;
-            if (loading || !payload.paths.length) return;
+            if (loading || batchBusy || groupDialogOpen || groupDeleteOpen || !payload.paths.length) return;
             try {
               const report = await importBookPaths(payload.paths);
+              groupRevision++;
               books = report.books;
               onBooksUpdated?.(books);
               if (report.failures.length) {
@@ -378,13 +444,14 @@
   /** Refresh progress after return, preserving the originating row if the sort reorders it. */
   export async function refreshSilent(origin?: ShelfOrigin) {
     try {
-      const loaded = await listLibraryBooks();
+      const revision = groupRevision;
+      const loaded = await listLibraryShelf();
+      if (revision !== groupRevision) return;
       const target = origin && active ? findOpenTrigger(origin) : null;
       const offset = target?.getBoundingClientRect().top;
       const focusWasOnTarget = document.activeElement === target;
       const scrollY = window.scrollY;
-      books = loaded;
-      onBooksUpdated?.(books);
+      applyShelf(loaded);
       if (origin && origin.area === "catalog" && offset !== undefined && focusWasOnTarget) {
         await tick();
         if (!active || window.scrollY !== scrollY) return;
@@ -408,8 +475,8 @@
   });
 
   $effect(() => {
-    if (selectedIds.size === selectedBooks.length) return;
-    selectedIds = new Set(selectedBooks.map((book) => book.id));
+    if (selection.size === selectedBooks.length) return;
+    setSelection(selectedBooks);
   });
 
   function closeSelectionSearch() {
@@ -438,14 +505,16 @@
       onSelectingChange(true);
     }
     selecting = true;
-    if (book) selectedIds = new Set([...selectedIds, book.id]);
+    if (book && filteredEntries.some((entry) => entry.book === book)) {
+      selection = new Map(selection).set(book.id, shelfRegistration(book).registration);
+    }
   }
 
   function exitSelection(restoreFocus = false) {
     selecting = false;
     selectionSearchOpen = false;
     onSelectingChange(false);
-    selectedIds = new Set();
+    selection = new Map();
     const origin = selectionOrigin;
     selectionOrigin = undefined;
     if (restoreFocus) {
@@ -457,14 +526,24 @@
     }
   }
 
-  function selectBook(id: string) {
-    const next = new Set(selectedIds);
-    if (!next.delete(id)) next.add(id);
-    selectedIds = next;
+  function isSelected(book: LibraryBook): boolean {
+    return selection.get(book.id) === shelfRegistration(book).registration;
+  }
+
+  function setSelection(books: LibraryBook[]) {
+    selection = new Map(books.map((book) => [book.id, shelfRegistration(book).registration]));
+  }
+
+  function selectBook(book: LibraryBook) {
+    if (!filteredEntries.some((entry) => entry.book === book)) return;
+    const next = new Map(selection);
+    if (isSelected(book)) next.delete(book.id);
+    else next.set(book.id, shelfRegistration(book).registration);
+    selection = next;
   }
 
   function toggleSelectAll() {
-    selectedIds = allFilteredSelected ? new Set() : new Set(filteredEntries.map(({ book }) => book.id));
+    setSelection(allFilteredSelected ? [] : filteredEntries.map(({ book }) => book));
   }
 
   function cancelHold() {
@@ -508,13 +587,13 @@
     if (onBookMenu && (!(event instanceof PointerEvent) || event.pointerType !== "touch")) {
       const entry = filteredEntries.find((entry) => entry.book.id === book.id);
       if (!entry) return;
-      const selected = selectedIds.has(book.id);
+      const selected = isSelected(book);
       onBookMenu(event, [
         ...(selecting ? [] : [{ label: "打开阅读", select: () => handleOpenBook(entry, "catalog", target) }]),
         {
           label: selected ? "取消选中" : "选中此书",
           select: () => {
-            if (selecting) selectBook(book.id);
+            if (selecting) selectBook(book);
             else enterSelection(book, target);
           },
         },
@@ -532,7 +611,7 @@
       return;
     }
     if (selecting) {
-      if (!batchBusy) selectBook(entry.book.id);
+      if (!batchBusy) selectBook(entry.book);
     } else {
       void handleOpenBook(entry, "catalog", target);
     }
@@ -552,8 +631,10 @@
   }
 
   async function handleImport() {
+    if (batchBusy) return;
     const report = await importLibraryBooks();
     if (!report) return;
+    groupRevision++;
     books = report.books;
     onBooksUpdated?.(books);
     notify(report.failures.length ? `导入完成（${report.failures.length} 本未能识别）` : "已导入新书至书架");
@@ -573,7 +654,7 @@
       exitSelection(true);
       notify(favorite ? `已收藏 ${completed} 册` : `已取消收藏 ${completed} 册`);
     } catch {
-      selectedIds = new Set(targets.slice(completed).map((book) => book.id));
+      setSelection(targets.slice(completed));
       notify(`已更新 ${completed} 册收藏状态，剩余未处理。请重试。`);
     } finally {
       batchBusy = false;
@@ -630,11 +711,17 @@
   async function executeBookConfirm() {
     if (batchBusy) return;
     const { mode, targets } = confirmState;
-    if (targets.length === 0) return;
+    if (!targets.length) return;
+    if (targets.some((target) => !selectedBooks.some((book) =>
+      book.id === target.id && shelfRegistration(book).registration === shelfRegistration(target).registration))) {
+      notify("选择已变化，请重新确认");
+      return;
+    }
     batchBusy = true;
     try {
       const result = await applyShelfRemoval(targets.map(({ id }) => id), mode);
       if (result.books) {
+        groupRevision++;
         books = result.books;
         onBooksUpdated?.(books);
       }
@@ -643,12 +730,140 @@
         exitSelection(true);
         notify(`已${verb} ${result.removedIds.length} 册；删除未完成，请重开应用恢复后再继续。`);
       } else if (result.remainingIds.length > 0) {
-        selectedIds = new Set(result.remainingIds);
+        setSelection(targets.filter((book) => result.remainingIds.includes(book.id)));
         notify(`已${verb} ${result.removedIds.length} 册，剩余未处理。请重试。`);
       } else {
         exitSelection(true);
         notify(`已${verb} ${result.removedIds.length} 册`);
       }
+    } finally {
+      batchBusy = false;
+    }
+  }
+
+  function applyShelf(loaded: LibraryShelf) {
+    books = loaded.books;
+    grouping = loaded.grouping;
+    if (scope !== ungrouped && scope && !grouping.groups.some((group) => group.id === scope)) {
+      void leaveScope();
+    }
+    onBooksUpdated?.(books);
+  }
+
+  async function enterScope(id: string) {
+    if (selecting || batchBusy) return;
+    rootQuery = searchQuery;
+    rootScroll = window.scrollY;
+    scope = id;
+    searchQuery = "";
+    await tick();
+    window.scrollTo(0, 0);
+    scopeHeading?.focus({ preventScroll: true });
+  }
+
+  async function leaveScope(deleted = false) {
+    const previous = scope;
+    if (!previous) return;
+    exitSelection();
+    scope = undefined;
+    searchQuery = rootQuery;
+    await tick();
+    window.scrollTo(0, rootScroll);
+    const groupCard = pageEl?.querySelector<HTMLElement>(`[data-group-card="${CSS.escape(previous)}"]`);
+    (deleted ? createGroupButton : groupCard ?? createGroupButton)?.focus();
+  }
+
+  function openGroupDialog(kind: typeof groupDialog, event: MouseEvent) {
+    groupDialogTrigger = event.currentTarget as HTMLElement;
+    groupDialog = kind;
+    groupName = kind === "manage" ? (activeGroup?.name ?? "") : "";
+    moveDestination = "";
+    groupError = "";
+    returnToMove = false;
+    groupDialogOpen = true;
+  }
+
+  function closeGroupDialog(restoreFocus = true) {
+    groupDialogOpen = false;
+    if (restoreFocus) void tick().then(() => groupDialogTrigger?.focus({ preventScroll: true }));
+  }
+
+  async function createFromMove() {
+    returnToMove = true;
+    groupDialog = "create";
+    groupName = "";
+    groupError = "";
+    await tick();
+    document.getElementById(`${componentId}-group-name`)?.focus();
+  }
+
+  async function saveGroupDialog(event: SubmitEvent) {
+    event.preventDefault();
+    if (batchBusy) return;
+    const kind = groupDialog;
+    let change: ShelfGroupChange;
+    if (kind === "move") {
+      if (!selectedBooks.length || !moveDestination) return;
+      change = {
+        kind: "move",
+        groupId: moveDestination === ungrouped ? null : moveDestination,
+        books: selectedBooks.map(shelfRegistration),
+      };
+    } else if (kind === "manage" && activeGroup) {
+      change = { kind: "rename", id: activeGroup.id, name: groupName };
+    } else if (kind === "create") {
+      change = { kind: "create", name: groupName };
+    } else return;
+    groupError = "";
+    batchBusy = true;
+    let focusAfterSave: (() => void) | undefined;
+    try {
+      grouping = await changeLibraryShelfGroups(change);
+      groupRevision++;
+      if (change.kind === "create" && returnToMove) {
+        groupDialog = "move";
+        returnToMove = false;
+        moveDestination = grouping.groups.at(-1)?.id ?? "";
+        focusAfterSave = () => document.getElementById(`${componentId}-group-destination`)?.focus();
+      } else if (change.kind === "move") {
+        closeGroupDialog(false);
+        exitSelection(true);
+        const name = grouping.groups.find(({ id }) => id === change.groupId)?.name;
+        notify(name ? `已将 ${change.books.length} 册移至「${name}」` : `已将 ${change.books.length} 册移出分组`);
+      } else {
+        closeGroupDialog(change.kind !== "create");
+        if (change.kind === "create") focusAfterSave = () => createGroupButton?.focus();
+        notify(change.kind === "create" ? "已新建分组" : "已修改分组名称");
+      }
+    } catch (error) {
+      groupError = error === "invalid-shelf-group"
+        ? kind === "move" ? "分组或选择已失效，请重新选择。" : "请使用未重复的组名（1–60 字）。"
+        : error === "stale-shelf-registration" ? "书架登记有变化，请关闭窗口后重新选择。"
+        : "未能保存分组，请重试。";
+      if (error === "stale-shelf-registration") void refreshSilent();
+    } finally {
+      batchBusy = false;
+      if (focusAfterSave) void tick().then(focusAfterSave);
+    }
+  }
+
+  async function requestGroupDelete() {
+    closeGroupDialog(false);
+    await tick();
+    groupDeleteOpen = true;
+  }
+
+  async function deleteGroup(group: ShelfGroup) {
+    batchBusy = true;
+    try {
+      grouping = await changeLibraryShelfGroups({ kind: "delete", id: group.id });
+      groupRevision++;
+      groupDeleteOpen = false;
+      notify("已删除分组，书籍仍在全部藏书");
+      await leaveScope(true);
+    } catch {
+      notify("未能删除分组，请重试");
+      void tick().then(() => manageGroupButton?.focus());
     } finally {
       batchBusy = false;
     }
@@ -680,10 +895,28 @@
     <div class="drop-scrim glass-popover" role="status">松开鼠标，立即导入书籍至书架</div>
   {/if}
   <header class="shelf-header">
+    {#if scope}
+      <button type="button" class="scope-return" aria-label="返回全部藏书" disabled={batchBusy}
+        onclick={() => void leaveScope()}>
+        <ChevronLeft size={18} /> 全部藏书
+      </button>
+    {/if}
     <div class="shelf-tools" role={selecting ? "toolbar" : undefined} aria-label={selecting ? "批量选择" : undefined}>
       <div class="header-titles">
-        <div class="shelf-title-group"><h1>书架</h1><span class="shelf-count tabular">{entries.length} 册</span></div>
+        <div class="shelf-title-group">
+          <h1 bind:this={scopeHeading} tabindex="-1" title={scope ? scopeLabel : undefined}>
+            {scope ? scopeLabel : "书架"}
+          </h1>
+          <span class="shelf-count tabular">{scopedEntries.length} 册</span>
+        </div>
         <div class="bar-controls">
+          {#if activeGroup && !selecting}
+            <button type="button" class="icon-btn group-manage" aria-label="管理分组"
+              title="改名或删除分组" bind:this={manageGroupButton}
+              onclick={(event) => openGroupDialog("manage", event)}>
+              <Pencil size={17} />
+            </button>
+          {/if}
           <button
             type="button"
             class="icon-btn shelf-layout-toggle"
@@ -732,7 +965,7 @@
             <input
               type="search"
               aria-label="搜索书名、作者、标签或系列"
-              placeholder="搜索藏书…"
+              placeholder={scope ? "搜索此范围…" : "搜索藏书…"}
               bind:value={searchQuery}
               bind:this={searchInput}
             />
@@ -752,7 +985,7 @@
             >{allFilteredSelected ? "取消全选" : "全选"}</button>
             <span class="selection-count tabular" role="status">已选 {selectedBooks.length} 册</span>
           </div>
-        {:else}
+        {:else if !scope}
           <button type="button" class="accent-btn import-btn" onclick={handleImport}>
             <Plus size={16} />
             <span>导入</span>
@@ -791,18 +1024,23 @@
         {#if selectedBooks.length === 0}
           <span class="selection-hint">点按书籍，可选多册</span>
         {:else}
+          <button type="button" class="shelf-action group-action" aria-label="移动分组" disabled={batchBusy}
+            onclick={(event) => openGroupDialog("move", event)}>
+            <FolderInput size={17} />
+            <span>分组</span>
+          </button>
           <button type="button" class="shelf-action" disabled={batchBusy} onclick={handleBatchFavorite}>
             <Heart size={17} />
             <span>{favoriteLabel}</span>
           </button>
           {#if singleBook}
-            <button type="button" class="shelf-action" disabled={batchBusy} onclick={() => void handleSetCover(singleBook!)}>
+            <button type="button" class="shelf-action" aria-label="换封面" disabled={batchBusy} onclick={() => void handleSetCover(singleBook!)}>
               <Image size={17} />
-              <span>换封面</span>
+              <span>封面</span>
             </button>
-            <button type="button" class="shelf-action" disabled={batchBusy} onclick={() => openEditDialog(singleBook!)}>
+            <button type="button" class="shelf-action" aria-label="编辑信息" disabled={batchBusy} onclick={() => openEditDialog(singleBook!)}>
               <Tag size={17} />
-              <span>编辑信息</span>
+              <span>编辑</span>
             </button>
           {/if}
           <button type="button" class="shelf-action" disabled={batchBusy} onclick={() => requestBookConfirm("remove")}>
@@ -843,12 +1081,54 @@
     />
   {/if}
 
-  <section class="shelf-section" aria-label="全部藏书">
+  {#if !scope && !selecting && !loading && !loadFailed && grouping.groups.length}
+    <section class="shelf-groups" aria-labelledby={`${componentId}-groups`}>
+      <div class="section-head">
+        <h2 id={`${componentId}-groups`}>分组</h2>
+        <button type="button" class="group-create" bind:this={createGroupButton}
+          onclick={(event) => openGroupDialog("create", event)}>
+          <Plus size={16} /> 新建分组
+        </button>
+      </div>
+      <div class="group-cards">
+        {#each grouping.groups as { id, name } (id)}
+          <button type="button" class="group-card" data-group-card={id} onclick={() => void enterScope(id)} title={name}>
+            <Folder size={21} />
+            <span><strong>{name}</strong><small class="tabular">{counts.get(id) ?? 0} 册</small></span>
+            <ChevronRight size={15} />
+          </button>
+        {/each}
+        <button type="button" class="group-card group-ungrouped" data-group-card={ungrouped}
+          onclick={() => void enterScope(ungrouped)}>
+          <FolderOpen size={21} />
+          <span><strong>未分组</strong><small class="tabular">{books.length - members.size} 册</small></span>
+          <ChevronRight size={15} />
+        </button>
+      </div>
+    </section>
+  {/if}
+
+  {#if !scope && !selecting && !loading && !loadFailed && !grouping.groups.length}
+    <div class="empty-group-bar">
+      {#if !searchQuery.trim()}<h2>全部藏书</h2>{/if}
+      <button type="button" class="group-create" data-group-card={ungrouped} onclick={() => void enterScope(ungrouped)}>
+        未分组 <small class="tabular">{books.length} 册</small>
+      </button>
+      <button type="button" class="group-create" bind:this={createGroupButton}
+        onclick={(event) => openGroupDialog("create", event)}>
+        <Plus size={16} /> 新建分组
+      </button>
+    </div>
+  {/if}
+
+  <section class="shelf-section" aria-label={scopeLabel}>
     {#if searchQuery.trim()}
       <div class="section-head">
         <h2>搜索结果</h2>
-        <span class="section-hint tabular">{filteredEntries.length} / {entries.length} 册</span>
+        <span class="section-hint tabular">{filteredEntries.length} / {scopedEntries.length} 册</span>
       </div>
+    {:else if !scope && !selecting && !loading && !loadFailed && grouping.groups.length}
+      <div class="section-head"><h2>全部藏书</h2></div>
     {/if}
 
     {#if loading && books.length === 0}
@@ -862,7 +1142,12 @@
       <div class="empty-shelf">
         {#if searchQuery.trim()}
           <p>没有符合当前条件的书籍。</p>
-          <button type="button" class="pill-btn" onclick={() => (searchQuery = "")}>显示全部藏书</button>
+          <button type="button" class="pill-btn" onclick={() => (searchQuery = "")}>{scope ? "显示此范围所有书籍" : "显示全部藏书"}</button>
+        {:else if activeGroup}
+          <p>这个分组还没有书籍。</p>
+          <p class="section-hint">在全部藏书中选书，再点「分组」。</p>
+        {:else if scope === ungrouped}
+          <p>没有未分组的书籍。</p>
         {:else}
           <p>书架还没有藏书。</p>
         {/if}
@@ -883,7 +1168,7 @@
                 type="button"
                 class="book-open-trigger"
                 disabled={loading || batchBusy}
-                aria-pressed={selecting ? selectedIds.has(entry.book.id) : undefined}
+                aria-pressed={selecting ? isSelected(entry.book) : undefined}
                 data-shelf-area="catalog"
                 data-shelf-open={entry.book.id}
                 data-book-id={entry.book.id}
@@ -905,7 +1190,7 @@
                 {#if coverStatus}<span id={coverStatusId} hidden>{coverStatus}</span>{/if}
                 {#if selecting}
                   <span class="book-selection-mark" aria-hidden="true">
-                    {#if selectedIds.has(entry.book.id)}<Check size={16} strokeWidth={2.5} />{/if}
+                    {#if isSelected(entry.book)}<Check size={16} strokeWidth={2.5} />{/if}
                   </span>
                 {/if}
               </button>
@@ -930,7 +1215,7 @@
               type="button"
               class="list-open-trigger"
               disabled={loading || batchBusy}
-              aria-pressed={selecting ? selectedIds.has(entry.book.id) : undefined}
+              aria-pressed={selecting ? isSelected(entry.book) : undefined}
               data-shelf-area="catalog"
               data-shelf-open={entry.book.id}
               data-book-id={entry.book.id}
@@ -967,7 +1252,7 @@
               </div>
               {#if selecting}
                 <span class="book-selection-mark" aria-hidden="true">
-                  {#if selectedIds.has(entry.book.id)}<Check size={16} strokeWidth={2.5} />{/if}
+                  {#if isSelected(entry.book)}<Check size={16} strokeWidth={2.5} />{/if}
                 </span>
               {/if}
             </button>
@@ -977,6 +1262,67 @@
     {/if}
   </section>
 </main>
+
+<Dialog.Root bind:open={groupDialogOpen}>
+  <Dialog.Portal>
+    <Dialog.Overlay class="atha-dialog-overlay" />
+    <Dialog.Content class="atha-dialog-content edit-dialog group-dialog"
+      onCloseAutoFocus={(event) => event.preventDefault()}
+      onEscapeKeydown={(event) => { event.preventDefault(); if (!batchBusy) closeGroupDialog(); }}
+      onInteractOutside={(event) => { event.preventDefault(); if (!batchBusy) closeGroupDialog(); }}>
+      <Dialog.Title class="dialog-heading">
+        {groupDialog === "create" ? "新建分组" : groupDialog === "manage" ? "管理分组" : "移动分组"}
+      </Dialog.Title>
+      <form class="edit-form" onsubmit={saveGroupDialog}>
+        {#if groupDialog === "move"}
+          <Dialog.Description class="dialog-sub">为当前选中的 {selectedBooks.length} 册书选择分组。</Dialog.Description>
+          <label class="field-block">
+            <span>移至</span>
+            <select id={`${componentId}-group-destination`} bind:value={moveDestination} disabled={batchBusy}>
+              <option value="" disabled>选择分组</option>
+              {#each grouping.groups as group (group.id)}
+                <option value={group.id}>{group.name}</option>
+              {/each}
+              <option value={ungrouped}>未分组（移出分组）</option>
+            </select>
+          </label>
+        {:else}
+          <label class="field-block">
+            <span>分组名称</span>
+            <input id={`${componentId}-group-name`} type="text" bind:value={groupName}
+              maxlength="120" disabled={batchBusy} />
+          </label>
+        {/if}
+        {#if groupError}<p class="group-error" role="alert">{groupError}</p>{/if}
+        <div class="edit-actions group-dialog-actions">
+          {#if groupDialog === "move"}
+            <button type="button" class="pill-btn group-secondary" disabled={batchBusy} onclick={createFromMove}>
+              <Plus size={15} /> 新建分组
+            </button>
+          {:else if groupDialog === "manage"}
+            <button type="button" class="pill-btn group-secondary group-delete" disabled={batchBusy} onclick={requestGroupDelete}>
+              删除分组
+            </button>
+          {/if}
+          <button type="button" class="pill-btn" disabled={batchBusy} onclick={() => closeGroupDialog()}>取消</button>
+          <button type="submit" class="accent-btn"
+            disabled={batchBusy || (groupDialog === "move" ? !moveDestination || !selectedBooks.length : !groupName.trim())}>
+            {groupDialog === "move" ? "移动" : groupDialog === "create" ? "新建" : "保存"}
+          </button>
+        </div>
+      </form>
+    </Dialog.Content>
+  </Dialog.Portal>
+</Dialog.Root>
+
+{#if activeGroup}
+  <ConfirmDialog bind:open={groupDeleteOpen} title="删除分组？"
+    description={`「${activeGroup.name}」中的书将变为未分组，书籍和阅读进度都会保留。`}
+    confirmLabel="删除分组" destructive
+    onCancel={() => void tick().then(() => manageGroupButton?.focus())}
+    onConfirm={() => activeGroup && deleteGroup(activeGroup)}
+  />
+{/if}
 
 <Dialog.Root bind:open={editDialogOpen}>
   <Dialog.Portal>
@@ -1102,6 +1448,106 @@
     line-height: 1.2;
   }
 
+  .scope-return,
+  .group-create {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    min-height: 44px;
+    width: fit-content;
+    color: var(--accent);
+    font-size: 14px;
+    font-weight: 600;
+  }
+
+  .group-create { padding-inline: 8px; }
+  .scope-return { padding-inline-end: 8px; margin-bottom: -8px; }
+
+  .group-manage {
+    min-width: 44px;
+    min-height: 44px;
+    background: var(--bg-well);
+  }
+
+  .empty-group-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 4px;
+    margin-bottom: -14px;
+  }
+
+  .empty-group-bar h2 { margin: 0 auto 0 0; font-size: 17px; font-weight: 600; }
+  .empty-group-bar small { color: var(--ink-secondary); font-size: 12px; font-weight: 500; }
+
+  .shelf-groups { margin-top: 16px; }
+  .shelf-groups .section-head { align-items: center; margin-bottom: 6px; }
+
+  .group-cards {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(156px, 1fr));
+    gap: 8px;
+  }
+
+  .group-card {
+    min-width: 0;
+    min-height: 58px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 8px 12px;
+    border-radius: var(--radius-md);
+    text-align: left;
+    background: var(--bg-well);
+    color: var(--accent);
+  }
+
+  .group-ungrouped { color: var(--ink-secondary); }
+  .group-card:hover { background: var(--bg-well-hover); }
+
+  .group-card span { flex: 1; min-width: 0; }
+  .group-card strong {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--ink-primary);
+    font-size: 14px;
+    font-weight: 600;
+  }
+
+  .group-card small {
+    display: block;
+    margin-top: 2px;
+    color: var(--ink-secondary);
+    font-size: 12px;
+  }
+
+  .group-card :global(svg) { flex: none; }
+  .group-card :global(svg:last-child) { color: var(--ink-muted); }
+
+  .group-action { color: var(--accent); }
+
+  .group-dialog { max-width: 420px; }
+  .group-dialog .edit-form { margin-top: 12px; }
+  .group-dialog :global(.dialog-sub) { margin: 0; }
+  .field-block :is(input, select) {
+    width: 100%;
+    min-height: 44px;
+    padding: 8px 12px;
+    border-radius: var(--radius-sm);
+    color: var(--ink-primary);
+    background: var(--bg-well);
+    font-size: 16px;
+  }
+
+  .group-dialog-actions { gap: 8px; }
+  .group-dialog-actions button { min-height: 44px; }
+  .group-secondary { margin-right: auto; }
+  .group-delete, .group-error { color: var(--danger); }
+  .group-error { margin: 0; font-size: 13px; }
+
   .find-bar {
     display: flex;
     align-items: center;
@@ -1213,12 +1659,16 @@
   .select-all { padding-inline: 10px; }
 
   .shelf-title-group {
+    min-width: 0;
     display: flex;
     align-items: baseline;
     gap: 8px;
   }
 
+  .shelf-title-group h1 { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
   .shelf-count {
+    white-space: nowrap;
     font-size: 12px;
     color: var(--ink-secondary);
   }
@@ -1513,6 +1963,10 @@
     left: 50%;
     translate: -50% 0;
     z-index: 60;
+    pointer-events: none;
+    width: max-content;
+    max-width: calc(100vw - 32px);
+    overflow-wrap: anywhere;
     padding: 10px 20px;
     border-radius: var(--radius-pill);
     font-size: 13px;
@@ -1674,7 +2128,14 @@
       padding: 14px 16px var(--shell-mobile-content-tail);
     }
 
-    .shelf-section { margin-top: 14px; }
+    .shelf-section { margin-top: 18px; }
+    .empty-group-bar { margin-bottom: -12px; }
+    .toast-banner { top: auto; bottom: calc(82px + var(--safe-area-bottom)); }
+    .group-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .group-card { gap: 8px; padding-inline: 10px; }
+    .group-card :global(svg:last-child) { display: none; }
+    .shelf-action { min-width: 0; }
+    .group-action.shelf-action { background: var(--accent-soft); }
     .sort-strip { gap: 3px; }
     .sort-option { gap: 3px; padding-inline: 6px; }
 

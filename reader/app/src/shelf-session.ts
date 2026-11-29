@@ -17,6 +17,8 @@ export type ShelfPosition = {
 };
 export type ShelfSession = {
   query: string;
+  scope?: string;
+  rootQuery?: string;
   sort: ShelfOrder;
   layout: ShelfLayout;
   position: ShelfPosition;
@@ -54,6 +56,10 @@ export function readShelfSession(): ShelfSession {
     const position = saved.position;
     return {
       query: typeof saved.query === "string" ? saved.query : "",
+      ...(typeof saved.scope === "string" && {
+        scope: saved.scope,
+        rootQuery: typeof saved.rootQuery === "string" ? saved.rootQuery : "",
+      }),
       sort: readShelfOrder(saved.sort),
       layout: saved.layout === "list" ? "list" : "grid",
       position: {

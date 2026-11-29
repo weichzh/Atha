@@ -57,6 +57,10 @@ async function verifyAndroidMemory(browser, url, evidenceDir) {
       unregisterCallback() {},
       async invoke(command, args) {
         switch (command) {
+          case "list_library_shelf": {
+            const books = await this.invoke("list_library_books");
+            return { books, grouping: { groups: [], members: [] } };
+          }
           case "list_library_books": return [{
             id: editionId, title, authors: [], prepared: true, hasCover: false, hasCustomCover: false, importedAt: 0,
           }];

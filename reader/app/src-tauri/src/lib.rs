@@ -191,6 +191,8 @@ fn try_run() -> Result<(), Box<dyn Error>> {
             #[cfg(target_os = "linux")]
             page_curl_capture::page_curl_frame,
             library_commands::list_library_books,
+            library_commands::list_library_shelf,
+            library_commands::change_shelf_groups,
             library_commands::import_library_books,
             #[cfg(desktop)]
             library_commands::import_library_paths,

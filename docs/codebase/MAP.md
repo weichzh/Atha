@@ -83,7 +83,7 @@
 - 离线词典的 MDict v2 固定使用带 `lzo` 的 `mdict-rs 0.1.4`，经典 Kindle 只保留一个有界具体 parser；`dom_query` 复用为释义语义白名单和兼容纯文本投影，没有新增 sanitizer、provider registry、词典 factory、网络或句柄缓存；
 - 根锁文件包含正式后端导入、消息数据库、`fs2 0.4.3`、Tauri 官方日志 / 文件系统插件与固定版本的 Wry/Tao 承载依赖，P0 继续保留独立锁文件；
 - `backend::messages::MessageStore` 拥有 schema v2 只向前迁移、WAL、外键、FTS5、事务 Outbox、内容寻址资产、旧标注迁移、自包含交换导出及 schema 1 完整备份 / 恢复；维护锁通过 `fs2::FileExt` 实现，因为 Rust 1.97.1 的标准库 Unix 文件锁在 Android 返回 `Unsupported`。
-- `backend::local_data::LocalData` 复用现有 ZIP、SHA-256、MessageStore Online Backup 和 `fs2`，协调 schema 1 `.atha-data`、8 GiB / 100,000 文件预算、同文件系统目录切换与 prepared / publishing / committed 恢复；应用根及全部 owned root 必须是实际目录，symlink、junction 与其他 reparse point 在备份、恢复或删除前拒绝；没有增加依赖、repository、provider 或同步 schema。
+- `backend::local_data::LocalData` 复用现有 ZIP、SHA-256、MessageStore Online Backup 和 `fs2`，协调 schema 2 `.atha-data`（兼容无分组的 schema 1）、8 GiB / 100,000 文件预算、同文件系统目录切换与 prepared / publishing / committed 恢复；应用根及全部 owned root 必须是实际目录，symlink、junction 与其他 reparse point 在备份、恢复或删除前拒绝；没有增加 repository、provider 或同步 schema。
 
 ### HTML 阅读切片
 
@@ -158,6 +158,7 @@
 - HTML/CSS/呈现参数与图片资源双层信任边界校验，资源按 SHA-256 内容寻址；
 - localStorage 标注原子幂等迁移、Edition/单对话自包含 ZIP 导出与公开完整性检查；
 - Tauri TypeScript client、根 Message 的标注 / 笔记投影、竖屏列表 / 线程两页、横屏 `A+B` / `B+C` / `A+B+C`、当前 / 本章 / 本书对话及时间 / 书序投影、受限富文本与 Markdown 输入、历史 / 关系 / 快照 / 跳回和本书导出入口；用户术语不改内部 `Message` / `Conversation` 接口。
+- 手工分组：`reader/library_groups.rs` 校验版本化投影；`LocalLibrary::shelf` / `change_shelf_groups` 只投影仍存在的登记代，Tauri 在资料库根路由复用读锁 / 独占写锁。采样入口为 `cargo test --locked -p atha-backend --test local_data shelf_groups` 和 Vite 构建后的 `node reader/app/tests/shelf-groups.browser.mjs`。
 - 资料库阅读记忆投影：严格最近阅读、跨 Edition 笔记与回复搜索、根墓碑排除、完整内容身份可用性、有书深链复核与缺书 Snapshot。
 
 ## 验证证据
@@ -190,7 +191,7 @@
 
 | 类别       | 当前缺口                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 | ---------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 产品回流   | 书架尚无分组；没有运行中实例文件转交、多书 Android 排序、跨书记忆原生移动复验、超大书架滚动与虚拟化性能证据                                                                                                                                                                                                                                                                                                                                                     |
+| 产品回流   | 没有运行中实例文件转交、多书 Android 排序、跨书记忆原生移动复验、超大书架滚动与虚拟化性能证据                                                                                                                                                                                                                                                                                                                                                                   |
 | 格式与引用 | EPUB2 首版仍是 UTF-8 XHTML / NCX 子集；CBZ 首版只有 JPEG / PNG，不含 RTL / spread / 区域标注；FB2 首版拒绝源 stylesheet、非 JPEG / PNG binary 与未知正文元素，FBZ 单成员受 16 MiB archive 上限；Kindle 首版不发布 `boko` raw API 无法读取的 KF8 flow stylesheet，也不支持 DRM、字典阅读、KFX、AZW4 或压缩字体；Markdown 不加载活动链接 / 图片，TXT 遗留编码识别是 best effort；未完成 UTF-16 EPUB、DTBook、完整 fallback、跨内容版本 Locator 重锚定或富文本迁移 |
 | 数据与设备 | `.atha-data` 支持书源、书架、词典、消息与生产浏览器状态备份；缓存和日志不入包。尚无备份加密、checkpoint 或跨设备同步。                                                                                                                                                                                                                                                                                                                                          |
 | 交付       | 使用项目本地检查，不配置托管 CI；Linux 有内部 AppImage，Android 有模拟器与 PCT-AL10 内部候选。尚无正式 Windows 安装包、生产签名 Android 发布包、自动更新或正式分发。                                                                                                                                                                                                                                                                                            |

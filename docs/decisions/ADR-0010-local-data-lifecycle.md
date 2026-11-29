@@ -33,6 +33,10 @@ Atha 的耐久数据分别由 `LocalLibrary`、`LocalDictionaries`、MessageStor
 7. “移出书架”仍只删除书架记录，保留源、缓存、阅读状态和 Message；“删除本地数据”删除记录、同身份源、缓存与本书浏览器状态，但保留 Message、SourceAnchor、SourceSnapshot 和资产。重新导入同一内容可重新建立可跳转书籍身份。
 8. Tauri Adapter 负责主书架 origin、dialog、SAF cache、blocking worker 和固定字段日志；Svelte 负责确认文案、状态事务与重载，不解释 ZIP、SQLite 或文件布局。
 
+### 手工分组扩展
+
+外层 manifest 升至 schema 2；新增的唯一允许路径为 `Library/ShelfGroups.v1`，最大 4 MiB，由 LocalLibrary 校验组 ID、名称、唯一成员及对应书架登记代。生成备份只写有效成员，恢复拒绝不存在的记录、登记代不符或指向未知分组的成员。整个 `Library` 仍按原协议切换和回滚。BrowserState、恢复日志和 MessageStore 格式不变。新版接收 schema 1 且恢复为无组；旧版 manifest 入口只接受 schema 1，会拒绝新包。新建书架记录新增可选的登记代，旧应用的严格记录解析也不支持直接使用包含新登记的活动资料库。
+
 ## 候选与权衡
 
 - **复制整个应用目录**：代码短，但活动 WAL、WebView profile、缓存、日志、平台路径和未知文件无法形成可信一致制品，否决。

@@ -726,6 +726,7 @@ async function verifySettingsRemovalDuringBack(browser, previewUrl) {
       transformCallback: () => 1,
       unregisterCallback() {},
       async invoke(command, args) {
+        if (command === "list_library_shelf") return { books: [], grouping: { groups: [], members: [] } };
         if (command === "list_library_books" || command === "pending_library_book_deletions") return [];
         if (command === "list_local_dictionaries") return [dictionary];
         if (command === "local_data_storage_usage") {
@@ -852,6 +853,7 @@ async function verifyReadingMemoryRecent(browser, previewUrl) {
       unregisterCallback() {},
       async invoke(command, args) {
         switch (command) {
+          case "list_library_shelf": return { books: [], grouping: { groups: [], members: [] } };
           case "pending_library_book_deletions":
           case "list_library_books":
             return [];

@@ -31,11 +31,11 @@ try {
       unregisterCallback() {},
       async invoke(command) {
         switch (command) {
-          case "list_library_books":
-            return [{
+          case "list_library_shelf":
+            return { grouping: { groups: [], members: [] }, books: [{
               id: "a".repeat(64), title: "右键测试样书", authors: [],
               prepared: true, hasCover: false, hasCustomCover: false, importedAt: 0,
-            }];
+            }] };
           case "pending_library_book_deletions":
           case "reading_memory_search":
           case "list_local_dictionaries":

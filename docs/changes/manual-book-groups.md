@@ -1,0 +1,84 @@
+# 书架手工分组
+
+## Status
+
+accepted
+
+## Problem
+
+藏书增多时，搜索和排序不能替读者保留自己整理的书单。
+
+## Scope
+
+首版只提供扁平手工分组：每书最多一组，独立于标签、主题、系列、收藏；普通导入仍为未分组。不增加嵌套、自动规则、同步或组内导入入口。阅读、最近在读、书源、封面、Message、Locator 和 capture 准入保持原样。
+
+## Architecture Impact
+
+present
+
+- Design purpose: LocalLibrary 持有有界版本化分组投影，成员绑定书架登记代，不绑定 Edition 的全部生命周期。
+- Drivers / quality scenarios: 批量移动要么全成要么不变；移出或删除后无成员复活；资料库备份恢复应保留同一事实及失败前状态。
+- Modules / Interfaces / Seams / Adapters: LocalLibrary、应用级 .atha-data、同资料库锁与准入的 Tauri 书架 adapter、Svelte 书架。
+- Candidate and tradeoffs: 单个原子投影支持跨书变更和独立空组；逐书字段不能用一次原子写发布整批，uiPrefs 也没有可靠的书架生命周期。
+- Evidence / ADR / review trigger: 延续 ADR-0010；用公开 Rust 夹具和 Vite / Playwright 专项证明，原生验收另行记录。出现嵌套、同步或新写入者时重新评估。
+
+## Acceptance Criteria
+
+- [x] 全部藏书照常；能新建、改名、进退组、管理空组及浏览未分组，卡片显示组名与册数。
+- [x] 组内沿用搜索、排序、封面、选择和返回焦点；批量移动、换组、移出只作用于当前可见选择。
+- [x] 删除分组只解组；移出书架或删除本地数据后进程中断或重导同一 Edition 都不能复活成员。
+- [x] .atha-data 严格白名单和同源语义验证；旧包恢复为无组，新包兼容结果、损坏拒绝和回滚有记录。
+
+## Files And Steps
+
+基于未合入底座 `7f8591eb03686cd5c03026e50616a0d7f0d38a8d`，先落耐久投影与归档边界，再接书架范围和批量操作。验收背景见 [Issue #2](https://github.com/weichzh/Atha/issues/2)。
+
+## Checks
+
+在工作树根目录，使用锁文件对应的前端依赖：
+
+```sh
+cargo test --locked -p atha-backend --test local_data shelf_groups
+cargo test --locked -p atha-backend --lib local_data::tests::reopened_recovery_rolls_back_a_partial_directory_publish
+(cd reader/app && pnpm run build && pnpm exec svelte-check --tsconfig ./tsconfig.json)
+node reader/app/tests/shelf-groups.browser.mjs
+bash scripts/check-workflow.sh --base 7f8591eb03686cd5c03026e50616a0d7f0d38a8d
+```
+
+后续原生验证可复用原创 FB2：`node reader/app/tests/fixtures/shelf-sort.mjs <空目录>` 生成 5 册，使用隔离库验组名／册数、同版本重导、删除分组后进度和原书回跳、分组随 `.atha-data` 往返及旧包恢复为空组。
+
+## Iteration Control
+
+- Mode: `iterative`
+- Maximum repair iterations: `3`
+- Unchanged-delta limit: `1`
+- Human stop: 独立审查、Linux WebKitGTK 隔离备份和 PCT 同签名公开样本验收交回父任务。
+- Per-iteration receipt: 记录在 Result 与 Evidence And Residual Risks。
+
+## Rollback
+
+撤回候选代码前保留资料库备份；不以降级软件代替已备份分组的恢复。恢复失败沿用已有 rollback。
+
+## Approval
+
+父任务转达已批准范围；只提交当前隔离分支，不推送，不操作共享 GUI、设备或 APK。
+
+## Result
+
+- Iteration: 实现与本地专项复验。
+- Review findings: 初次回滚夹具未确认浏览器回滚、下次恢复返回 `Busy`；生产书架重开此前也会对 `rollback-pending` 调用只接受 prepared 的 abort。窄屏顶部反馈遮挡返回控件，单册批量工具文本相挤。
+- Repair: 浏览器应用回滚状态后调用 finish；窄屏反馈挪到底部导航上方，收短工具可见标签且保留可访问名称；无组时把入口放在全部藏书标题一行。
+- Validation cases: Rust 3 个公开资料库测试及 1 个发布中断恢复测试通过；Chromium 320×640、390×800、1280×800 验创建、改名、空组、范围／查询变化后选择、换组、移出分组、阅读器往返焦点、删除确认与进度保留。另验分组成员的记忆回跳定位线程、模拟 Tauri 启动确认回滚后打开书架。
+- Remaining delta: 独立审查和原生目标验证。
+- Evidence level: Linux 本地 Rust 夹具、Vite / Chromium；模拟 Tauri rollback RPC 不算原生。
+- Stop reason: 达到子任务的本地交付边界。
+
+## Review
+
+父任务安排独立审查。
+
+## Evidence And Residual Risks
+
+本地日志和截图位于 `artifacts/local/manual-book-groups/`；最后运行的集成夹具、发布中断测试和浏览器专测分别耗时约 4.4、5.0 和 11.1 秒。已检查初次使用、多选、删除确认和宽屏组内截图。
+
+Rust 夹具覆盖原子批次失败、组和登记持久化、两条删除路径与同 Edition 重导、删除意图落盘后中断、匹配旧登记的升级及制品语义损坏。旧包用 schema 1 白名单和无登记代记录重建；旧代码 `validate_manifest` 只接受 schema 1，因此拒绝新 schema 2 制品（源码判断，未运行旧壳）。新登记会写入旧应用不认识的可选字段；完整数据请用兼容版本恢复，不直接让旧版打开已写入新登记的活动资料库。
