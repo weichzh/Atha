@@ -66,6 +66,8 @@
 
 书架五项排序、旧会话和开书回焦点的 Chromium 专项：先构建前端，再运行 `node reader/app/tests/shelf-sort.browser.mjs`。结果按浏览器证据记录。
 
+`BookCover.svelte` 用已解码图像的原始宽高比决定封面盒，原 5:7 尺寸只作为宽高上限和缺图占位；收藏与进度位于画面之外。同文档开书测量并克隆实际封面盒，再接到已排版纸面；桌面跨文档只传开书标签。构建后运行 `node reader/app/tests/reader-first-open.browser.mjs artwork cover recent mobile facing` 检查绘制像素、首帧接手和真实单双页几何。
+
 合成书架基准先用 `shelf_benchmark seed` 创建 256 本原创书，再由 `scripts/bench-library-shelf.py backend` 测试冷文件页启动、热启动和热返回。命令与证据见[合成书架基准](../changes/synthetic-shelf-benchmark.md)；后端计时与 WebView 原生窗口计时分别报告。
 
 `p0/` 只保存技术验证，不是生产后端。后续正式代码不得直接在 P0 目录上堆叠。

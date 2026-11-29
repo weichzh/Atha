@@ -3,11 +3,13 @@ import { mkdir } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
 import { preview as startPreview } from "vite";
+import { artworkTitle, edgeCover, edgeInks, shelfCoverArt } from "./fixtures/shelf-cover-art.mjs";
 
 const appRoot = fileURLToPath(new URL("../", import.meta.url));
 const captures = new URL("../../../artifacts/local/audits/reader-first-open/", import.meta.url);
 const primaryId = "a1b2c3d4e5f60718293a4b5c6d7e8f9011223344556677889900aabbccddeeff";
 const secondId = "b".repeat(64);
+const artIds = { landscape: primaryId, portrait: "c".repeat(64), narrow: "d".repeat(64), bad: "e".repeat(64) };
 const coverSvg = '<svg xmlns="http://www.w3.org/2000/svg" width="480" height="720" viewBox="0 0 480 720">' +
   '<path fill="#186452" d="M0 0h480v720H0z"/><path fill="none" stroke="#e0bb6d" stroke-width="5" d="M32 32h416v656H32z"/>' +
   '<path fill="#e0bb6d" d="M96 440h288v84H96z"/><text x="240" y="489" text-anchor="middle" font-family="serif" font-size="25" fill="#26352a">Atha Opening Smoke</text></svg>';
@@ -18,26 +20,48 @@ const firstScreen = (page) => page.waitForFunction(() =>
   document.querySelector(".reader-root")?.dataset.screenReady === "true");
 const stage = (page) => page.locator(".opening-cover");
 const leaf = (page, id = primaryId) => page.locator('[data-shelf-area="catalog"][data-shelf-open="' + id + '"]');
-const coverReply = (route) => route.fulfill({ contentType: "image/svg+xml", body: coverSvg });
+const artworkReply = (shape) => (route) => route.fulfill({ contentType: "image/svg+xml", body: shape ? edgeCover(shape) : coverSvg });
+const coverReply = artworkReply();
 
-async function fixture(browser, url, { width = 390, height = 844, android = true, cover = "image", ...options } = {}) {
+async function fixture(browser, url, { width = 390, height = 844, android = true, cover = "image", shape, gallery = false, ...options } = {}) {
   const page = await browser.newPage({
     viewport: { width, height },
     ...(android ? { hasTouch: true, userAgent: "Atha Android browser test" } : {}),
     ...options,
   });
   page.setDefaultTimeout(5000);
-  await page.addInitScript(({ primaryId, secondId, cover }) => {
+  const primaryTitle = shape ? artworkTitle(shape) : "Atha Opening Smoke";
+  const galleryArt = gallery ? ["portrait", "narrow", "bad"] : [];
+  const galleryBooks = galleryArt.map(name => ({
+    id: artIds[name], title: name === "bad" ? "Broken artwork" : artworkTitle(name),
+    favorite: name === "portrait",
+    ...(name === "portrait" ? { percent: 37 } : {}),
+    path: `/opening-${name}.svg`,
+  }));
+  await page.addInitScript(({ primaryId, secondId, cover, primaryTitle, galleryBooks, gallery }) => {
     const book = {
-      id: primaryId, title: "Atha Opening Smoke", authors: ["Atha fixture"],
+      id: primaryId, title: primaryTitle, authors: ["Atha fixture"],
       importedAt: 0, prepared: true,
       hasCover: cover !== "none", hasCustomCover: cover !== "none",
     };
     localStorage.setItem("atha.demo.seeded.v1", "1");
     localStorage.setItem("atha.demo.books.v1", JSON.stringify([
       book, { ...book, id: secondId, title: "Second opening", hasCover: false, hasCustomCover: false },
+      ...galleryBooks.map(({ id, title, favorite }) => ({ ...book, id, title, favorite })),
     ]));
-    localStorage.setItem("atha.demo.custom_covers.v1", JSON.stringify({ [primaryId]: "/opening-source.svg" }));
+    localStorage.setItem("atha.demo.custom_covers.v1", JSON.stringify({
+      [primaryId]: "/opening-source.svg",
+      ...Object.fromEntries(galleryBooks.map(({ id, path }) => [id, path])),
+    }));
+    if (gallery) localStorage.setItem("atha.ui.prefs.v1", JSON.stringify({ shelfMobileColumns: 4 }));
+    for (const { id, percent } of galleryBooks) {
+      if (!percent) continue;
+      const locator = JSON.stringify({ schema: 1, contentVersion: id, start: { section: "ch1", offset: 0 } });
+      localStorage.setItem(`atha.reader.progress.${id.slice(0, 16)}.v1`, JSON.stringify({ schema: 1, contentVersion: id, locator }));
+      localStorage.setItem(`atha.reader.reading.${id}.v1`, JSON.stringify({
+        schema: 1, locator, percent, completed: false, lastReadDate: "2026-01-08", lastReadAt: Date.parse("2026-01-08T12:00:00Z"),
+      }));
+    }
     // Only the new image gets a cold load; the already painted shelf keeps its own image.
     const cloneNode = Node.prototype.cloneNode;
     Node.prototype.cloneNode = function (deep) {
@@ -48,31 +72,63 @@ async function fixture(browser, url, { width = 390, height = 844, android = true
       }
       return clone;
     };
-  }, { primaryId, secondId, cover });
-  await page.route("**/opening-source.svg", cover === "bad" ? route => route.abort() : coverReply);
+  }, { primaryId, secondId, cover, primaryTitle, galleryBooks, gallery });
+  await page.route("**/opening-source.svg", cover === "bad" ? route => route.abort() : artworkReply(shape));
+  for (const name of galleryArt) {
+    await page.route(`**/opening-${name}.svg`, name === "bad" ? route => route.abort() : artworkReply(name));
+  }
   await page.goto(url);
   await leaf(page).waitFor();
   return page;
 }
 
-async function pixels(page, file, box) {
-  const shot = await page.screenshot({ path: fileURLToPath(new URL(file + ".png", captures)), scale: "css" });
-  return page.evaluate(async ({ base64, box }) => {
+async function screenshot(page, file) {
+  return page.screenshot({ path: fileURLToPath(new URL(file + ".png", captures)), scale: "css" });
+}
+
+async function readPixels(page, shot, { area, boxes } = {}) {
+  return page.evaluate(async ({ base64, area, boxes, edgeInks }) => {
     const png = new Blob([Uint8Array.from(atob(base64), ch => ch.charCodeAt(0))], { type: "image/png" });
     const bitmap = await createImageBitmap(png);
     const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
     const context = canvas.getContext("2d");
     context.drawImage(bitmap, 0, 0);
     bitmap.close();
-    const { x, y, width, height } = box ?? { x: 0, y: 0, width: canvas.width, height: canvas.height };
+    if (boxes) return boxes.flatMap(({ x, y, width, height }, i) => {
+      const left = Math.ceil(x) + 1, right = Math.floor(x + width) - 2;
+      const top = Math.ceil(y) + 1, bottom = Math.floor(y + height) - 2;
+      const midX = Math.floor(x + width / 2), midY = Math.floor(y + height / 2);
+      return [
+        ["top", left, top], ["top", midX, top], ["top", right, top],
+        ["left", left, midY], ["right", right, midY],
+        ["bottom", left, bottom], ["bottom", midX, bottom], ["bottom", right, bottom],
+      ].flatMap(([edge, px, py]) => {
+        const rgb = [...context.getImageData(px, py, 1, 1).data].slice(0, 3);
+        const wanted = edgeInks[edge].slice(1).match(/../g).map(byte => parseInt(byte, 16));
+        return rgb.every((value, c) => Math.abs(value - wanted[c]) < 36) ? [] : [{ book: i + 1, edge, px, py, rgb }];
+      });
+    });
+    const { x, y, width, height } = area ?? { x: 0, y: 0, width: canvas.width, height: canvas.height };
     const rgba = context.getImageData(x, y, width, height).data;
     let green = 0;
     for (let i = 0; i < rgba.length; i += 4) {
       if (rgba[i] < 45 && rgba[i + 1] > 85 && rgba[i + 1] < 120 && rgba[i + 2] > 65 && rgba[i + 2] < 105) green += 1;
     }
     return green;
-  }, { base64: shot.toString("base64"), box });
+  }, { base64: shot.toString("base64"), area, boxes, edgeInks });
 }
+
+const pixels = async (page, file, area) => readPixels(page, await screenshot(page, file), { area });
+
+async function checkEdges(page, shot, boxes) {
+  assert.deepEqual(await readPixels(page, shot, { boxes }), [],
+    "all four painted edges and four square corners must remain in the artwork");
+}
+
+const matchRect = (a, b) => assert.ok(
+  ["x", "y", "width", "height"].every(key => Math.abs(a[key] - b[key]) < 1),
+  `first lift must match the painted source: ${JSON.stringify({ source: a, lift: b })}`,
+);
 
 async function holdClone(page, reply = coverReply) {
   const { promise: allowed, resolve: release } = Promise.withResolvers();
@@ -106,8 +162,84 @@ async function back(page) {
   await leaf(page).waitFor();
 }
 
+async function oneLine(label, trigger, title, mustTruncate = true) {
+  const metrics = await label.evaluate(node => {
+    const range = new Range();
+    range.selectNodeContents(node);
+    const lines = new Set(Array.from(range.getClientRects(), rect => Math.round(rect.top))).size;
+    return { lines, overflows: node.scrollWidth > node.clientWidth };
+  });
+  assert.equal(metrics.lines, 1, JSON.stringify(metrics));
+  if (mustTruncate) assert.equal(metrics.overflows, true, "the long title must exercise ellipsis");
+  assert.equal(await trigger.getAttribute("title"), title);
+  assert.ok((await trigger.ariaSnapshot()).includes(title), "accessible name retains the full title");
+}
+
+async function verifyShelfArtwork(browser, url) {
+  for (const width of [1100, 320]) {
+    const page = await fixture(browser, url, { width, height: 900, android: width < 500, shape: "landscape", gallery: true });
+    const shapes = Object.keys(shelfCoverArt);
+    try {
+      for (const layout of ["grid", "list"]) {
+        if (layout === "list") await page.getByRole("button", { name: "清单列表" }).click();
+        const books = shapes.map(shape => leaf(page, artIds[shape]));
+        await Promise.all(books.map(book => readyShelfArt(page, book)));
+        const art = await Promise.all(books.map(book => book.locator(".cover-art").boundingBox()));
+        const shot = await screenshot(page, `artwork-${layout}-${width}`);
+        console.log("shelf artwork CSS size", width, layout, art.map(({ width, height }) => [width, height]));
+        await checkEdges(page, shot, art);
+        for (const [i, shape] of shapes.entries()) {
+          const { width: w, height: h } = shelfCoverArt[shape];
+          const stageBox = await books[i].locator(".cover-stage").boundingBox();
+          const basis = Math.min(stageBox.width / w, stageBox.width * 1.4 / h);
+          assert.ok(Math.abs(art[i].width - w * basis) < 1 && Math.abs(art[i].height - h * basis) < 1,
+            `${shape} fits the existing size cap without a uniform frame`);
+          const title = layout === "grid"
+            ? page.locator(".book-card").filter({ has: books[i] }).locator(".book-title")
+            : books[i].locator(".list-title");
+          await oneLine(title, books[i], artworkTitle(shape), layout === "grid" || width < 500);
+        }
+        for (const id of [secondId, artIds.bad]) {
+          const fallback = leaf(page, id).locator(".cover-fallback");
+          await fallback.waitFor();
+          const { width, height } = await fallback.boundingBox();
+          assert.ok(Math.abs(width * 1.4 - height) < 1 && width > 0, "stable absent/failed-art placeholder");
+        }
+        const favorite = layout === "grid"
+          ? page.locator(".book-card").filter({ has: books[1] })
+          : books[1];
+        assert.ok(await favorite.locator('[aria-label="已收藏"]').isVisible());
+        if (layout === "grid") {
+          assert.ok(await favorite.locator('[aria-label="阅读进度 37%"] .progress-fill').isVisible());
+        } else {
+          assert.equal(await books[1].locator(".list-percent").innerText(), "37%");
+        }
+        assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+      }
+      if (width === 320) {
+        // The ultra-narrow list thumbnail is smaller than its row. Start at the art, not the hit area.
+        const trigger = leaf(page, artIds.narrow);
+        await trigger.focus();
+        const source = await trigger.locator(".cover-art").boundingBox();
+        const pause = await page.addStyleTag({ content: ".cover-plane { animation-play-state: paused !important }" });
+        await trigger.press("Enter");
+        const lifted = stage(page).locator(".cover-art");
+        await lifted.waitFor();
+        const frame = await lifted.boundingBox();
+        matchRect(source, frame);
+        await checkEdges(page, await screenshot(page, "artwork-list-first-frame-320"), [frame]);
+        await pause.evaluate(node => node.remove());
+        await back(page);
+        assert.ok(await trigger.evaluate(node => node === document.activeElement));
+      }
+    } finally {
+      await page.close();
+    }
+  }
+}
+
 async function verifyPixels(browser, url) {
-  const page = await fixture(browser, url, { deviceScaleFactor: 3 });
+  const page = await fixture(browser, url, { deviceScaleFactor: 3, shape: "portrait" });
   try {
     await readyShelfArt(page);
     // Hold the first frame of lift so that screenshots cannot miss it.
@@ -116,7 +248,7 @@ async function verifyPixels(browser, url) {
     const before = await pixels(page, "01-shelf");
     assert.ok(before > 3000, "expected painted shelf artwork, got " + before);
     assert.equal(await savedLocator(page), undefined);
-    const release = await holdClone(page);
+    const release = await holdClone(page, artworkReply("portrait"));
     let waiting, handoff;
     try {
       await openWithColdClone(page);
@@ -124,9 +256,15 @@ async function verifyPixels(browser, url) {
       waiting = await pixels(page, "02-cold-pending");
       assert.ok(waiting > before * 0.85, "painted cover vanished while clone was unavailable: " + before + " → " + waiting + " px");
       assert.equal(await page.locator("body").getByText(/正在(打开|开启|排版)|加载中/).count(), 0);
+      const source = await leaf(page).locator(".cover-art").boundingBox();
       release();
-      await stage(page).waitFor();
-      handoff = await pixels(page, "03-cold-handoff");
+      const clone = stage(page).locator(".cover-art");
+      await clone.waitFor();
+      const firstFrame = await clone.boundingBox();
+      matchRect(source, firstFrame);
+      const shot = await screenshot(page, "03-cold-handoff");
+      await checkEdges(page, shot, [firstFrame]);
+      handoff = await readPixels(page, shot);
       assert.ok(handoff > before * 0.70, "first lift did not paint artwork: " + handoff);
     } finally {
       release();
@@ -156,7 +294,9 @@ async function verifyPixels(browser, url) {
 }
 
 async function verifyPaper(browser, url, { width, height, android, resize, suspendMeasure }) {
-  const page = await fixture(browser, url, { width, height, android, deviceScaleFactor: android ? 3 : 1 });
+  const shape = android ? "portrait" : "landscape";
+  const art = shelfCoverArt[shape];
+  const page = await fixture(browser, url, { width, height, android, shape, deviceScaleFactor: android ? 3 : 1 });
   try {
     await readyShelfArt(page);
     if (android) await page.addStyleTag({ content: ":root { --safe-area-top: 27px; --safe-area-left: 12px; }" });
@@ -206,7 +346,7 @@ async function verifyPaper(browser, url, { width, height, android, resize, suspe
     });
     assert.ok(basis.spine < 1 && basis.top < 1 && basis.width < 1, JSON.stringify(basis));
     assert.equal(basis.facing, !android);
-    assert.ok(Math.abs(basis.ratio - 5 / 7) < 0.002, "lift scales the shelf cover without stretching");
+    assert.ok(Math.abs(basis.ratio - art.width / art.height) < 0.002, "lift scales the shelf cover without stretching");
     assert.ok(basis.head?.includes("第一章") && basis.foot, "the actual running matter belongs to the turning paper");
     await page.evaluate(() => {
       for (const animation of document.getAnimations()) {
@@ -290,7 +430,8 @@ async function verifyReaderFailure(browser, url) {
 }
 
 async function verifyRecent(browser, url, outcome) {
-  const page = await fixture(browser, url, { reducedMotion: "reduce" });
+  const shape = outcome === "lift" ? "landscape" : undefined;
+  const page = await fixture(browser, url, { reducedMotion: "reduce", shape });
   let release;
   try {
     await leaf(page).click();
@@ -315,6 +456,7 @@ async function verifyRecent(browser, url, outcome) {
     await launcher.click();
     await modal.waitFor();
     await readyShelfArt(page, trigger);
+    if (shape) await oneLine(trigger.locator(".recent-title"), trigger, artworkTitle(shape));
     if (outcome === "reduced") {
       await trigger.click();
       await atRest(page);
@@ -324,8 +466,10 @@ async function verifyRecent(browser, url, outcome) {
     }
     const box = await trigger.locator(".cover-art").boundingBox();
     assert.ok(box);
-    const before = await pixels(page, "10-recent-shelf-" + outcome, box);
-    assert.ok(before > 3000);
+    const beforeShot = await screenshot(page, "10-recent-shelf-" + outcome);
+    if (shape) await checkEdges(page, beforeShot, [box]);
+    const before = await readPixels(page, beforeShot, { area: box });
+    assert.ok(before > box.width * box.height * 0.4, "the drawer contains painted artwork");
     const pause = outcome === "lift" && await page.addStyleTag({
       content: ".cover-plane { animation-play-state: paused !important }",
     });
@@ -337,7 +481,7 @@ async function verifyRecent(browser, url, outcome) {
     });
     release = await holdClone(page, outcome === "bad"
       ? route => route.fulfill({ contentType: "image/svg+xml", body: "bad image payload" })
-      : coverReply);
+      : artworkReply(shape));
     await openWithColdClone(page, trigger);
     await firstScreen(page);
     const waiting = await pixels(page, "11-recent-pending-" + outcome, box);
@@ -360,7 +504,11 @@ async function verifyRecent(browser, url, outcome) {
       if (pause) {
         await stage(page).waitFor();
         await drawer.waitFor({ state: "hidden" });
-        const lifted = await pixels(page, "12-recent-handoff", box);
+        const firstFrame = await stage(page).locator(".cover-art").boundingBox();
+        matchRect(box, firstFrame);
+        const shot = await screenshot(page, "12-recent-handoff");
+        await checkEdges(page, shot, [firstFrame]);
+        const lifted = await readPixels(page, shot, { area: box });
         assert.ok(lifted > before * 0.70, "recent drawer's painted cover must hand off in place: " + lifted);
         await pause.evaluate(node => node.remove());
       }
@@ -383,6 +531,7 @@ const url = "http://127.0.0.1:" + preview.httpServer.address().port + "/";
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH });
 try {
   const cases = {
+    artwork: () => verifyShelfArtwork(browser, url),
     cover: () => verifyPixels(browser, url),
     mobile: () => verifyPaper(browser, url, { width: 390, height: 620, resize: 844, android: true }),
     facing: () => verifyPaper(browser, url, { width: 1440, height: 900, android: false }),

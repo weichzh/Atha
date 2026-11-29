@@ -840,6 +840,7 @@
                 data-shelf-area="catalog"
                 data-shelf-open={entry.book.id}
                 data-book-id={entry.book.id}
+                aria-label={entry.book.title}
                 title={entry.book.title}
                 onclick={(e) => handleCatalogClick(entry, e)}
                 onpointerdown={(e) => startBookHold(entry.book, e)}
@@ -1277,10 +1278,11 @@
   }
 
   .book-open-trigger {
-    display: block;
+    display: grid;
+    align-content: start;
     width: 100%;
+    min-height: 44px;
     text-align: left;
-    border-radius: 10px;
     transition: transform 240ms var(--ease-spring);
   }
 
@@ -1327,14 +1329,12 @@
   }
 
   .book-title {
-    font-size: 13.5px;
+    font-size: 13px;
     font-weight: 600;
     line-height: 1.38;
-    display: -webkit-box;
-    line-clamp: 2;
-    -webkit-line-clamp: 2;
-    -webkit-box-orient: vertical;
+    white-space: nowrap;
     overflow: hidden;
+    text-overflow: ellipsis;
   }
 
   .book-author {
@@ -1377,6 +1377,7 @@
     min-width: 0;
     display: flex;
     align-items: center;
+    min-height: 44px;
     gap: 16px;
     text-align: left;
   }

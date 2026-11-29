@@ -11,6 +11,7 @@
 - `change`：阅读正文标注可见性 → `docs/changes/reader-annotation-rendering.md`
 - `change`：首开书页与封面预览一致 → `docs/changes/reader-first-open.md`
 - `change`：书架五项双向排序 → `docs/changes/shelf-bidirectional-sort.md`
+- `change`：书架完整封面与单行书名 → `docs/changes/shelf-cover-artwork.md`
 
 后续验收在以下 Issue 跟进：
 

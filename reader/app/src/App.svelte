@@ -633,8 +633,8 @@
   }
 
   @keyframes reveal-paper {
-    from { clip-path: inset(var(--cover-inset) round 7px); }
-    100% { clip-path: inset(0 round 0); }
+    from { clip-path: inset(var(--cover-inset)); }
+    100% { clip-path: inset(0); }
   }
 
   @keyframes approach-paper {

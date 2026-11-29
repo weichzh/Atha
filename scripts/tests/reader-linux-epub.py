@@ -5,6 +5,7 @@ import argparse
 import hashlib
 import json
 from pathlib import Path
+from xml.sax.saxutils import escape
 from zipfile import ZIP_DEFLATED, ZIP_STORED, ZipFile
 
 
@@ -12,8 +13,8 @@ def xhtml(body):
     return f'<html xmlns="http://www.w3.org/1999/xhtml"><head><title>合成验收</title></head><body>{body}</body></html>'
 
 
-def write_epub(output, formulas):
-    title = "Atha Linux Source Return" if not formulas else "Atha Linux Synthetic Mathematics"
+def write_epub(output, formulas, *, title=None, cover=None):
+    title = escape(title or ("Atha Linux Source Return" if not formulas else "Atha Linux Synthetic Mathematics"))
     first = '<h1>卷首</h1><p>本书为 Linux 验收而原创。</p>'
     second = (
         '<h1>原文章节</h1>'
@@ -41,6 +42,9 @@ def write_epub(output, formulas):
     manifest = ''.join(
         f'<item id="f{i}" href="{name}" media-type="image/svg+xml"/>' for i, name in enumerate(assets)
     )
+    if cover is not None:
+        manifest += '<item id="cover" href="cover.png" media-type="image/png" properties="cover-image"/>'
+        assets["cover.png"] = cover.read_bytes()
     opf = f'''<package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="id">
 <metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:identifier id="id">{title}</dc:identifier>
 <dc:title>{title}</dc:title><dc:language>zh</dc:language><meta property="dcterms:modified">2026-01-01T00:00:00Z</meta></metadata>
@@ -71,5 +75,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("epub", type=Path)
     parser.add_argument("--formulas", type=int, default=0)
+    parser.add_argument("--title", help="Title for a separately identifiable public test book")
+    parser.add_argument("--cover", type=Path, help="Pack this original PNG byte-for-byte as the EPUB cover")
     args = parser.parse_args()
-    write_epub(args.epub, args.formulas)
+    write_epub(args.epub, args.formulas, title=args.title, cover=args.cover)

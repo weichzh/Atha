@@ -201,13 +201,11 @@
   .drawer-controls .pill-btn { min-height: 44px; }
 
   .recent-strip { display: flex; gap: 14px; overflow-x: auto; padding: 4px; }
-  .recent-book { width: 106px; flex: none; display: grid; gap: 7px; align-content: start; text-align: left; }
+  .recent-book { width: 106px; flex: none; display: grid; grid-template-columns: minmax(0, 1fr); gap: 7px; align-content: start; text-align: left; }
   .recent-title {
-    display: -webkit-box;
-    -webkit-box-orient: vertical;
-    -webkit-line-clamp: 2;
-    line-clamp: 2;
+    white-space: nowrap;
     overflow: hidden;
+    text-overflow: ellipsis;
     font-size: 13px;
     line-height: 1.4;
     font-weight: 600;
