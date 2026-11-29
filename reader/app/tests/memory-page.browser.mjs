@@ -91,6 +91,9 @@ async function verifyAndroidMemory(browser, url, evidenceDir) {
             return [capture(missing, "这是缺书的当前快照"), capture(missing, "这是缺书的历史快照", false)];
           case "plugin:clipboard-manager|write_text":
             calls.copies.push(args.text);
+            if (calls.holdCopy) {
+              return new Promise(resolve => { calls.pending.copy = () => resolve(null); });
+            }
             if (calls.failCopy) throw "fixture-clipboard-failed";
             return null;
           case "plugin:clipboard-manager|read_text":
@@ -218,6 +221,21 @@ async function verifyAndroidMemory(browser, url, evidenceDir) {
     await memory.getByText("已复制 2 条", { exact: true }).waitFor();
     const expectedCopy = `${missingTitle}\n${selectedText}\n${missingText}\n\n${title}\n${selectedText}\n${replyText}`;
     assert.deepEqual(await page.evaluate(() => window.memoryFixture.copies), [expectedCopy, expectedCopy]);
+
+    await page.evaluate(() => { window.memoryFixture.holdCopy = true; });
+    await copy.click();
+    await page.waitForFunction(() => window.memoryFixture.pending.copy);
+    await filter("标注").click();
+    await ready();
+    await page.evaluate(() => window.memoryFixture.pending.copy());
+    await row(rootId).locator('input[type="checkbox"]:enabled').waitFor();
+    assert.equal(await memory.locator(".copy-feedback").textContent(), "", "late clipboard feedback belongs to the old filter");
+    assert.equal(await page.evaluate(() => window.memoryFixture.copies.at(-1)), expectedCopy, "the issued write keeps its original selection");
+    await page.evaluate(() => { window.memoryFixture.holdCopy = false; });
+    await filter("全部").click();
+    await ready();
+    await row(replyId).getByRole("checkbox").check();
+    await row(missingId).getByRole("checkbox").check();
 
     const host = { top: 16, right: 0, left: 0, bottom: 20, hostWidth: 320, hostHeight: 640, imeVisible: false };
     const send = msg => page.evaluate(geometry => window.AthaSystemBars.onmessage({ data: JSON.stringify(geometry) }), msg);

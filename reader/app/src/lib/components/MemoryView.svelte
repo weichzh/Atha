@@ -103,6 +103,7 @@
     const run = () => void refresh(term, mode, order, key, revision);
     loadError = false;
     loading = true;
+    copyStatus = "";
     if (debounce) searchTimer = setTimeout(run, 150);
     else run();
   }
@@ -156,7 +157,6 @@
 
   function handleSearchInput(value: string) {
     query = value;
-    copyStatus = "";
     requestSearch(true);
   }
 
@@ -194,16 +194,20 @@
     if (loading || loadError || copying || !selectedHits.length) return;
     const count = selectedHits.length;
     const text = selectedHits.map(hit => [hit.title, hit.selectedText, hit.text].filter(Boolean).join("\n")).join("\n\n");
+    const selection = selectedIds;
+    const revision = requestRevision;
     copying = true;
     copyStatus = "";
+    let feedback: string;
     try {
       await copyAppText(text);
-      if (selecting) copyStatus = `已复制 ${count} 条`;
+      feedback = `已复制 ${count} 条`;
     } catch {
-      if (selecting) copyStatus = "复制失败，请重试。";
+      feedback = "复制失败，请重试。";
     } finally {
       copying = false;
     }
+    if (active && selecting && selectedIds === selection && requestRevision === revision) copyStatus = feedback;
   }
 
   async function openBook(book: LibraryBook, jump: ReadingMemoryJump | null = null) {
@@ -340,7 +344,6 @@
             onclick={() => {
               if (filter === value) return;
               filter = value;
-              copyStatus = "";
               requestSearch();
             }}>{label}</button>
         {/each}
