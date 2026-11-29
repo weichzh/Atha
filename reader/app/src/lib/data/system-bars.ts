@@ -3,7 +3,11 @@ type SafeAreaInsets = Record<typeof safeEdges[number], number>;
 
 interface WindowGeometry extends SafeAreaInsets {
   imeVisible: boolean;
+  hostWidth: number;
+  hostHeight: number;
 }
+
+const geometryLengths = [...safeEdges, "hostWidth", "hostHeight"] as const;
 
 export interface SystemBarsPort {
   postMessage(message: string): void;
@@ -12,9 +16,9 @@ export interface SystemBarsPort {
 
 function isWindowGeometry(value: unknown): value is WindowGeometry {
   if (!value || typeof value !== "object" || !("imeVisible" in value) || typeof value.imeVisible !== "boolean") return false;
-  return safeEdges.every((edge) => {
-    const inset: unknown = (value as Record<string, unknown>)[edge];
-    return typeof inset === "number" && Number.isFinite(inset) && inset >= 0;
+  return geometryLengths.every((key) => {
+    const length: unknown = (value as Record<string, unknown>)[key];
+    return typeof length === "number" && Number.isFinite(length) && length >= 0;
   });
 }
 
@@ -38,47 +42,55 @@ export function watchReaderBattery(onRead: (percent: number | null) => void): ()
   };
 }
 
-function bindShellImeGuard() {
+function bindShellImeGuard(readGeometry: () => WindowGeometry | null) {
   const root = document.documentElement;
   const visual = window.visualViewport;
+  const searchField = ".app-frame input[type=search]";
   // Android normally resizes the layout viewport; some WebViews shrink only the visual viewport.
   const viewportHeight = () => visual?.scale === 1
     ? Math.min(window.innerHeight, Math.round(visual.height))
     : window.innerHeight;
-  let width = window.innerWidth;
-  let fullHeight = viewportHeight();
-  let dockShrunk = false;
-  let nativeIme = false;
+  let baselineWidth = window.innerWidth;
+  let baselineHeight = viewportHeight();
+  let confirmedIme = false;
 
   const sync = () => {
+    const width = window.innerWidth;
     const height = viewportHeight();
-    if (width !== window.innerWidth) {
-      // A new width (e.g. rotation) starts a new viewport baseline.
-      width = window.innerWidth;
-      fullHeight = height;
-      dockShrunk = false;
+    const geometry = readGeometry();
+    const dpr = window.devicePixelRatio;
+    // Match both axes of the host before releasing a confirmed IME after rotation.
+    // Android reports device pixels; allow only subpixel CSS rounding.
+    const fillsHost = geometry !== null && geometry.hostWidth > 0 && geometry.hostHeight > 0 &&
+      Math.abs(width - geometry.hostWidth / dpr) < 1 &&
+      Math.abs(height - geometry.hostHeight / dpr) < 1;
+    const restored = confirmedIme && !geometry?.imeVisible && fillsHost;
+    if (geometry?.imeVisible) confirmedIme = true;
+    else if (restored) confirmedIme = false;
+
+    // A shrink before IME confirmation is only provisional and only while searching.
+    // Focus loss (hardware-keyboard resize) or a confirmed recovery lets it rebase.
+    const searching = document.activeElement?.matches(searchField);
+    if (!confirmedIme && (restored || !searching || width !== baselineWidth || height >= baselineHeight)) {
+      baselineWidth = width;
+      baselineHeight = height;
     }
-    const searching = document.activeElement?.matches(".app-frame input[type=search]");
-    // The native resize and IME message are asynchronous. Guard either ordering,
-    // and keep guarding during dismissal even after the native search blur.
-    dockShrunk = (nativeIme || searching || dockShrunk) && height < fullHeight;
-    if (!nativeIme && !dockShrunk) fullHeight = height;
-    root.toggleAttribute("data-shell-ime", nativeIme || dockShrunk);
+    root.toggleAttribute("data-shell-ime", confirmedIme || (searching === true && height < baselineHeight));
   };
   window.addEventListener("resize", sync);
   visual?.addEventListener("resize", sync);
-  return (imeVisible: boolean) => {
-    nativeIme = imeVisible;
-    sync();
-  };
+  document.addEventListener("focusout", ({ target }) => {
+    if (target instanceof Element && target.matches(searchField)) queueMicrotask(sync);
+  });
+  return sync;
 }
 
 export function bindSystemBarsListeners(): void {
   const port = window.AthaSystemBars;
-  // Older Android WebViews have native margins but no origin-scoped message port.
-  const syncShellIme = port || /\bAndroid\b/.test(navigator.userAgent) ? bindShellImeGuard() : undefined;
-  if (!port) return;
   let geometry: WindowGeometry | null = null;
+  // Older Android WebViews have native margins but no origin-scoped message port.
+  const syncShellIme = port || /\bAndroid\b/.test(navigator.userAgent) ? bindShellImeGuard(() => geometry) : undefined;
+  if (!port) return;
 
   const sync = () => {
     if (!geometry) return;
@@ -117,7 +129,7 @@ export function bindSystemBarsListeners(): void {
     if (!isWindowGeometry(next)) return;
     const imeHidden = geometry?.imeVisible === true && !next.imeVisible;
     geometry = next;
-    syncShellIme?.(next.imeVisible);
+    syncShellIme?.();
     sync();
     if (imeHidden) {
       const input = document.activeElement;

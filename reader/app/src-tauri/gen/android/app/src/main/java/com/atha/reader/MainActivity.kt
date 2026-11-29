@@ -35,7 +35,7 @@ private class SystemBarsBridge(private val activity: MainActivity, private val h
       "subscribe" -> {
         reply = proxy
         host.setBodySelection(false)
-        postInsets()
+        postGeometry()
       }
       "selection:body" -> host.setBodySelection(true)
       "selection:none" -> host.setBodySelection(false)
@@ -65,12 +65,12 @@ private class SystemBarsBridge(private val activity: MainActivity, private val h
     if (safe == nextSafe && imeVisible == nextImeVisible) return
     safe = nextSafe
     imeVisible = nextImeVisible
-    postInsets()
+    postGeometry()
   }
 
-  private fun postInsets() {
+  fun postGeometry() {
     reply?.postMessage(
-      """{"top":${safe.top},"right":${safe.right},"bottom":${safe.bottom},"left":${safe.left},"imeVisible":$imeVisible}""",
+      """{"top":${safe.top},"right":${safe.right},"bottom":${safe.bottom},"left":${safe.left},"imeVisible":$imeVisible,"hostWidth":${host.width},"hostHeight":${host.height}}""",
     )
   }
 }
@@ -174,6 +174,11 @@ class MainActivity : TauriActivity() {
     val bridge = SystemBarsBridge(this, host)
     val hasMessageBridge = WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)
     if (hasMessageBridge) {
+      // Only the child WebView has IME margins. Rotation can relayout the host
+      // without changing the insets already sent to the page.
+      host.addOnLayoutChangeListener { _, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom ->
+        if (right - left != oldRight - oldLeft || bottom - top != oldBottom - oldTop) bridge.postGeometry()
+      }
       WebViewCompat.addWebMessageListener(webView, "AthaSystemBars", setOf(APP_ORIGIN)) {
           view, message, _, isMainFrame, reply ->
         if (view === attachedWebView && isMainFrame && message.type == WebMessageCompat.TYPE_STRING) {

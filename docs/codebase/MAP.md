@@ -66,7 +66,7 @@
 
 书架五项排序、旧会话和开书回焦点的 Chromium 专项：先构建前端，再运行 `node reader/app/tests/shelf-sort.browser.mjs`。结果按浏览器证据记录。 `node reader/app/tests/reader-app.browser.mjs --shelf-entry` 另覆盖选择工具栏的双视图几何、搜索展开、键盘／触屏选择、批量操作、阅读 FAB 和开书入口。抽屉几何、点击、下滑与横滑分别用 `node reader/app/tests/reader-first-open.browser.mjs recent-drawer` 验证。
 
-`NavRail.svelte` 在不宽于 899 CSS px 的视口显示静态玻璃浮岛，宽屏仍使用左侧栏。浮岛的外距与高度由 `tokens.css` 共用给内容底部留位与最近在读 FAB，系统底部安全区只算一次。`system-bars.ts` 复用 Android IME 可见性；搜索时若视口先缩短，则提前收起导航和 FAB，直到键盘关闭且视口恢复。旧 Android WebView 没有消息桥时也使用视口收缩信号，不更改输入焦点。`node reader/app/tests/android-reader-insets.browser.mjs` 检查壳体和命中、两种消息／resize 顺序及无桥回退。
+`NavRail.svelte` 在不宽于 899 CSS px 的视口显示静态玻璃浮岛，宽屏仍使用左侧栏。浮岛的外距与高度由 `tokens.css` 共用给内容底部留位与最近在读 FAB，系统底部安全区只算一次。`system-bars.ts` 在搜索框聚焦且视口缩短时先隐藏两项；未收到 IME 确认时，失焦即按当前尺寸恢复。已确认的 IME 关闭后，要等视口宽高与 Android 同源主框架几何消息中的未加 IME margin 的宿主宽高匹配。没有消息桥的旧 WebView 只按聚焦及视口变化判断，不主动失焦。`node reader/app/tests/android-reader-insets.browser.mjs` 检查壳体和命中、旋转消息顺序、硬件缩窗及无桥回退。
 
 `BookCover.svelte` 用已解码图像的原始宽高比决定封面盒，原 5:7 尺寸只作为宽高上限和缺图占位；收藏与进度位于画面之外。同文档开书测量并克隆实际封面盒，再接到已排版纸面；桌面跨文档只传开书标签。构建后运行 `node reader/app/tests/reader-first-open.browser.mjs artwork cover recent mobile facing` 检查绘制像素、首帧接手和真实单双页几何。
 
