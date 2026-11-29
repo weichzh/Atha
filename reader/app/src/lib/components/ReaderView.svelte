@@ -260,7 +260,11 @@
 
   // Observe the frame, including when outro panes are removed after the Svelte update.
   $effect(() => {
-    if (!engine.ready || hideReaderA || !frameEl) return;
+    if (!engine.ready || !frameEl) return;
+    if (hideReaderA) {
+      engine.invalidateViewportLayout();
+      return;
+    }
     let frame = 0;
     const observer = new ResizeObserver(() => {
       cancelAnimationFrame(frame);

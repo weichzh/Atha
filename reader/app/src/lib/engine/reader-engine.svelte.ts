@@ -816,7 +816,7 @@ export class ReaderEngine {
       });
 
       this.captureDomBindings(() => this.navigation.bindControls());
-      this.cleanups.push(this.pagination.bindResize(() => this.navigation.resize()));
+      this.cleanups.push(this.pagination.bindResize(() => this.navigation.resizeFromViewport()));
       this.captureDomBindings(() => this.interaction.bind(), true);
       this.captureDomBindings(() => this.readerState.bind());
       this.captureDomBindings(() => this.statistics!.bind());
@@ -1336,7 +1336,11 @@ export class ReaderEngine {
 
   async resizeLayout() {
     if (this.disposed || !this.ready) return;
-    await this.navigation.resize();
+    await this.navigation.resizeFromViewport();
+  }
+
+  invalidateViewportLayout() {
+    this.pagination.invalidateViewportLayout();
   }
 
   validateCss(css: string): { valid: boolean; error: string | null } {

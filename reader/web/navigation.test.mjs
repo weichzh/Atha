@@ -55,6 +55,7 @@ test("workspace reflow keeps the exact jump until a later page, section, or scro
   let scrollTop = 0;
   let columnSize = 10;
   let resizeTo = 10;
+  let appliedViewport = null;
   let positionBeforeCapture;
   const progressPosition = {};
   const reflows = [];
@@ -70,6 +71,7 @@ test("workspace reflow keeps the exact jump until a later page, section, or scro
       captureOffset: () => page * columnSize + scrollTop,
       isScrolled: () => scrolling,
       scrollPosition: () => scrollTop,
+      isViewportLayoutCurrent: () => appliedViewport === resizeTo,
       async showOffset(offset) { page = Math.floor(offset / 10); return true; },
       async show(target) { page = target; },
       async move(delta, onShown) {
@@ -80,6 +82,7 @@ test("workspace reflow keeps the exact jump until a later page, section, or scro
       },
       async resizeViewport(offset) {
         reflows.push(offset);
+        appliedViewport = resizeTo;
         if (resizeTo !== columnSize) {
           columnSize = resizeTo;
           page = Math.floor(offset / columnSize);
@@ -128,4 +131,11 @@ test("workspace reflow keeps the exact jump until a later page, section, or scro
   scrollTop = 35;
   await navigation.resize();
   assert.deepEqual(reflows, [43, 50, 50, 0, 28, 55]);
+
+  const count = reflows.length;
+  resizeTo = 11;
+  await Promise.all([navigation.resizeFromViewport(), navigation.resizeFromViewport()]);
+  assert.equal(reflows.length, count + 1, "queued viewport notifications compare at execution, not enqueue");
+  await navigation.resize(58, 1);
+  assert.equal(reflows.length, count + 2, "an explicit resource reflow must still run at the same viewport");
 });

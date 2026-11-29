@@ -87,9 +87,15 @@ export function createPagination({
   const fragmentOffsetCache = new Map();
   const readingScroll = createReadingScrollWitness(() => reader.scrollTop);
   let nativePagedScroll = false;
+  let appliedViewportLayout = null;
+  let viewportRevision = 0;
 
   function isScrolled() {
     return reader.dataset.readingMode === "scroll";
+  }
+
+  function usesFacingPages() {
+    return !isScrolled() && !book.classList.contains("atha-cbz-section") && wantsFacingPages();
   }
 
   function syncScrollPage() {
@@ -414,6 +420,8 @@ export function createPagination({
   }
 
   function layout() {
+    // Section opens and explicit reflows must not inherit a previous resize's result.
+    appliedViewportLayout = null;
     pageTurn?.stop();
     readingScroll.reset();
     offsetCache = null;
@@ -428,7 +436,7 @@ export function createPagination({
     reader.style.removeProperty("--reader-scroll-end");
     page.scrollLeft = 0;
     book.style.transform = "none";
-    const spread = !isScrolled() && !book.classList.contains("atha-cbz-section") && wantsFacingPages();
+    const spread = usesFacingPages();
     reader.toggleAttribute("data-reader-spread", spread);
     applyFormulaScale();
     if (isScrolled()) {
@@ -562,9 +570,10 @@ export function createPagination({
     throw new Error("unstable-layout");
   }
 
-  async function relayoutAtOffset(anchor, operationStage, stillMounted = () => true) {
+  async function relayoutAtOffset(anchor, operationStage, stillMounted = () => true, beforeLayout = () => {}) {
     await document.fonts.ready;
     if (!stillMounted()) return false;
+    beforeLayout();
     layout();
     await waitForStableLayout(operationStage);
     if (!stillMounted()) return false;
@@ -705,22 +714,65 @@ export function createPagination({
     );
   }
 
+  function viewportLayoutInput() {
+    if (!reader.isConnected) return null;
+    const width = frame.clientWidth;
+    const height = measureViewportHeight();
+    if (!width || !height) return null;
+    // Book CSS can use window media queries or viewport units even in a fixed-width pane.
+    return [
+      width, height, devicePixelRatio, innerWidth, innerHeight,
+      usesFacingPages(), isScrolled(), state.fontSize,
+    ].join(":");
+  }
+
+  function viewportLayoutGeometry() {
+    // Also catch live geometry changes (such as a safe-area shift or newly sized image).
+    // Use layout-space values, independent of the opening camera and page transforms.
+    return `${page.offsetLeft}:${page.offsetTop}:${layoutSignature()}`;
+  }
+
+  function isViewportLayoutCurrent() {
+    return appliedViewportLayout !== null &&
+      appliedViewportLayout.input === viewportLayoutInput() &&
+      appliedViewportLayout.geometry === viewportLayoutGeometry();
+  }
+
+  function invalidateViewportLayout() {
+    appliedViewportLayout = null;
+    // A resize already waiting for fonts or images must not restore this baseline.
+    viewportRevision += 1;
+  }
+
   async function resizeViewport(anchor) {
     // A pane relayout can still be awaiting stable frames when the reader closes.
     // Its anchor belongs to the detached book, not the next document.
     const stillMounted = () => reader.isConnected;
-    if (!stillMounted() || !frame.clientWidth || !measureViewportHeight()) return false;
+    const input = viewportLayoutInput();
+    if (input === null) return false;
+    const revision = viewportRevision;
+    let sameInput = true;
+    // The frame can move while fonts or visible resources settle.
+    const checkInput = () => { sameInput &&= input === viewportLayoutInput(); };
     syncViewportDeviceSize();
-    if (!(await relayoutAtOffset(anchor, "窗口尺寸重排", stillMounted))) return false;
+    if (!(await relayoutAtOffset(anchor, "窗口尺寸重排", stillMounted, checkInput))) return false;
+    const geometry = viewportLayoutGeometry();
     const { layoutChanged } = await onPageShown(true, () => ({
       offset: anchor,
       pageIndex: state.page,
       scrollTop: reader.scrollTop,
     }));
     if (!stillMounted()) return false;
-    if (!layoutChanged) return true;
-    await waitForStableLayout("窗口尺寸重排");
-    return relayoutAtOffset(anchor, "窗口尺寸重排", stillMounted);
+    if (layoutChanged) {
+      await waitForStableLayout("窗口尺寸重排");
+      if (!(await relayoutAtOffset(anchor, "窗口尺寸重排", stillMounted, checkInput))) return false;
+    }
+    checkInput();
+    const finalGeometry = viewportLayoutGeometry();
+    if (sameInput && revision === viewportRevision && (layoutChanged || geometry === finalGeometry)) {
+      appliedViewportLayout = { input, geometry: finalGeometry };
+    }
+    return true;
   }
 
   async function verifySizes() {
@@ -1025,8 +1077,10 @@ export function createPagination({
     finishSwipe,
     hasOffset,
     initialize,
+    invalidateViewportLayout,
     isOffsetVisible,
     isScrolled,
+    isViewportLayoutCurrent,
     noteReadingScroll: readingScroll.noteInput,
     takeReadingScroll: readingScroll.take,
     move,
