@@ -287,7 +287,7 @@ const demoMessageClient: MessageClient = {
     saveStore(store);
   },
 
-  async search(editionId: string, text: string, section: string | null = null): Promise<MessageSearchHit[]> {
+  async search(editionId: string, text: string, section: string | null = null, matchTargets?: true): Promise<MessageSearchHit[]> {
     const store = loadStore();
     const q = text.trim().toLocaleLowerCase();
     if (!q) return [];
@@ -297,21 +297,38 @@ const demoMessageClient: MessageClient = {
       const root = conv.messages[0];
       if (!root || root.deleted || !root.source) continue;
       if (section && root.source.section !== section) continue;
+      const context = {
+        conversationId: conv.id,
+        section: root.source.section,
+        selectedText: root.source.selectedText,
+      };
+      if (matchTargets && context.selectedText.toLocaleLowerCase().includes(q)) {
+        hits.push({
+          ...context, messageId: root.id, text: root.text,
+          target: { kind: "source", rootMessageId: root.id, versionId: root.source.id, updatedAt: root.updatedAt },
+        });
+      }
       for (const msg of conv.messages) {
         if (msg.deleted) continue;
-        const haystack = `${root.source.selectedText}\n${msg.text}`.toLocaleLowerCase();
-        if (haystack.includes(q)) {
+        const haystack = matchTargets ? msg.text : `${context.selectedText}\n${msg.text}`;
+        if ((!matchTargets || msg.kind === "text") && haystack.toLocaleLowerCase().includes(q)) {
           hits.push({
+            ...context,
             messageId: msg.id,
-            conversationId: conv.id,
-            section: root.source.section,
-            selectedText: root.source.selectedText,
             text: msg.text,
+            ...(matchTargets && {
+              target: { kind: "message", rootMessageId: root.id, versionId: msg.revisionId, updatedAt: msg.updatedAt },
+            }),
           });
         }
       }
     }
-    return hits;
+    if (!matchTargets) return hits;
+    return hits.sort((a, b) =>
+      b.target!.updatedAt - a.target!.updatedAt ||
+      a.messageId.localeCompare(b.messageId) ||
+      a.target!.kind.localeCompare(b.target!.kind)
+    ).slice(0, 200);
   },
 
   async relationships(messageId: string) {

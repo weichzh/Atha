@@ -98,6 +98,7 @@
   let selectedRootId = $state<string | null>(null);
   let focusThread = $state(false);
   let pendingDraft = $state<Awaited<ReturnType<ReaderEngine["captureSelectionDraft"]>>>(null);
+  let notesSearchThread = $state(false);
 
   // Scrubber live preview
   let scrubbingValue = $state<number | null>(null);
@@ -544,8 +545,9 @@
     } else if (engine.selection) {
       engine.clearSelection();
     } else if (notesMode !== "closed") {
-      if (notesMode === "thread" && isCompact) {
+      if (notesMode === "thread" && (isCompact || notesSearchThread)) {
         notesMode = "list";
+        focusThread = false;
         pendingDraft = null;
       } else {
         notesMode = "closed";
@@ -822,6 +824,7 @@
       {viewportWidth}
       {viewportHeight}
       {focusThread}
+      bind:searchThread={notesSearchThread}
       onSelectRoot={(id) => {
         pendingDraft = null;
         selectedRootId = id;

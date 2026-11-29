@@ -50,6 +50,8 @@ schema 1 `.atha-data` 是应用级外层制品，其中 `Messages.atha-backup` �
 
 Tauri 阅读消息 command 只暴露受限 DTO，并校验调用窗口仍位于阅读路由；兼容 `message_maintenance` 与应用级 `local_data_maintenance` 都只接受主窗口资料库根路由，并在 blocking worker 调用 backend。前端 `message-store.mjs` 把根 Message 投影为既有标注 / 笔记 interface；`conversations.mjs` 使用同一事实显示回复、引用关系、修订、历史快照、跳回和导出；`library.ts` 只拥有生产 localStorage allowlist 的捕获、语义校验和事务替换，不解释 ZIP 或 SQLite。
 
+`message_search` 默认保留已有 Edition／章节过滤、匹配和返回字段。书内笔记传入可选的 `matchTargets: true`，分别检索当前正文和根引文；三字符以上按列做 FTS 短语匹配，短词使用转义 LIKE。先确认 Edition、章节、当前修订、根 Anchor 和消息／根墓碑，再按更新时间降序、消息身份和命中类型稳定排序并截取 200 条。每个当前根引文只匹配一次，根笔记同时命中正文与原文则是两个导航目标。返回目标带当前修订或 Anchor 身份，点结果时由阅读路由重读对应 Conversation 校验。无 schema、索引写入或权限变化。
+
 ## 验证入口
 
 ```powershell
