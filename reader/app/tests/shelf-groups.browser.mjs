@@ -12,6 +12,8 @@ const button = (root, name) => root.getByRole("button", { name, exact: true });
 const card = (page, name, count) => button(page, `${name} ${count} 册`);
 const heading = (page, name) => page.getByRole("heading", { name, exact: true });
 const dialog = (page) => page.getByRole("dialog");
+const range = (page, name) => page.getByRole("tablist", { name: "藏书范围" })
+  .getByRole("tab", { name, exact: true });
 const search = (page) => page.getByRole("searchbox");
 const books = (page) => page.locator(`${catalog} [data-shelf-open]`);
 const book = (page, id) => page.locator(`${catalog} [data-book-id="${String(id).repeat(64)}"]`);
@@ -181,6 +183,23 @@ async function exercise(browser, url, width, captures) {
     assert.deepEqual(await order(page), ["案头书", c, d, e, "周末", "稍后"]);
     assert.equal(await books(page).count(), 3, "two books collapse to one root position");
     await button(page, "展开最近在读").waitFor();
+
+    await range(page, "收藏").click();
+    assert.deepEqual(await order(page), [a, c], "收藏平铺组内与未分组收藏，不显示文件夹");
+    await button(page, "选择").click();
+    await button(page, "全选").click();
+    await page.getByText("已选 2 册").waitFor();
+    assert.deepEqual(
+      await books(page).and(page.locator('[aria-pressed="true"]')).evaluateAll((nodes) => nodes.map((el) => el.title)),
+      [a, c],
+    );
+    await button(page, "退出选择").click();
+    assert.equal(await range(page, "收藏").getAttribute("aria-selected"), "true");
+    await search(page).fill("Alpha 10");
+    assert.deepEqual(await order(page), []);
+    await range(page, "全部藏书").click();
+    assert.deepEqual(await order(page), [b], "保留查询并显示匹配的组内非收藏书");
+    await button(page, "清空搜索").click();
     await page.screenshot({ path: join(captures, `mixed-${width}.png`) });
 
     const added = page.getByRole("group", { name: "书架排序" }).getByRole("button", { name: "最近添加" });
@@ -191,12 +210,25 @@ async function exercise(browser, url, width, captures) {
     await button(page, "清单列表").click();
     assert.deepEqual(await order(page), ["案头书", c, d, e, "周末", "稍后"]);
 
+    const folderId = await folder.getAttribute("data-group-card");
     await folder.click();
     await focused(heading(page, "案头书"));
+    assert.equal(await page.getByRole("tablist", { name: "藏书范围" }).count(), 0);
     assert.deepEqual(await order(page), [a, b]);
+    assert.deepEqual(await page.evaluate(() => {
+      const { scope, range, sort, layout } = JSON.parse(sessionStorage.getItem("atha.app.shelf.session.v1"));
+      return { scope, range, sort, layout };
+    }), { scope: folderId, range: "all",
+      sort: { field: "added", reversed: true }, layout: "list" });
     await search(page).fill("札记");
     await page.getByText("没有符合当前条件的书籍。").waitFor();
     await search(page).fill("验收标签");
+    assert.deepEqual(await order(page), [a]);
+    await page.reload();
+    await heading(page, "案头书").waitFor();
+    await page.locator(".book-list").waitFor();
+    assert.equal(await search(page).inputValue(), "验收标签");
+    assert.equal(await added.getAttribute("title"), "由旧到新");
     assert.deepEqual(await order(page), [a]);
     await book(page, 1).click();
     await page.locator(".reader-content-host").waitFor({ state: "visible" });
@@ -239,7 +271,7 @@ async function exercise(browser, url, width, captures) {
     await ask();
     await button(confirm, "删除分组").click();
     await confirm.waitFor({ state: "hidden" });
-    await focused(heading(page, "书架"));
+    await focused(range(page, "全部藏书"));
     assert.deepEqual(await order(page), [a, b, c, d, e, "周末读", "稍后"]);
     assert.ok(await book(page, 1).locator(".list-percent").isVisible());
 

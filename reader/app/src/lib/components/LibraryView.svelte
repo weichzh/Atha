@@ -21,7 +21,7 @@
     Trash2,
     X,
   } from "@lucide/svelte";
-  import { Dialog, Switch } from "bits-ui";
+  import { Dialog, Switch, Tabs } from "bits-ui";
   import { onMount, tick } from "svelte";
   import { fade, scale } from "svelte/transition";
   import { cubicOut } from "svelte/easing";
@@ -50,10 +50,13 @@
     indexShelf,
     parseOrganizationField,
     recentShelf,
+    shelfRangeEntries,
+    shelfRanges,
     shelfSorts,
     type ShelfEntry,
     type ShelfLayout,
     type ShelfOrder,
+    type ShelfRange,
   } from "../../shelf-browse.ts";
   import { readShelfReading } from "../../shelf-reading.ts";
   import {
@@ -91,7 +94,9 @@
 
   let books = $state<LibraryBook[]>([]);
   let grouping = $state<ShelfGrouping>({ groups: [], members: [] });
-  let scope = $state<string | undefined>(); // undefined is the whole library
+  let scope = $state<string | undefined>(); // A folder ID; root ranges are independent.
+  let range = $state<ShelfRange>("all");
+  let rangeTabs = $state<Record<ShelfRange, HTMLButtonElement | null>>({ all: null, favorites: null });
   let rootQuery = $state("");
   let rootScroll = 0;
   let rootOffset: number | undefined;
@@ -108,7 +113,6 @@
   let groupError = $state("");
   let groupRevision = 0;
   const activeGroup = $derived(grouping.groups.find((group) => group.id === scope));
-  const scopeLabel = $derived(activeGroup?.name ?? "全部藏书");
   const members = $derived.by(() => {
     const registrations = new Map(books.map((book) => [book.id, shelfRegistration(book).registration]));
     return new Map(grouping.members
@@ -175,9 +179,11 @@
   const readingMap = $derived(readShelfReading(books));
   const entries = $derived(indexShelf(books, readingMap));
   const recentEntries = $derived(recentShelf(entries));
-  const scopedEntries = $derived(scope ? entries.filter(({ book }) => members.get(book.id) === scope) : entries);
+  const scopedEntries = $derived(scope
+    ? entries.filter(({ book }) => members.get(book.id) === scope)
+    : shelfRangeEntries(entries, range));
   const sortedEntries = $derived(browseShelf(scopedEntries, searchQuery, sort));
-  const showFolders = $derived(!scope && !searchQuery.trim());
+  const showFolders = $derived(!scope && range === "all" && !searchQuery.trim());
   type FolderSlot = { kind: "group"; id: string; group: ShelfGroup; count: number; covers: ShelfEntry[] };
   type ShelfSlot = FolderSlot | { kind: "book"; id: string; entry: ShelfEntry };
   const slots = $derived.by(() => {
@@ -226,6 +232,7 @@
     }
     writeShelfSession({
       query: searchQuery,
+      range,
       ...(scope && { scope, rootQuery, rootScroll, rootOffset }),
       sort,
       layout,
@@ -241,6 +248,7 @@
     const saved = readShelfSession();
     scope = grouping.groups.some((group) => group.id === saved.scope)
       ? saved.scope : undefined;
+    range = saved.range;
     rootQuery = saved.rootQuery ?? "";
     rootScroll = saved.rootScroll ?? 0;
     rootOffset = saved.rootOffset;
@@ -259,6 +267,8 @@
           if (Math.abs(drift) > 1) window.scrollBy(0, drift);
         }
         target.focus({ preventScroll: true });
+      } else {
+        focusRangeEntry();
       }
     } else if (saved.position.y > 0) {
       window.scrollTo({ top: saved.position.y, behavior: "instant" as ScrollBehavior });
@@ -441,7 +451,20 @@
   }
 
   export function restoreOpenFocus(origin: ShelfOrigin, trigger?: HTMLElement) {
-    findOpenTrigger(origin, trigger)?.focus({ preventScroll: true });
+    const target = findOpenTrigger(origin, trigger);
+    if (target) target.focus({ preventScroll: true });
+    else focusRangeEntry();
+  }
+
+  function focusRangeEntry() {
+    const entry = scope ? scopeHeading : rangeTabs[range];
+    entry?.focus();
+  }
+
+  function switchRange(value: string) {
+    if (scope || selecting || batchBusy || value === range || (value !== "all" && value !== "favorites")) return;
+    range = value;
+    window.scrollTo(0, 0);
   }
 
   /** Refresh progress after return, preserving the originating row if the sort reorders it. */
@@ -457,11 +480,15 @@
       applyShelf(loaded);
       if (origin && origin.area === "catalog" && offset !== undefined && focusWasOnTarget) {
         await tick();
-        if (!active || window.scrollY !== scrollY) return;
+        if (!active) return;
         const next = findOpenTrigger(origin);
-        if (next && (document.activeElement === target || document.activeElement === document.body)) {
-          window.scrollBy({ top: next.getBoundingClientRect().top - offset, behavior: "instant" as ScrollBehavior });
-          next.focus({ preventScroll: true });
+        if (document.activeElement === target || document.activeElement === document.body) {
+          if (!next) {
+            focusRangeEntry();
+          } else if (window.scrollY === scrollY) {
+            window.scrollBy({ top: next.getBoundingClientRect().top - offset, behavior: "instant" as ScrollBehavior });
+            next.focus({ preventScroll: true });
+          }
         }
       }
     } catch {
@@ -499,7 +526,7 @@
 
   function clearSearchFromInput() {
     searchQuery = "";
-    searchInput?.focus({ preventScroll: true });
+    (searchOpen ? searchInput : searchToggle)?.focus({ preventScroll: true });
   }
 
   function enterSelection(book?: LibraryBook, trigger?: HTMLElement) {
@@ -774,8 +801,8 @@
     await tick();
     window.scrollTo(0, rootScroll);
     const groupCard = pageEl?.querySelector<HTMLElement>(`[data-group-card="${CSS.escape(previous)}"]`);
-    const target = deleted ? scopeHeading : groupCard ?? scopeHeading;
-    target?.focus({ preventScroll: Boolean(groupCard) });
+    if (deleted || !groupCard) focusRangeEntry();
+    else groupCard.focus({ preventScroll: true });
     if (groupCard) {
       // Remounted offscreen rows initially use an estimated height. Anchor to the
       // folder the reader actually opened after the viewport has laid out.
@@ -883,6 +910,7 @@
       grouping = await changeLibraryShelfGroups({ kind: "delete", id: group.id });
       groupRevision++;
       groupDeleteOpen = false;
+      batchBusy = false;
       notify("已删除分组，书籍仍在全部藏书");
       await leaveScope(true);
     } catch {
@@ -918,22 +946,15 @@
   {#if dragActive}
     <div class="drop-scrim glass-popover" role="status">松开鼠标，立即导入书籍至书架</div>
   {/if}
-  <header class="shelf-header">
-    {#if scope}
-      <button type="button" class="scope-return" aria-label="返回全部藏书" disabled={batchBusy}
-        onclick={() => void leaveScope()}>
-        <ChevronLeft size={18} /> 全部藏书
-      </button>
-    {/if}
-    <div class="shelf-tools" role={selecting ? "toolbar" : undefined} aria-label={selecting ? "批量选择" : undefined}>
-      <div class="header-titles">
-        <div class="shelf-title-group">
-          <h1 bind:this={scopeHeading} tabindex="-1" title={scope ? scopeLabel : undefined}>
-            {scope ? scopeLabel : "书架"}
-          </h1>
-          <span class="shelf-count tabular">{scopedEntries.length} 册</span>
-        </div>
-        <div class="bar-controls">
+  <Tabs.Root value={range} onValueChange={switchRange}>
+    <header class="shelf-header" role={selecting ? "group" : undefined} aria-label={selecting ? "批量选择" : undefined}>
+      {#if scope}
+        <div class="group-heading">
+          <button type="button" class="scope-return" aria-label="返回全部藏书" disabled={batchBusy}
+            onclick={() => void leaveScope()}>
+            <ChevronLeft size={18} /> 全部藏书
+          </button>
+          <h1 bind:this={scopeHeading} tabindex="-1" title={activeGroup?.name}>{activeGroup?.name}</h1>
           {#if activeGroup && !selecting}
             <button type="button" class="icon-btn group-manage" aria-label="管理分组"
               title="改名或删除分组" bind:this={manageGroupButton}
@@ -941,6 +962,96 @@
               <Pencil size={17} />
             </button>
           {/if}
+        </div>
+      {:else}
+        <h1 class="visually-hidden">书架</h1>
+      {/if}
+
+      <div class="shelf-tools" class:root-tools={!scope}>
+        {#if !scope}
+          <Tabs.List class="range-tabs" aria-label="藏书范围" hidden={selecting}>
+            {#each shelfRanges as [value, label] (value)}
+              <Tabs.Trigger class="range-tab" {value} bind:ref={rangeTabs[value]} disabled={loading || batchBusy}>
+                {label}
+              </Tabs.Trigger>
+            {/each}
+          </Tabs.List>
+        {/if}
+        <div class="well-input search-pill" class:search-open={searchOpen} class:has-query={Boolean(searchQuery.trim())}>
+          {#if selecting}
+            <button
+              type="button"
+              class="icon-btn search-toggle"
+              aria-label={searchOpen ? "收起搜索" : "展开搜索"}
+              aria-expanded={searchOpen}
+              aria-controls={searchFieldId}
+              title={searchOpen ? "收起搜索" : "展开搜索"}
+              bind:this={searchToggle}
+              onclick={toggleSelectionSearch}
+            >
+              {#if searchOpen}<ChevronLeft size={18} />{:else}<Search size={17} />{/if}
+            </button>
+          {:else}
+            <span class="search-mark" aria-hidden="true"><Search size={16} strokeWidth={1.8} /></span>
+          {/if}
+          <div class="search-field" id={searchFieldId} inert={!searchOpen}>
+            <input
+              type="search"
+              aria-label="搜索书名、作者、标签或系列"
+              placeholder={scope ? "搜索组内…" : "搜索藏书…"}
+              bind:value={searchQuery}
+              bind:this={searchInput}
+            />
+            {#if searchQuery}
+              <button type="button" class="icon-btn clear-search" aria-label="清空搜索" onclick={clearSearchFromInput}>
+                <X size={14} />
+              </button>
+            {/if}
+          </div>
+        </div>
+
+        <div class="shelf-primary-action">
+          {#if selecting}
+            <div class="selection-scope">
+              <button type="button" class="pill-btn select-all"
+                disabled={loading || batchBusy || filteredEntries.length === 0}
+                onclick={toggleSelectAll}
+              >{allFilteredSelected ? "取消全选" : "全选"}</button>
+              <span class="selection-count tabular" role="status">已选 {selectedBooks.length} 册</span>
+            </div>
+          {:else if !scope}
+            <button type="button" class="accent-btn import-btn" aria-label="导入" title="导入书籍" onclick={handleImport}>
+              <Plus size={16} />
+              <span>导入</span>
+            </button>
+          {/if}
+        </div>
+      </div>
+
+      <div class="shelf-sort-row">
+        <div class="sort-strip" role="group" aria-label="书架排序" bind:this={sortStripEl}>
+          {#each shelfSorts as [field, label, forward, reverse] (field)}
+            {@const current = sort.field === field}
+            {@const descending = (field !== "title" && field !== "author") !== sort.reversed}
+            <button
+              type="button"
+              class="sort-option"
+              aria-pressed={current}
+              aria-describedby={current ? sortDirectionId : undefined}
+              title={current ? (sort.reversed ? reverse : forward) : undefined}
+              onclick={() => (sort = chooseShelfSort(sort, field))}
+            >
+              {label}
+              <span class="sort-arrow" aria-hidden="true">
+                {#if descending}<ArrowDown size={13} strokeWidth={2} />{:else}<ArrowUp size={13} strokeWidth={2} />{/if}
+              </span>
+            </button>
+          {/each}
+          <span id={sortDirectionId} class="visually-hidden" role="status">
+            {sortDirection}
+          </span>
+        </div>
+        <div class="bar-controls">
           <button
             type="button"
             class="icon-btn shelf-layout-toggle"
@@ -966,152 +1077,90 @@
           </button>
         </div>
       </div>
+    </header>
 
-      <div class="find-bar">
-        <div class="well-input search-pill" class:search-open={searchOpen} class:has-query={Boolean(searchQuery.trim())}>
-          {#if selecting}
-            <button
-              type="button"
-              class="icon-btn search-toggle"
-              aria-label={searchOpen ? "收起搜索" : "展开搜索"}
-              aria-expanded={searchOpen}
-              aria-controls={searchFieldId}
-              title={searchOpen ? "收起搜索" : "展开搜索"}
-              bind:this={searchToggle}
-              onclick={toggleSelectionSearch}
-            >
-              {#if searchOpen}<ChevronLeft size={18} />{:else}<Search size={17} />{/if}
-            </button>
+    {#if selecting}
+      <div class="shelf-actions glass-island" role="group" aria-label="选中书籍操作">
+        <div class="selection-options">
+          {#if selectedBooks.length === 0}
+            <span class="selection-hint">点按书籍，可选多册</span>
           {:else}
-            <span class="search-mark" aria-hidden="true"><Search size={16} strokeWidth={1.8} /></span>
-          {/if}
-          <div class="search-field" id={searchFieldId} inert={!searchOpen}>
-            <input
-              type="search"
-              aria-label="搜索书名、作者、标签或系列"
-              placeholder={scope ? "搜索此范围…" : "搜索藏书…"}
-              bind:value={searchQuery}
-              bind:this={searchInput}
-            />
-            {#if searchQuery}
-              <button type="button" class="icon-btn clear-search" aria-label="清空搜索" onclick={clearSearchFromInput}>
-                <X size={14} />
+            <button type="button" class="shelf-action group-action" aria-label="分组到" disabled={batchBusy}
+              onclick={(event) => openGroupDialog("move", event)}>
+              <FolderInput size={17} />
+              <span>分组到</span>
+            </button>
+            <button type="button" class="shelf-action" disabled={batchBusy} onclick={handleBatchFavorite}>
+              <Heart size={17} />
+              <span>{favoriteLabel}</span>
+            </button>
+            {#if singleBook}
+              <button type="button" class="shelf-action" aria-label="换封面" disabled={batchBusy} onclick={() => void handleSetCover(singleBook!)}>
+                <Image size={17} />
+                <span>封面</span>
+              </button>
+              <button type="button" class="shelf-action" aria-label="编辑信息" disabled={batchBusy} onclick={() => openEditDialog(singleBook!)}>
+                <Tag size={17} />
+                <span>编辑</span>
               </button>
             {/if}
-          </div>
-        </div>
-
-        {#if selecting}
-          <div class="selection-scope">
-            <button type="button" class="pill-btn select-all"
-              disabled={loading || batchBusy || filteredEntries.length === 0}
-              onclick={toggleSelectAll}
-            >{allFilteredSelected ? "取消全选" : "全选"}</button>
-            <span class="selection-count tabular" role="status">已选 {selectedBooks.length} 册</span>
-          </div>
-        {:else if !scope}
-          <button type="button" class="accent-btn import-btn" onclick={handleImport}>
-            <Plus size={16} />
-            <span>导入</span>
-          </button>
-        {/if}
-      </div>
-    </div>
-
-    <div class="sort-strip" role="group" aria-label="书架排序" bind:this={sortStripEl}>
-      {#each shelfSorts as [field, label, forward, reverse] (field)}
-        {@const current = sort.field === field}
-        {@const descending = (field !== "title" && field !== "author") !== sort.reversed}
-        <button
-          type="button"
-          class="sort-option"
-          aria-pressed={current}
-          aria-describedby={current ? sortDirectionId : undefined}
-          title={current ? (sort.reversed ? reverse : forward) : undefined}
-          onclick={() => (sort = chooseShelfSort(sort, field))}
-        >
-          {label}
-          <span class="sort-arrow" aria-hidden="true">
-            {#if descending}<ArrowDown size={13} strokeWidth={2} />{:else}<ArrowUp size={13} strokeWidth={2} />{/if}
-          </span>
-        </button>
-      {/each}
-      <span id={sortDirectionId} class="sort-direction" role="status">
-        {sortDirection}
-      </span>
-    </div>
-  </header>
-
-  {#if selecting}
-    <div class="shelf-actions glass-island" role="group" aria-label="选中书籍操作">
-      <div class="selection-options">
-        {#if selectedBooks.length === 0}
-          <span class="selection-hint">点按书籍，可选多册</span>
-        {:else}
-          <button type="button" class="shelf-action group-action" aria-label="分组到" disabled={batchBusy}
-            onclick={(event) => openGroupDialog("move", event)}>
-            <FolderInput size={17} />
-            <span>分组到</span>
-          </button>
-          <button type="button" class="shelf-action" disabled={batchBusy} onclick={handleBatchFavorite}>
-            <Heart size={17} />
-            <span>{favoriteLabel}</span>
-          </button>
-          {#if singleBook}
-            <button type="button" class="shelf-action" aria-label="换封面" disabled={batchBusy} onclick={() => void handleSetCover(singleBook!)}>
-              <Image size={17} />
-              <span>封面</span>
+            <button type="button" class="shelf-action" disabled={batchBusy} onclick={() => requestBookConfirm("remove")}>
+              <X size={17} />
+              <span>移出</span>
             </button>
-            <button type="button" class="shelf-action" aria-label="编辑信息" disabled={batchBusy} onclick={() => openEditDialog(singleBook!)}>
-              <Tag size={17} />
-              <span>编辑</span>
+            <button type="button" class="shelf-action danger" disabled={batchBusy} onclick={() => requestBookConfirm("delete")}>
+              <Trash2 size={17} />
+              <span>删除</span>
             </button>
           {/if}
-          <button type="button" class="shelf-action" disabled={batchBusy} onclick={() => requestBookConfirm("remove")}>
-            <X size={17} />
-            <span>移出</span>
-          </button>
-          <button type="button" class="shelf-action danger" disabled={batchBusy} onclick={() => requestBookConfirm("delete")}>
-            <Trash2 size={17} />
-            <span>删除</span>
-          </button>
-        {/if}
+        </div>
       </div>
-    </div>
-  {/if}
+    {/if}
 
-  {#if searchQuery.trim()}
-    <div class="search-feedback">
-      <button type="button" class="search-chip" onclick={() => (searchQuery = "")}>
-        <span>搜索：{searchQuery.trim()}</span>
-        <X size={13} />
-      </button>
-    </div>
-  {/if}
+    {#if searchQuery.trim()}
+      <div class="search-feedback">
+        <button type="button" class="search-chip" onclick={clearSearchFromInput}>
+          <span>搜索：{searchQuery.trim()}</span>
+          <X size={13} />
+        </button>
+      </div>
+    {/if}
 
-  {#if statusMessage}
-    <div class="toast-banner glass-island" role="status">{statusMessage}</div>
-  {/if}
+    {#if statusMessage}
+      <div class="toast-banner glass-island" role="status">{statusMessage}</div>
+    {/if}
 
-  {#if !selecting && recentEntries.length}
-    <RecentReadingDrawer
-      bind:this={recentDrawer}
-      entries={recentEntries}
-      bind:open={recentDrawerOpen}
-      bind:scrollX={recentScroll}
-      {coverRevision}
-      {pendingCoverSource}
-      onRead={(entry, trigger) => void handleOpenBook(entry, "recent", trigger)}
-    />
-  {/if}
+    {#if !selecting && recentEntries.length}
+      <RecentReadingDrawer
+        bind:this={recentDrawer}
+        entries={recentEntries}
+        bind:open={recentDrawerOpen}
+        bind:scrollX={recentScroll}
+        {coverRevision}
+        {pendingCoverSource}
+        onRead={(entry, trigger) => void handleOpenBook(entry, "recent", trigger)}
+      />
+    {/if}
 
-  <section class="shelf-section" aria-label={scopeLabel}>
+    {#if scope}
+      <section class="shelf-section" aria-label={activeGroup?.name}>
+        {@render shelfResults()}
+      </section>
+    {:else}
+      {#each shelfRanges as [value] (value)}
+        <Tabs.Content {value} class="shelf-section" tabindex={!slots.length || searchQuery.trim() ? 0 : -1}>
+          {#if range === value}{@render shelfResults()}{/if}
+        </Tabs.Content>
+      {/each}
+    {/if}
+  </Tabs.Root>
+
+  {#snippet shelfResults()}
     {#if searchQuery.trim()}
       <div class="section-head">
         <h2>搜索结果</h2>
         <span class="section-hint tabular">{filteredEntries.length} / {scopedEntries.length} 册</span>
       </div>
-
     {/if}
 
     {#if loading && books.length === 0}
@@ -1125,10 +1174,15 @@
       <div class="empty-shelf">
         {#if searchQuery.trim()}
           <p>没有符合当前条件的书籍。</p>
-          <button type="button" class="pill-btn" onclick={() => (searchQuery = "")}>{scope ? "显示此范围所有书籍" : "显示全部藏书"}</button>
+          <button type="button" class="pill-btn" onclick={clearSearchFromInput}>
+            {scope ? "显示组内所有书籍" : range === "favorites" ? "显示全部收藏" : "显示全部藏书"}
+          </button>
         {:else if activeGroup}
           <p>这个分组还没有书籍。</p>
           <p class="section-hint">在书架上选书，再点「分组到」。</p>
+        {:else if range === "favorites"}
+          <p>还没有收藏的书籍。</p>
+          <p class="section-hint">在全部藏书选书，再点「收藏」。</p>
         {:else}
           <p>书架还没有藏书。</p>
         {/if}
@@ -1252,7 +1306,7 @@
         {/each}
       </div>
     {/if}
-  </section>
+  {/snippet}
 </main>
 
 {#snippet folderSlot(slot: FolderSlot, list: boolean)}
@@ -1437,14 +1491,12 @@
     pointer-events: none;
   }
 
-  .shelf-header,
-  .shelf-tools {
+  .shelf-header {
     display: flex;
     flex-direction: column;
-    gap: 12px;
+    gap: 6px;
+    margin-bottom: 18px;
   }
-
-  .shelf-header { margin-bottom: 18px; }
 
   .library-shell.selecting .shelf-header {
     position: sticky;
@@ -1453,34 +1505,41 @@
     background: var(--bg-canvas);
   }
 
-  .header-titles {
+  .group-heading,
+  .shelf-tools,
+  .shelf-sort-row {
     display: flex;
     align-items: center;
-    justify-content: space-between;
     gap: 8px;
+    min-height: 44px;
   }
 
-  .header-titles h1 {
+  .group-heading h1 {
+    flex: 1;
+    min-width: 0;
     margin: 0;
     font-family: var(--font-serif);
-    font-size: 32px;
+    font-size: 22px;
     font-weight: 700;
     letter-spacing: -0.025em;
-    line-height: 1.2;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
+
+  .group-heading h1:focus { outline: none; }
 
   .scope-return {
     display: inline-flex;
     align-items: center;
     gap: 5px;
     min-height: 44px;
-    width: fit-content;
+    flex: none;
+    padding-inline-end: 8px;
     color: var(--accent);
     font-size: 14px;
     font-weight: 600;
   }
-
-  .scope-return { padding-inline-end: 8px; margin-bottom: -8px; }
 
   .group-manage {
     min-width: 44px;
@@ -1542,22 +1601,64 @@
   .group-delete, .group-error { color: var(--danger); }
   .group-error { margin: 0; font-size: 13px; }
 
-  .find-bar {
+  :global(.range-tabs:not([hidden])) {
     display: flex;
-    align-items: center;
-    gap: 8px;
+    flex: none;
+    gap: 4px;
+  }
+
+  :global(.range-tab) {
+    min-width: 44px;
+    min-height: 44px;
+    padding-inline: 6px;
+    border-radius: var(--radius-xs);
+    color: var(--ink-secondary);
+    font-size: 15px;
+    font-weight: 500;
+    white-space: nowrap;
+  }
+
+  :global(.range-tab:hover:not(:disabled)) { color: var(--ink-primary); }
+
+  :global(.range-tab[aria-selected="true"]) {
+    color: var(--accent);
+    font-weight: 700;
+  }
+
+  .shelf-tools :global(.range-tab:focus-visible:not(:active)) {
+    --control-focus-fill: var(--focus-cue);
+    color: var(--focus-cue-ink) !important;
+  }
+
+  .shelf-primary-action {
+    display: flex;
+    flex: none;
+    justify-content: flex-end;
+    margin-inline-start: auto;
+  }
+
+  .root-tools { --shelf-search-width: calc(100% - 220px); }
+
+  @media (min-width: 640px) {
+    .root-tools { --shelf-search-width: min(440px, calc(100% - 304px)); }
+
+    .library-shell:not(.selecting) .root-tools :global(.range-tabs),
+    .library-shell:not(.selecting) .root-tools .shelf-primary-action {
+      flex: 1 0 144px;
+    }
   }
 
   .search-pill {
-    /* Animate only the free space on this row; the following rows never reflow vertically. */
-    flex: 0 0 44px;
+    /* The search field changes width without moving the rows below it. */
+    flex: 0 1 auto;
+    width: 44px;
     min-width: 0;
     display: flex;
     align-items: center;
     height: 44px;
   }
 
-  .search-pill.search-open { flex-grow: 1; }
+  .search-pill.search-open { width: var(--shelf-search-width, 100%); }
 
   .search-pill:focus-within {
     background: var(--bg-well-hover);
@@ -1605,7 +1706,7 @@
 
   @media (prefers-reduced-motion: no-preference) {
     .search-pill {
-      transition: flex-grow 180ms var(--ease-smooth), background-color 180ms var(--ease-smooth);
+      transition: width 180ms var(--ease-smooth), background-color 180ms var(--ease-smooth);
     }
     .search-field { transition: opacity 150ms var(--ease-smooth); }
   }
@@ -1638,26 +1739,12 @@
     background: var(--bg-well-hover);
   }
 
-  .select-trigger { padding-inline: 8px; }
+  .select-trigger { width: 44px; padding-inline: 0; }
   .select-all { padding-inline: 10px; }
-
-  .shelf-title-group {
-    min-width: 0;
-    display: flex;
-    align-items: baseline;
-    gap: 8px;
-  }
-
-  .shelf-title-group h1 { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-
-  .shelf-count {
-    white-space: nowrap;
-    font-size: 12px;
-    color: var(--ink-secondary);
-  }
 
   .sort-strip {
     display: flex;
+    flex: 1;
     align-items: center;
     gap: 4px;
     min-width: 0;
@@ -1665,7 +1752,6 @@
     padding: 1px 2px 2px;
     scroll-padding-inline: 2px;
     scrollbar-width: none;
-    border-bottom: 1px solid var(--bg-well-active);
   }
 
   .sort-option {
@@ -1695,10 +1781,11 @@
 
   .sort-option[aria-pressed="true"] .sort-arrow { visibility: visible; }
 
-  .sort-direction {
+  .visually-hidden {
     position: absolute;
     width: 1px;
     height: 1px;
+    margin: 0;
     overflow: hidden;
     clip-path: inset(50%);
     white-space: nowrap;
@@ -1713,6 +1800,7 @@
     align-items: center;
     gap: 6px;
     height: 30px;
+    max-width: 100%;
     padding: 0 12px;
     border-radius: var(--radius-pill);
     background: var(--accent-soft);
@@ -1720,6 +1808,15 @@
     font-size: 12.5px;
     font-weight: 500;
   }
+
+  .search-chip span {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .search-chip :global(svg) { flex: none; }
 
   .shelf-section {
     margin-top: 28px;
@@ -2137,12 +2234,8 @@
     .toast-banner { top: auto; bottom: calc(82px + var(--safe-area-bottom)); }
     .shelf-action { min-width: 0; }
     .group-action.shelf-action { background: var(--accent-soft); }
-    .sort-strip { gap: 3px; }
-    .sort-option { gap: 3px; padding-inline: 6px; }
-
-    .header-titles h1 {
-      font-size: 26px;
-    }
+    .sort-strip { gap: 2px; }
+    .sort-option { gap: 2px; padding-inline: 5px; }
 
     .book-grid {
       grid-template-columns: repeat(var(--shelf-mobile-cols), minmax(0, 1fr));
@@ -2174,5 +2267,20 @@
     .library-shell.has-recent {
       padding-bottom: calc(var(--shell-mobile-content-tail) + var(--shelf-recent-fab-offset));
     }
+  }
+
+  @media (max-width: 420px) {
+    .root-tools { --shelf-search-width: calc(100% - 172px); }
+    .library-shell.selecting .root-tools { --shelf-search-width: calc(100% - 128px); }
+    .import-btn { width: 44px; padding-inline: 0; }
+    .import-btn span { display: none; }
+    .search-mark, .clear-search { flex-basis: 34px; min-width: 0; }
+    .shelf-tools, .shelf-sort-row, .bar-controls { gap: 4px; }
+    .sort-option { gap: 1px; padding-inline: 3px; font-size: 13px; }
+    .sort-arrow :global(svg) { width: 11px; }
+  }
+
+  @media (max-width: 340px) {
+    .shelf-header { margin-inline: -6px; }
   }
 </style>

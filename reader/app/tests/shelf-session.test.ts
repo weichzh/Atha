@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { readShelfSession, writeShelfSession } from "../src/shelf-session.ts";
 
-test("升级旧会话只退役筛选及旧最近阅读排序，保留可用会话和方向", (t) => {
+test("旧收藏排序回到全库书名默认，保留有效状态；新范围独立往返", (t) => {
   const key = "atha.app.shelf.session.v1";
   const focus = { id: "fixture", area: "catalog", offset: 15, horizontalOffset: 23, control: "actions" };
   const position = { y: 5, recentX: 10, sortX: 20, focus, anchor: focus };
@@ -22,13 +22,20 @@ test("升级旧会话只退役筛选及旧最近阅读排序，保留可用会�
     else Reflect.deleteProperty(globalThis, "sessionStorage");
   });
   const migrated = readShelfSession();
-  assert.deepEqual(migrated, { query: "搜索值", layout: "list", sort: { field: "title", reversed: true }, position });
+  assert.deepEqual(migrated, { range: "all", query: "搜索值", layout: "list", sort: { field: "title", reversed: true }, position });
   for (const [sort, field] of [["recent", "title"], ["title", "title"], ["author", "author"], ["added", "added"], ["progress", "progress"]]) {
     data.set(key, JSON.stringify({ ...old, sort }));
     assert.deepEqual(readShelfSession().sort, { field, reversed: false });
   }
-  const current = { ...migrated, sort: { field: "progress", reversed: true } as const };
+  for (const sort of ["favorite", { field: "favorite", reversed: false }, { field: "favorite", reversed: true }]) {
+    data.set(key, JSON.stringify({ ...old, sort }));
+    assert.deepEqual(readShelfSession(), { ...migrated, sort: { field: "title", reversed: false } });
+  }
+  const current = { ...migrated, range: "favorites" as const, sort: { field: "progress", reversed: true } as const };
   writeShelfSession(current);
   assert.deepEqual(JSON.parse(data.get(key)!), current);
   assert.deepEqual(readShelfSession(), current);
+  const folder = { ...current, range: "all" as const, scope: "fixture-folder", rootQuery: "", rootScroll: 80, rootOffset: 125 };
+  writeShelfSession(folder);
+  assert.deepEqual(readShelfSession(), folder);
 });

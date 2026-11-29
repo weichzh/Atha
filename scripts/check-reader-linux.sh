@@ -725,14 +725,20 @@ return { titles: [...document.querySelectorAll(".shelf-catalog [data-shelf-open]
   wait_for_script '
 return {saved: document.querySelector(".toast-banner")?.textContent === "已收藏 1 册"};' \
     '.saved' 'the favorite did not save' >/dev/null
-  choose_shelf_sort '收藏'
+  choose_shelf_range '收藏'
   wait_for_script '
 return {titles: [...document.querySelectorAll(".shelf-catalog [data-shelf-open]")].map(book => book.title)};' \
-    '.titles == ["ShelfCheckSecond","Atha FB2 Gate"]' 'favorite sort did not retain both books' >/dev/null
-  choose_shelf_sort '收藏'
+    '.titles == ["ShelfCheckSecond"]' 'favorite range did not isolate the favorited book' >/dev/null
+  set_shelf_query 'Atha FB2 Gate'
+  wait_for_script '
+return {count: document.querySelectorAll(".shelf-catalog [data-shelf-open]").length};' \
+    '.count == 0' 'favorite search showed a non-favorite book' >/dev/null
+  choose_shelf_range '全部藏书'
   wait_for_script '
 return {titles: [...document.querySelectorAll(".shelf-catalog [data-shelf-open]")].map(book => book.title)};' \
-    '.titles == ["Atha FB2 Gate","ShelfCheckSecond"]' 'reverse favorite sort did not retain both books' >/dev/null
+    '.titles == ["Atha FB2 Gate"]' 'all books did not retain the search' >/dev/null
+  set_shelf_query ''
+  choose_shelf_sort '最近添加'
   webdriver_click_element 'button[aria-label="清单列表"]' || die 'could not switch to the shelf list'
   choose_shelf_sort '书名'
   choose_shelf_sort '书名'
@@ -802,10 +808,28 @@ const result = document.querySelector(".book-list [data-shelf-open]");
 const order = document.querySelector("[aria-label=书架排序] .sort-option[aria-pressed=true]");
 return { visible: Boolean(result?.getClientRects().length), title: result?.title,
   query: document.querySelector("main[aria-label=书架] input[type=search]")?.value,
+  range: document.querySelector("[aria-label=藏书范围] [aria-selected=true]")?.textContent.trim(),
   sort: order?.textContent.trim(), direction: order?.title,
   focus: document.activeElement === result };' \
-    '.visible == true and .title == "Atha FB2 Gate" and .query == .title and .sort == "书名" and .direction == "Z–A" and .focus == true' \
-    'return did not restore search, sort, list, and focus' >/dev/null
+    '.visible == true and .title == "Atha FB2 Gate" and .query == .title and .range == "全部藏书" and .sort == "书名" and .direction == "Z–A" and .focus == true' \
+    'return did not restore range, search, sort, list, and focus' >/dev/null
+
+  set_shelf_query 'ShelfCheckSecond'
+  choose_shelf_range '收藏'
+  webdriver_click_element "$control" || die 'could not open the searched favorite'
+  reader_ready
+  reader_back
+  wait_for_script '
+const rows = [...document.querySelectorAll(".book-list [data-shelf-open]")];
+const order = document.querySelector("[aria-label=书架排序] .sort-option[aria-pressed=true]");
+return { titles: rows.map(row => row.title),
+  query: document.querySelector("main[aria-label=书架] input[type=search]")?.value,
+  range: document.querySelector("[aria-label=藏书范围] [aria-selected=true]")?.textContent.trim(),
+  sort: order?.textContent.trim(), direction: order?.title,
+  focus: document.activeElement === rows[0] };' \
+    '.titles == ["ShelfCheckSecond"] and .query == "ShelfCheckSecond" and .range == "收藏" and
+      .sort == "书名" and .direction == "Z–A" and .focus' \
+    'favorite return did not restore range, search, sort, list, and focus' >/dev/null
 }
 
 source "$script_root/lib/reader-linux-ui.sh"
@@ -1393,7 +1417,7 @@ details='{}'
 case "$scenario" in
   shelf)
     verify_current_shelf
-    details='{"gate":"shelf","import":"pass","favoriteSortBothWays":"pass","listSort":"pass","search":"pass","openFirstScreen":"pass","returnState":"pass","returnFocus":"pass"}'
+    details='{"gate":"shelf","import":"pass","favoriteRange":"pass","listSort":"pass","search":"pass","openFirstScreen":"pass","returnState":"pass","returnFocus":"pass","favoriteReturnState":"pass"}'
     ;;
   library)
     verify_library_entry

@@ -29,6 +29,8 @@ none
 
 ## Checks
 
+以下记录对应当时的五项排序候选。现行范围和原生复跑入口见[在全部藏书与收藏之间切换](shelf-favorites-switcher.md)。
+
 ```bash
 node --test reader/app/tests/shelf-{browse,reading,session}.test.ts reader/app/tests/library-organization.test.ts
 pnpm --dir reader/app check
