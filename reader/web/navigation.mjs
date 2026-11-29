@@ -1,3 +1,28 @@
+// Both hosts project only values that can affect the live book. Metadata and
+// brightness never enter this comparison.
+export function readerBodyInputs(preferences, palette, theme, dpr) {
+  return {
+    palette, theme, dpr,
+    fontFamily: preferences.fontFamily,
+    density: preferences.density,
+    readingMode: preferences.readingMode,
+    pageMargin: preferences.pageMargin,
+    paragraphIndent: preferences.paragraphIndent,
+    paragraphSpacing: preferences.paragraphSpacing,
+  };
+}
+
+/** @param {object | null} previous @param {object} next */
+export function sameReaderInputs(previous, next) {
+  return previous !== null && Object.keys(next).every(key => previous[key] === next[key]);
+}
+
+function sameLayoutInputs(previous, next) {
+  return previous.fontSize === next.fontSize &&
+    sameReaderInputs(previous.body, next.body) &&
+    sameReaderInputs(previous.styles, next.styles);
+}
+
 function findTocIndex(
   description,
   sectionIndex,
@@ -290,13 +315,15 @@ export function createNavigation({
     return setPreferences("application", { fontSize: Number(value) });
   }
 
-  async function commitPreferences(scope, change, applyLayout = true) {
+  async function commitPreferences(scope, change) {
     const anchor = current();
-    const point = applyLayout ? retainedLayoutPoint(anchor) ?? anchor.start : anchor.start;
+    const scrollTop = pagination.isScrolled() ? pagination.scrollPosition() : null;
+    const point = retainedLayoutPoint(anchor) ?? anchor.start;
     const previous = preferences.snapshot();
+    const before = preferences.layoutInputs();
     try {
       const state = change();
-      if (applyLayout) {
+      if (!sameLayoutInputs(before, preferences.layoutInputs())) {
         await pagination.setFontSize(state.effective.fontSize, point.offset);
         rememberLayoutPoint(point);
         syncControls();
@@ -304,9 +331,12 @@ export function createNavigation({
       if (onPreferences(scope) === false) throw new Error("state-write");
       return anchor;
     } catch (error) {
-      const restored = preferences.restore(previous, applyLayout);
-      if (applyLayout) {
-        await pagination.setFontSize(restored.effective.fontSize, point.offset);
+      const changed = !sameLayoutInputs(before, preferences.layoutInputs());
+      const restored = preferences.restore(previous);
+      if (changed) {
+        // The original text offset selects the page; in scroll mode keep the
+        // intra-line pixel position too, which can straddle a folio boundary.
+        await pagination.setFontSize(restored.effective.fontSize, anchor.start.offset, scrollTop);
         rememberLayoutPoint(point);
         syncControls();
       }
@@ -323,16 +353,16 @@ export function createNavigation({
     }
     const anchor = current();
     const point = retainedLayoutPoint(anchor) ?? anchor.start;
+    const before = preferences.layoutInputs();
     const state = preferences.refreshSystemTheme();
-    if (!state) return;
+    if (!state || sameLayoutInputs(before, preferences.layoutInputs())) return;
     await pagination.setFontSize(state.effective.fontSize, point.offset);
     rememberLayoutPoint(point);
     syncControls();
   }
 
   async function setPreferences(scope, patch) {
-    const applyLayout = !(scope === "application" && preferences.canSaveThemeDefaultsWithoutLayout?.(patch));
-    return commitPreferences(scope, () => preferences.update(scope, patch, applyLayout), applyLayout);
+    return commitPreferences(scope, () => preferences.update(scope, patch));
   }
 
   async function resetPreferences(scope) {
@@ -408,6 +438,7 @@ export function createNavigation({
     preferences.bind({
       onUpdate: (scope, patch) => run(() => setPreferences(scope, patch)),
       onReset: (scope) => run(() => resetPreferences(scope)),
+      onRefreshSystemTheme: () => run(refreshSystemTheme, null, () => preferences.snapshot().application.theme === "system"),
     });
     toc.addEventListener("change", () => {
       if (toc.selectedOptions[0]?.dataset.bookmarkId) return;

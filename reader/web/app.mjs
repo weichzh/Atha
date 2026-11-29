@@ -360,6 +360,7 @@ const pagination = createPagination({
   previous: document.querySelector("#previous"),
   next: document.querySelector("#next"),
   fontSizeControl: document.querySelector("#font-size"),
+  onLayout: content.invalidateImageGeometry,
   onPageShown: (includeNextPage, beforeLayoutChange) =>
     content.loadVisible(includeNextPage, beforeLayoutChange),
   assert,

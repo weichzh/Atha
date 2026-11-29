@@ -1,5 +1,7 @@
 # 当前工作
 
+- `change`：阅读设置的有效布局输入 → `docs/changes/reader-effective-layout-inputs.md`
+
 - `change`：阅读器日间与夜间默认主题 → `docs/changes/reader-day-night-themes.md`
 
 - `change`：按范围验收与 Linux 候选复用 → `docs/changes/scoped-reader-checks.md`

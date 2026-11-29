@@ -1,3 +1,4 @@
+import { readerBodyInputs, sameReaderInputs } from "../../../../web/navigation.mjs";
 import { READER_THEMES, readerPaletteTone, resolveReaderPalette, validReaderThemeDefaults } from "../../../../web/reader-themes.mjs";
 import { createStyleModulePackageCodec } from "../../../../web/style-module-package.mjs";
 import { validateUserStylesheet } from "../../../../web/user-stylesheet.mjs";
@@ -108,9 +109,16 @@ function validateBook(value: unknown): ReaderBookPreferences {
 export function combinedUserCss(modules: StyleModule[]): string {
   return modules
     .filter((m) => m.enabled && m.css.trim().length > 0)
-    .map((m) => `/* ${m.name} */\n${m.css}`)
+    .map((m) => m.css)
     .join("\n\n");
 }
+
+type ContentStyles = {
+  sourceStyles: boolean;
+  userStylesEnabled: boolean;
+  userStylesheet: string;
+  colorScheme: "light" | "dark" | null;
+};
 
 export function createReaderPreferences({
   content,
@@ -121,12 +129,8 @@ export function createReaderPreferences({
 }: {
   content: {
     book: HTMLElement;
-    setStyles: (styles: {
-      sourceStyles: boolean;
-      userStylesEnabled: boolean;
-      userStylesheet: string;
-      colorScheme: "light" | "dark" | null;
-    }) => void;
+    setStyles: (styles: ContentStyles) => void;
+    styleInputs: () => Omit<ContentStyles, "userStylesEnabled">;
   };
   reader: HTMLElement;
   host: HTMLElement;
@@ -136,6 +140,8 @@ export function createReaderPreferences({
   let application: ReaderApplicationPreferences = { ...DEFAULT_APPLICATION_PREFS };
   let palette: ReaderPalette = resolveReaderPalette(application);
   let book: ReaderBookPreferences = { ...DEFAULT_BOOK_PREFS, styleModules: [] };
+  let body: ReturnType<typeof readerBodyInputs> | null = null;
+  let styles: ContentStyles | null = null;
   let handlers: {
     onUpdate?: (scope: "application" | "book", patch: Record<string, unknown>) => Promise<unknown>;
     onReset?: (scope: "application" | "book") => Promise<unknown>;
@@ -158,96 +164,87 @@ export function createReaderPreferences({
     };
   }
 
-  function applyVisualPresentation(effective: ReaderEffectivePreferences) {
-    palette = resolveReaderPalette(effective);
-    const tone = readerPaletteTone(palette);
-    // Warm dark shares the dark semantics, including existing book CSS and highlights.
-    const resolvedTheme = tone === "dark" ? "dark" : palette;
+  function apply(nextApplication: ReaderApplicationPreferences, nextBook: ReaderBookPreferences) {
+    const nextPalette = resolveReaderPalette(nextApplication);
+    const tone = readerPaletteTone(nextPalette);
+    // Warm dark shares dark semantics, but its own selector can change layout.
+    const theme = tone === "dark" ? "dark" : nextPalette;
     const dpr = typeof window !== "undefined" ? window.devicePixelRatio || 1 : 1;
-    const marginPx = MARGIN_PX[effective.pageMargin];
-    const padY = effective.pageMargin === "wide" ? 56 : effective.pageMargin === "narrow" ? 36 : 46;
+    const nextBody = readerBodyInputs({ ...nextApplication, ...nextBook }, nextPalette, theme, dpr);
+    const userStylesheet = nextBook.userStylesEnabled ? combinedUserCss(nextBook.styleModules) : "";
+    const nextStyles: ContentStyles = {
+      sourceStyles: nextBook.sourceStyles,
+      userStylesEnabled: Boolean(userStylesheet),
+      userStylesheet,
+      colorScheme: nextApplication.theme === "system" ? null : tone,
+    };
+    if (!sameReaderInputs(styles, nextStyles)) {
+      content.setStyles(nextStyles);
+      styles = nextStyles;
+    }
 
-    frame.style.setProperty("--reader-brightness", String(effective.brightness / 100));
-    frame.style.setProperty("--reader-dpr", String(dpr));
-    frame.style.setProperty("--reader-pad-x", `${Math.round(marginPx * dpr)}px`);
-    frame.style.setProperty("--reader-pad-y", `${Math.round(padY * dpr)}px`);
-    frame.style.setProperty("--reader-column-gap", `${Math.round(48 * dpr)}px`);
-    frame.style.setProperty(
-      "--reader-col-w",
-      "max(120px, min(calc(var(--reader-width, 100vw) - var(--reader-pad-x, 32px) * 2), var(--reader-content-max-width, 760px)))",
-    );
+    if (!sameReaderInputs(body, nextBody)) {
+      const marginPx = MARGIN_PX[nextBook.pageMargin];
+      const padY = nextBook.pageMargin === "wide" ? 56 : nextBook.pageMargin === "narrow" ? 36 : 46;
+      frame.style.setProperty("--reader-dpr", String(dpr));
+      frame.style.setProperty("--reader-pad-x", `${Math.round(marginPx * dpr)}px`);
+      frame.style.setProperty("--reader-pad-y", `${Math.round(padY * dpr)}px`);
+      frame.style.setProperty("--reader-column-gap", `${Math.round(48 * dpr)}px`);
+      frame.style.setProperty(
+        "--reader-col-w",
+        "max(120px, min(calc(var(--reader-width, 100vw) - var(--reader-pad-x, 32px) * 2), var(--reader-content-max-width, 760px)))",
+      );
+      reader.dataset.readingMode = nextBook.readingMode;
+      reader.dataset.theme = theme;
+      host.dataset.theme = theme;
+      for (const element of [host, content.book]) {
+        element.dataset.fontFamily = nextApplication.fontFamily;
+        element.dataset.density = nextApplication.density;
+        element.dataset.readingMode = nextBook.readingMode;
+        element.dataset.paragraphIndent = nextBook.paragraphIndent;
+        element.dataset.paragraphSpacing = nextBook.paragraphSpacing;
+      }
+      content.book.dataset.theme = theme;
+      if (nextPalette === "warm-dark") content.book.dataset.themePalette = nextPalette;
+      else delete content.book.dataset.themePalette;
+      body = nextBody;
+    }
 
-    reader.dataset.readingMode = effective.readingMode;
-    reader.dataset.theme = resolvedTheme;
-    host.dataset.theme = resolvedTheme;
-    host.dataset.fontFamily = effective.fontFamily;
-    host.dataset.density = effective.density;
-    host.dataset.readingMode = effective.readingMode;
-    host.dataset.paragraphIndent = effective.paragraphIndent;
-    host.dataset.paragraphSpacing = effective.paragraphSpacing;
-    const book = content.book;
-    book.dataset.theme = resolvedTheme;
-    if (palette === "warm-dark") book.dataset.themePalette = palette;
-    else delete book.dataset.themePalette;
-    book.dataset.fontFamily = effective.fontFamily;
-    book.dataset.density = effective.density;
-    book.dataset.readingMode = effective.readingMode;
-    book.dataset.paragraphIndent = effective.paragraphIndent;
-    book.dataset.paragraphSpacing = effective.paragraphSpacing;
-
-    content.setStyles({
-      sourceStyles: effective.sourceStyles,
-      userStylesEnabled: effective.userStylesEnabled,
-      userStylesheet: combinedUserCss(effective.styleModules),
-      colorScheme: effective.theme === "system" ? null : tone,
-    });
-
-    return sync();
-  }
-
-  function sync() {
+    const brightness = String(nextApplication.brightness / 100);
+    if (frame.style.getPropertyValue("--reader-brightness") !== brightness) {
+      frame.style.setProperty("--reader-brightness", brightness);
+    }
+    application = nextApplication;
+    book = nextBook;
+    palette = nextPalette;
     const snap = snapshot();
     onSync?.(snap);
     return snap;
   }
 
-  // Navigation may skip applying and undoing layout only for default-only writes
-  // that do not change the palette currently displayed.
-  function canSaveThemeDefaultsWithoutLayout(patch: Record<string, unknown>) {
-    const keys = Reflect.ownKeys(patch);
-    return keys.length > 0 && keys.every(key => key === "dayTheme" || key === "nightTheme") &&
-      resolveReaderPalette({ ...application, ...patch }) === palette;
+  function layoutInputs() {
+    return { fontSize: application.fontSize, body, styles: content.styleInputs() };
   }
 
   function refreshSystemTheme() {
     if (application.theme !== "system" || resolveReaderPalette(application) === palette) return null;
-    return applyVisualPresentation(computeEffective());
+    return apply(application, book);
   }
 
-  function restore(next: { application: unknown; book: unknown }, applyLayout = true): PreferencesSnapshot {
-    application = validateApp(next.application);
-    if (!applyLayout) return sync();
-    book = validateBook(next.book);
-    return applyVisualPresentation(computeEffective());
+  function restore(next: { application: unknown; book: unknown }): PreferencesSnapshot {
+    return apply(validateApp(next.application), validateBook(next.book));
   }
 
-  function update(scope: "application" | "book", patch: Record<string, unknown>, applyLayout = true): PreferencesSnapshot {
-    if (scope === "application") {
-      application = validateApp({ ...application, ...patch });
-      if (!applyLayout) return sync();
-    } else {
-      book = validateBook({ ...book, ...patch });
-    }
-    return applyVisualPresentation(computeEffective());
+  function update(scope: "application" | "book", patch: Record<string, unknown>): PreferencesSnapshot {
+    return scope === "application"
+      ? apply(validateApp({ ...application, ...patch }), book)
+      : apply(application, validateBook({ ...book, ...patch }));
   }
 
   function reset(scope: "application" | "book"): PreferencesSnapshot {
-    if (scope === "application") {
-      application = { ...DEFAULT_APPLICATION_PREFS };
-    } else {
-      book = { ...DEFAULT_BOOK_PREFS, styleModules: [] };
-    }
-    return applyVisualPresentation(computeEffective());
+    return scope === "application"
+      ? apply({ ...DEFAULT_APPLICATION_PREFS }, book)
+      : apply(application, { ...DEFAULT_BOOK_PREFS, styleModules: [] });
   }
 
   function bind(nextHandlers: typeof handlers) {
@@ -256,7 +253,7 @@ export function createReaderPreferences({
 
   return Object.freeze({
     bind,
-    canSaveThemeDefaultsWithoutLayout,
+    layoutInputs,
     handlers: () => handlers,
     refreshSystemTheme,
     reset,

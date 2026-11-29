@@ -603,6 +603,7 @@ export class ReaderEngine {
       previous,
       next,
       fontSizeControl,
+      onLayout: this.content.invalidateImageGeometry,
       onPageShown: async (includeNext: boolean, beforeLayoutChange: () => unknown) => {
         return this.content.loadVisible(includeNext, beforeLayoutChange);
       },

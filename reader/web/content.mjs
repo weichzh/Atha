@@ -381,6 +381,14 @@ export function createContent({
     return result;
   }
 
+  function styleInputs() {
+    return {
+      sourceStyles: sourceStyles && Boolean(cachedCss || inlineStyles.length),
+      userStylesheet: userStylesEnabled ? userStylesheet : "",
+      colorScheme: bookColorScheme,
+    };
+  }
+
   function setStyles(value) {
     ensure(
       value &&
@@ -390,18 +398,26 @@ export function createContent({
       "invalid-user-style",
     );
     validateUserStylesheet(value.userStylesheet);
+    const previous = styleInputs();
     sourceStyles = value.sourceStyles;
-    const previousScheme = bookColorScheme;
     if (value.colorScheme !== undefined) bookColorScheme = value.colorScheme;
     userStylesEnabled = value.userStylesEnabled;
     userStylesheet = value.userStylesheet;
-    applyStyles();
-    if (previousScheme !== bookColorScheme) refreshSvgVariants();
+    const next = styleInputs();
+    if (previous.sourceStyles !== next.sourceStyles || previous.userStylesheet !== next.userStylesheet ||
+      previous.colorScheme !== next.colorScheme) {
+      applyStyles();
+    }
+    if (previous.colorScheme !== next.colorScheme) refreshSvgVariants();
+  }
+
+  function invalidateImageGeometry() {
+    pendingImageGeometry.clear();
+    pendingImageLayoutSignature = "";
   }
 
   function applyStyles() {
-    pendingImageGeometry.clear();
-    pendingImageLayoutSignature = "";
+    invalidateImageGeometry();
     presentedBookCss = themedBookCss();
     const authoredUserCss = userStylesEnabled ? userStylesheet : "";
     if (projectShadowCounters && (
@@ -2261,6 +2277,8 @@ export function createContent({
     setSelectionRange: bookSelection.set,
     describeLink,
     setStyles,
+    styleInputs,
+    invalidateImageGeometry,
     styleSnapshot,
     validateStylesheet: validateUserStylesheet,
     warmRemaining,

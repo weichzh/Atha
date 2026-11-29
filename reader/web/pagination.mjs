@@ -65,6 +65,7 @@ export function createPagination({
   measureViewportHeight = () => innerHeight,
   wantsFacingPages = () => false,
   onPageShown,
+  onLayout = () => {},
   assert,
   fail,
   pageTurn = /** @type {PageTurn | null} */ (null),
@@ -76,6 +77,7 @@ export function createPagination({
   const state = { page: 0, pages: 0, fontSize: 19 };
   const frame = reader.closest(".reader-frame");
   let fontPreviewAnchor = null;
+  let fontPreviewBase = state.fontSize;
   let settleTimer = 0;
   let settleFrame = 0;
   let pageStep = 0;
@@ -418,6 +420,7 @@ export function createPagination({
     readingScroll.reset();
     offsetCache = null;
     fragmentOffsetCache.clear();
+    onLayout();
     const pixels = readerPixels(state.fontSize);
     book.style.fontSize = `${pixels}px`;
     book.style.setProperty("--atha-display-formula-margin", `${pixels * 0.9}px`);
@@ -692,14 +695,14 @@ export function createPagination({
     }
   }
 
-  async function setFontSize(value, anchor = captureOffset()) {
+  async function setFontSize(value, anchor = captureOffset(), scrollTop = null) {
     state.fontSize = Number(value);
     fontPreviewAnchor = null;
     await document.fonts.ready;
     layout();
     await waitForStableLayout("字号与布局重排");
     assert(
-      await showOffset(anchor, "字号与布局重排"),
+      await showOffset(anchor, "字号与布局重排", scrollTop),
       "locator-offset",
       "字号与布局重排",
     );
@@ -764,9 +767,12 @@ export function createPagination({
     return true;
   }
 
-  async function showOffset(offset, operationStage) {
+  async function showOffset(offset, operationStage, scrollTop = null) {
     if (isScrolled()) {
-      if (!restoreScrollOffset(offset)) return false;
+      if (scrollTop !== null) {
+        readingScroll.reset();
+        reader.scrollTop = scrollTop;
+      } else if (!restoreScrollOffset(offset)) return false;
       await nextFrame();
       syncScrollPage();
       updatePosition();
@@ -866,12 +872,18 @@ export function createPagination({
   }
 
   function previewFontSize(value) {
-    if (fontPreviewAnchor === null) fontPreviewAnchor = captureOffset();
-    state.fontSize = Number(value);
+    const fontSize = Number(value);
+    if (fontSize === state.fontSize) return;
+    if (fontPreviewAnchor === null) {
+      fontPreviewAnchor = captureOffset();
+      fontPreviewBase = state.fontSize;
+    }
+    state.fontSize = fontSize;
     layout();
     const target = pageForOffset(fontPreviewAnchor);
     state.page = target.page;
     showPage();
+    if (fontSize === fontPreviewBase) fontPreviewAnchor = null;
   }
 
   function applySwipe(deltaX) {
@@ -944,6 +956,11 @@ export function createPagination({
     fontSizeControl.addEventListener("change", () => {
       if (fontFrame) cancelAnimationFrame(fontFrame);
       fontFrame = 0;
+      // Returning to the committed value may cancel the last preview frame.
+      // Restore the live size before submitting an otherwise equivalent write.
+      if (fontPreviewAnchor !== null && Number(fontSizeControl.value) === fontPreviewBase) {
+        previewFontSize(fontSizeControl.value);
+      }
       run(() => onFontSize(fontSizeControl.value));
     });
     fontSizeControl.addEventListener("input", () => {
