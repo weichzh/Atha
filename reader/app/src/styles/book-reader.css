@@ -211,22 +211,3 @@
 .atha-image-error[data-label]::after {
   content: "⚠";
 }
-
-/* Custom Highlight API styling inside the closed ShadowRoot */
-::highlight(atha-highlights) {
-  background-color: var(--book-highlight);
-}
-
-::highlight(atha-annotations) {
-  background-color: var(--book-note-highlight);
-  text-decoration: underline wavy var(--book-note-underline);
-  text-underline-offset: 3px;
-}
-
-::highlight(atha-active-annotation) {
-  background-color: var(--book-active-highlight);
-}
-
-::highlight(atha-search) {
-  background-color: var(--book-search-highlight);
-}

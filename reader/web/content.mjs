@@ -154,6 +154,11 @@ export function createBookSelection(book, root) {
 
   return Object.freeze({
     range: () => resolve()?.range ?? null,
+    textSnapshot: () => {
+      const resolved = resolve();
+      // Native Selection preserves visible breaks between text nodes.
+      return resolved ? { range: resolved.range, text: resolved.selection.toString() } : null;
+    },
     clear: () => {
       const current = resolve(true);
       if (!current) return false;
@@ -2250,6 +2255,7 @@ export function createContent({
     renderCached,
     resourceSnapshot,
     selectionRange,
+    selectionTextSnapshot: bookSelection.textSnapshot,
     clearSelection: bookSelection.clear,
     setSelectionRange: bookSelection.set,
     describeLink,

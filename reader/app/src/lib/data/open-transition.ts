@@ -38,12 +38,15 @@ export function consumeReaderLaunchLabel(bookId: string): ReaderLaunchLabel | nu
 }
 
 export interface OpeningCover {
+  source: HTMLElement;
   art: HTMLElement;
   rect: DOMRect;
+  image: HTMLImageElement | null;
 }
 
 export interface OpeningPaperMeasure {
   left: number;
+  top: number;
   width: number;
 }
 
@@ -66,26 +69,37 @@ export function openingPaperApproach(
   const scale = cover.width / paper.width;
   return {
     fromX: cover.left - paper.left * scale,
+    fromY: cover.top - paper.top * scale,
     scale,
     coverToX: paper.left - cover.left,
+    coverToY: paper.top - cover.top,
     coverToScale: cover.scale / scale,
   };
+}
+
+export function visibleOpeningCoverRect(source: HTMLElement): DOMRect | null {
+  const rect = source.getBoundingClientRect();
+  if (!rect.width || !rect.height ||
+    rect.right <= 0 || rect.bottom <= 0 || rect.left >= innerWidth || rect.top >= innerHeight) return null;
+  return rect;
 }
 
 export function captureOpeningCover(trigger?: HTMLElement): OpeningCover | null {
   if (matchMedia("(prefers-reduced-motion: reduce)").matches) return null;
   const stage = trigger?.querySelector<HTMLElement>(".cover-stage");
-  const cover = stage?.querySelector<HTMLElement>(".cover-art");
-  const rect = cover?.getBoundingClientRect();
-  if (!stage || !cover || !rect?.width || !rect.height ||
-    rect.right <= 0 || rect.bottom <= 0 || rect.left >= innerWidth || rect.top >= innerHeight) return null;
+  const source = stage?.querySelector<HTMLElement>(".cover-art");
+  const rect = source && visibleOpeningCoverRect(source);
+  if (!stage || !source || !rect) return null;
   // The shelf may be showing a generated cover or a failed image, not the catalog URL.
   const art = stage.cloneNode(false) as HTMLElement;
-  art.append(cover.cloneNode(true));
+  art.append(source.cloneNode(true));
   const image = art.querySelector("img");
-  if (image && !image.classList.contains("loaded")) image.remove();
-  else image?.removeAttribute("loading");
-  return { art, rect };
+  if (image?.classList.contains("loaded")) {
+    image.removeAttribute("loading");
+    return { source, art, rect, image };
+  }
+  image?.remove();
+  return { source, art, rect, image: null };
 }
 
 export function readOpeningTheme(): "light" | "paper" | "dark" {

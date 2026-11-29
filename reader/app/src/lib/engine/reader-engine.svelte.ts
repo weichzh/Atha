@@ -16,6 +16,7 @@ import type { ConversationView, RichTextInput, SourceAnchorInput, SourceSnapshot
 import bookReaderCssUrl from "../../styles/book-reader.css?url";
 import bookThemeCssUrl from "../../styles/book-theme.css?url";
 import type PageTurnStage from "../components/PageTurnStage.svelte";
+import { copyAppText } from "../data/desktop-clipboard.ts";
 import { uiPrefs } from "../data/ui-prefs.svelte.ts";
 import { docHasRichFormatting } from "../data/message-doc.ts";
 import { getMessageClient } from "../data/message-adapter.ts";
@@ -135,38 +136,54 @@ function offsetRangeToDomRange(
   }
 }
 
+function rangeRectAt(range: Range, x: number, y: number): DOMRect | undefined {
+  return Array.from(range.getClientRects()).find(rect =>
+    rect.width > 0 && rect.height > 0 && rect.left <= x && x <= rect.right && rect.top <= y && y <= rect.bottom);
+}
+
+function markedTextRectAt(range: Range, x: number, y: number): DOMRect | undefined {
+  const { startContainer, endContainer, startOffset, endOffset } = range;
+  if (!(startContainer instanceof Text) || !(endContainer instanceof Text)) return;
+  if (startContainer === endContainer) return rangeRectAt(range, x, y);
+  // A cross-paragraph Range also returns full boxes for spanned block elements.
+  // Keep that Range for native paint, but hit-test only its actual text fragments.
+  const walker = document.createTreeWalker(range.commonAncestorContainer, NodeFilter.SHOW_TEXT);
+  walker.currentNode = startContainer;
+  const fragment = document.createRange();
+  for (let node: Text | null = startContainer; node; node = walker.nextNode() as Text | null) {
+    const start = node === startContainer ? startOffset : 0;
+    const end = node === endContainer ? endOffset : node.length;
+    if (end > start) {
+      fragment.setStart(node, start);
+      fragment.setEnd(node, end);
+      const hit = rangeRectAt(fragment, x, y);
+      if (hit) return hit;
+    }
+    if (node === endContainer) break;
+  }
+}
+
 function resolveAnchorRange(
-  book: HTMLElement,
-  anchor: { canonicalLocator: string; selectedText: string; prefixText: string; suffixText: string },
-  locatorApi: ReturnType<typeof createLocator>,
+  { segments, fullText }: ReturnType<typeof collectTextSegments>,
+  text: string,
+  start: number,
+  end: number,
 ): Range | null {
-  const { segments, fullText } = collectTextSegments(book);
-  if (!fullText) return null;
-  try {
-    const parsed = locatorApi.inspect(anchor.canonicalLocator);
-    const start = parsed.start.offset;
-    const end = parsed.end?.offset ?? start + anchor.selectedText.length;
-    if (start >= 0 && end <= fullText.length && fullText.slice(start, end) === anchor.selectedText) {
-      return offsetRangeToDomRange(segments, start, end);
-    }
-  } catch {
-    // Fallback to text search inside current section
+  if (!text) return null;
+  if (start >= 0 && end <= fullText.length && fullText.slice(start, end) === text) {
+    return offsetRangeToDomRange(segments, start, end);
   }
-  const needle = anchor.selectedText;
-  if (!needle) return null;
-  let idx = fullText.indexOf(needle);
-  while (idx >= 0) {
-    const before = fullText.slice(Math.max(0, idx - 32), idx);
-    const after = fullText.slice(idx + needle.length, idx + needle.length + 32);
-    const prefixOk = !anchor.prefixText || before.endsWith(anchor.prefixText.slice(-12));
-    const suffixOk = !anchor.suffixText || after.startsWith(anchor.suffixText.slice(0, 12));
-    if (prefixOk || suffixOk) {
-      return offsetRangeToDomRange(segments, idx, idx + needle.length);
-    }
-    idx = fullText.indexOf(needle, idx + 1);
-  }
-  const first = fullText.indexOf(needle);
-  return first >= 0 ? offsetRangeToDomRange(segments, first, first + needle.length) : null;
+  // A stale offset may still refer to unique text. Never mark a guess among
+  // duplicates: both the painted mark and its click action use this Range.
+  const match = fullText.indexOf(text);
+  return match >= 0 && fullText.indexOf(text, match + 1) === -1
+    ? offsetRangeToDomRange(segments, match, match + text.length) : null;
+}
+
+const READER_HIGHLIGHTS = ["atha-annotations", "atha-highlights", "atha-active-annotation", "atha-search"] as const;
+
+function clearReaderHighlights() {
+  for (const name of READER_HIGHLIGHTS) CSS.highlights?.delete(name);
 }
 
 function hasActiveModalOverlay(event?: Event): boolean {
@@ -267,6 +284,7 @@ export class ReaderEngine {
   footnotePending = $state(false);
 
   private footnoteRevision = 0;
+  private selectionRevision = 0;
 
   private disposed = false;
   private cleanups: (() => void)[] = [];
@@ -602,6 +620,9 @@ export class ReaderEngine {
         if (nextState === "opening" && this.footnotePending) this.dismissFootnote();
         if (nextState === "content-loaded") {
           this.telemetryStage = "content-loaded";
+          this.activeSectionRanges = [];
+          this.searchHighlightRange = null;
+          clearReaderHighlights();
         } else if (nextState === "layout-stable") {
           this.telemetryStage = "layout-stable";
           this.content.warmRemaining();
@@ -650,18 +671,16 @@ export class ReaderEngine {
       fail,
     });
 
-    const handleCenterTap = (point: { clientX: number; clientY: number }, contentAction: boolean) => {
-      if (!contentAction && !this.showStoredHighlightAt(point.clientX, point.clientY)) {
-        this.callbacks.onToggleChrome();
-      }
-    };
-
     this.interaction = createInteraction({
       reader,
       content: this.content,
       navigation: this.navigation,
       pagination: this.pagination,
-      onCenter: handleCenterTap,
+      onCenter: (_point: { clientX: number; clientY: number }, contentAction: boolean) => {
+        if (!contentAction) this.callbacks.onToggleChrome();
+      },
+      onTextTap: (point: { clientX: number; clientY: number }) =>
+        this.showStoredHighlightAt(point.clientX, point.clientY),
       beginVerticalSwipe: this.callbacks.beginVerticalSwipe,
       assert,
       fail,
@@ -735,7 +754,9 @@ export class ReaderEngine {
     });
 
     // Selection + Lightbox tracking inside book content
-    const onBookPointerUp = () => {
+    const onSelectionChange = () => {
+      if (this.disposed) return;
+      this.selectionRevision += 1;
       requestAnimationFrame(() => this.refreshSelectionState());
     };
     const onBookClick = (event: MouseEvent) => {
@@ -764,16 +785,11 @@ export class ReaderEngine {
         }
       }
     };
-    const onSelectionChange = () => {
-      if (this.disposed) return;
-      requestAnimationFrame(() => this.refreshSelectionState());
-    };
-
-    this.content.book.addEventListener("pointerup", onBookPointerUp);
+    this.content.book.addEventListener("pointerup", onSelectionChange);
     this.content.book.addEventListener("click", onBookClick);
     document.addEventListener("selectionchange", onSelectionChange);
     this.cleanups.push(() => {
-      this.content.book.removeEventListener("pointerup", onBookPointerUp);
+      this.content.book.removeEventListener("pointerup", onSelectionChange);
       this.content.book.removeEventListener("click", onBookClick);
       document.removeEventListener("selectionchange", onSelectionChange);
     });
@@ -859,32 +875,26 @@ export class ReaderEngine {
     }
   }
 
-  private rangeContainsPoint(range: Range, x: number, y: number): boolean {
-    return Array.from(range.getClientRects()).some(rect =>
-      rect.width > 0 && rect.height > 0 && rect.left <= x && x <= rect.right && rect.top <= y && y <= rect.bottom);
-  }
-
   private showStoredHighlightAt(x: number, y: number): boolean {
-    const match = this.activeSectionRanges.find(({ range }) => this.rangeContainsPoint(range, x, y));
-    const root = match && this.roots.find(({ id }) => id === match.rootId);
-    if (!match || !root) return false;
-    this.selection = {
-      text: root.sourceAnchor.selectedText,
-      rect: match.range.getBoundingClientRect(),
-      range: match.range,
-      existingRootId: root.id,
-    };
-    return true;
+    for (const { rootId, range } of this.activeSectionRanges) {
+      const rect = markedTextRectAt(range, x, y);
+      if (!rect) continue;
+      const root = this.roots.find(({ id }) => id === rootId);
+      if (!root) continue;
+      this.selection = { text: root.sourceAnchor.selectedText, rect, range, existingRootId: root.id };
+      return true;
+    }
+    return false;
   }
 
   dismissStoredHighlightOutside(x: number, y: number) {
     const selection = this.selection;
-    if (selection?.existingRootId && !this.rangeContainsPoint(selection.range, x, y)) this.selection = null;
+    if (selection?.existingRootId && !markedTextRectAt(selection.range, x, y)) this.selection = null;
   }
 
   openSelectionActionsAt(x: number, y: number) {
     const range = this.content?.selectionRange();
-    if (range && this.rangeContainsPoint(range, x, y)) {
+    if (range && rangeRectAt(range, x, y)) {
       this.refreshSelectionState();
       return;
     }
@@ -918,8 +928,28 @@ export class ReaderEngine {
   }
 
   clearSelection() {
+    this.selectionRevision += 1;
     this.selection = null;
     this.content?.clearSelection();
+  }
+
+  async copySelection(): Promise<boolean> {
+    if (this.disposed || !this.selection || this.selection.existingRootId) return false;
+    const selected = this.content.selectionTextSnapshot();
+    if (!selected?.text) return false;
+    const { range, text } = selected;
+    const revision = this.selectionRevision;
+    await copyAppText(text);
+    if (this.disposed) return false;
+    // A new selection can revisit the same endpoints; events track its lifetime.
+    // Still compare live boundaries in case the change event is queued.
+    const current = this.content.selectionRange();
+    if (revision === this.selectionRevision && current &&
+        current.startContainer === range.startContainer && current.startOffset === range.startOffset &&
+        current.endContainer === range.endContainer && current.endOffset === range.endOffset) {
+      this.clearSelection();
+    }
+    return true;
   }
 
   async refreshMessages() {
@@ -933,7 +963,7 @@ export class ReaderEngine {
   }
 
   syncHighlights() {
-    if (typeof CSS === "undefined" || !("highlights" in CSS) || !this.content || !this.session) return;
+    if (this.disposed || !this.content || !this.session) return;
     let currentSection = "";
     try {
       currentSection = this.session.snapshot().currentSection ?? "";
@@ -946,12 +976,19 @@ export class ReaderEngine {
     const highlightRanges: Range[] = [];
     const activeRanges: Range[] = [];
     const nextSectionRanges: { rootId: string; range: Range }[] = [];
+    let sectionText: ReturnType<typeof collectTextSegments> | undefined;
 
     for (const root of this.roots) {
       try {
-        const parsed = this.locator.inspect(root.sourceAnchor.canonicalLocator);
+        const { canonicalLocator, selectedText } = root.sourceAnchor;
+        const parsed = this.locator.inspect(canonicalLocator);
         if (parsed.start.section !== currentSection) continue;
-        const range = resolveAnchorRange(this.content.book, root.sourceAnchor, this.locator);
+        const range = resolveAnchorRange(
+          sectionText ??= collectTextSegments(this.content.book),
+          selectedText,
+          parsed.start.offset,
+          parsed.end?.offset ?? parsed.start.offset + selectedText.length,
+        );
         if (!range) continue;
         nextSectionRanges.push({ rootId: root.id, range });
         if (root.id === this.activeRootHighlightId) {
@@ -967,6 +1004,7 @@ export class ReaderEngine {
     }
 
     this.activeSectionRanges = nextSectionRanges;
+    if (!CSS.highlights || typeof Highlight !== "function") return;
     CSS.highlights.set("atha-annotations", new Highlight(...noteRanges));
     CSS.highlights.set("atha-highlights", new Highlight(...highlightRanges));
     CSS.highlights.set("atha-active-annotation", new Highlight(...activeRanges));
@@ -1343,12 +1381,7 @@ export class ReaderEngine {
     } catch {
       // Ignore cleanup errors
     }
-    if (typeof CSS !== "undefined" && "highlights" in CSS) {
-      CSS.highlights.delete("atha-annotations");
-      CSS.highlights.delete("atha-highlights");
-      CSS.highlights.delete("atha-active-annotation");
-      CSS.highlights.delete("atha-search");
-    }
+    clearReaderHighlights();
     for (const cleanup of this.cleanups) cleanup();
     this.cleanups = [];
   }

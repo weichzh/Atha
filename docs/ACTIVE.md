@@ -1,11 +1,15 @@
 # 当前工作
 
+- `change`：修复正文选区复制 → `docs/changes/reader-selection-copy.md`
 - `change`：桌面对页与笔记分栏试用 → `docs/changes/desktop-facing-pages.md`
 - `change`：长章节卷页 → `docs/changes/long-section-curl.md`
 - `change`：桌面右键菜单 → `docs/changes/desktop-context-menu.md`
+- `change`：阻止应用内的 WebView 网页菜单 → `docs/changes/disable-webview-context-menu.md`
 - `change`：本地清理与 PCT-AL10 试装入口 → `docs/changes/local-developer-commands.md`
 - `change`：恢复 V2 书架、应用设置与阅读控件 → `docs/changes/restore-reader-chrome.md`
 - `change`：阅读正文的有序列表裁切与括号编号 → `docs/changes/reader-list-marker-clipping.md`
+- `change`：阅读正文标注可见性 → `docs/changes/reader-annotation-rendering.md`
+- `change`：首开书页与封面预览一致 → `docs/changes/reader-first-open.md`
 
 后续验收在以下 Issue 跟进：
 

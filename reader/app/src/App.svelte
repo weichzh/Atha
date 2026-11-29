@@ -24,7 +24,7 @@
   } from "./lib/data/library-adapter.ts";
   import {
     captureOpeningCover, consumeReaderLaunchLabel, openingCoverFrame, openingPaperApproach,
-    readOpeningTheme, saveReaderLaunchLabel, type OpeningCover, type OpeningPaperMeasure,
+    readOpeningTheme, saveReaderLaunchLabel, visibleOpeningCoverRect, type OpeningCover, type OpeningPaperMeasure,
   } from "./lib/data/open-transition.ts";
   import { hasReaderLaunchParams, installDemoFetchBridge, isTauriRuntime } from "./lib/data/runtime.ts";
   import type { AppRoute } from "./lib/types.ts";
@@ -39,9 +39,30 @@
   const initialParams = initialReaderLaunch ? new URLSearchParams(window.location.search) : null;
   const tauriOnReader = isTauriRuntime() && initialReaderLaunch;
   const desktopMenus = usesDesktopAppMenu();
+  const androidApp = isTauriRuntime() && /\bAndroid\b/.test(navigator.userAgent);
   let desktopMenu = $state<DesktopContextMenu>();
   function showBookMenu(event: MouseEvent | KeyboardEvent, items: DesktopMenuItem[]) {
     desktopMenu?.show(event, items);
+  }
+
+  function suppressAndroidContextMenu(event: MouseEvent) {
+    // A touch-generated menu may also be a compatibility MouseEvent.
+    // Native edit and selection handles can emit a menu without a secondary press.
+    if (event.defaultPrevented || event.button !== 2) return;
+    const { sourceCapabilities } = event as MouseEvent & {
+      sourceCapabilities?: { firesTouchEvents: boolean } | null;
+    };
+    const pointer = (event as Partial<PointerEvent>).pointerType;
+    if (!sourceCapabilities?.firesTouchEvents && (!pointer || pointer === "mouse")) {
+      event.preventDefault();
+    }
+  }
+
+  function suppressAndroidContextKey(event: KeyboardEvent) {
+    if (event.defaultPrevented || event.isComposing) return;
+    if (event.key === "ContextMenu" || (event.shiftKey && event.key === "F10")) {
+      event.preventDefault();
+    }
   }
 
   function parseInitialJump(params: URLSearchParams | null, editionId: string): ReadingMemoryTarget | null {
@@ -72,18 +93,19 @@
   let entryActive = $state(false);
   let coverPoised = $state(false);
   let readerCover = $state.raw<OpeningCover | null>(null);
+  let coverReady = $state(false);
   let paperMeasure = $state.raw<(OpeningPaperMeasure & { viewportWidth: number; viewportHeight: number }) | null>(null);
   let readerScreen = $state<"waiting" | "ready" | "error">("waiting");
   let viewportWidth = $state(window.innerWidth);
   let viewportHeight = $state(window.innerHeight);
   let openingTheme = $state(readOpeningTheme());
   let openingBack = $state<HTMLButtonElement>();
-  const coverFrame = $derived(readerCover && openingCoverFrame(readerCover.rect, viewportWidth, viewportHeight));
-  const paperApproach = $derived(coverFrame && openingPaperApproach(
-    coverFrame,
-    paperMeasure ?? { left: 0, width: viewportWidth },
-  ));
-  const coverTurning = $derived(Boolean(coverFrame && coverPoised && readerScreen === "ready"));
+  const coverFrame = $derived(coverReady && readerCover
+    ? openingCoverFrame(readerCover.rect, viewportWidth, viewportHeight)
+    : null);
+  const awaitingPaper = $derived(Boolean(coverFrame && coverPoised && readerScreen === "ready" && !paperMeasure));
+  const paperApproach = $derived(coverFrame && paperMeasure && openingPaperApproach(coverFrame, paperMeasure));
+  const coverTurning = $derived(paperApproach !== null);
   const openingInset = $derived(coverFrame
     ? `${coverFrame.top}px ${viewportWidth - coverFrame.left - coverFrame.width}px ${viewportHeight - coverFrame.top - coverFrame.height}px ${coverFrame.left}px`
     : "0px");
@@ -127,7 +149,12 @@
   });
 
   $effect(() => {
-    if (entryActive) openingBack?.focus({ preventScroll: true });
+    const button = openingBack;
+    if (!entryActive || !button) return;
+    // A source dialog must leave the top layer before focus can move out of it.
+    void tick().then(() => {
+      if (entryActive && openingBack === button) button.focus({ preventScroll: true });
+    });
   });
 
   $effect(() => {
@@ -140,6 +167,11 @@
   onMount(() => {
     if (!isTauriRuntime()) {
       installDemoFetchBridge();
+    }
+    if (androidApp) {
+      // Bubble after existing book card and reader actions.
+      window.addEventListener("contextmenu", suppressAndroidContextMenu);
+      window.addEventListener("keydown", suppressAndroidContextKey);
     }
     if (!initialReaderLaunch) {
       applyAppThemeToDocument(getAppTheme());
@@ -194,6 +226,10 @@
     }
 
     return () => {
+      if (androidApp) {
+        window.removeEventListener("contextmenu", suppressAndroidContextMenu);
+        window.removeEventListener("keydown", suppressAndroidContextKey);
+      }
       motionQuery.removeEventListener("change", onMotionChange);
       mq?.removeEventListener("change", onSystemChange);
       unregisterRootBack();
@@ -253,6 +289,7 @@
 
   function discardCover() {
     readerCover = null;
+    coverReady = false;
     paperMeasure = null;
     coverPoised = false;
     (shelfOpening?.trigger ?? shelfReturn?.trigger)?.removeAttribute("data-cover-lifted");
@@ -263,13 +300,38 @@
     entryActive = false;
   }
 
-  function handleReaderScreen(screen: "ready" | "error", measure?: OpeningPaperMeasure) {
-    if (screen === "ready" && readerCover) {
-      const width = window.innerWidth;
-      paperMeasure = { ...(measure ?? { left: 0, width }), viewportWidth: width, viewportHeight: window.innerHeight };
-    }
+  function handleReaderScreen(screen: "ready" | "error") {
     readerScreen = screen;
     if (screen === "error" || !readerCover) finishEntry();
+  }
+
+  function handleOpeningPaper(measure: OpeningPaperMeasure) {
+    if (!awaitingPaper) return;
+    paperMeasure = { ...measure, viewportWidth: window.innerWidth, viewportHeight: window.innerHeight };
+  }
+
+  function prepareOpeningCover(cover: OpeningCover, trigger?: HTMLElement) {
+    const skip = () => {
+      if (readerCover !== cover) return;
+      if (readerScreen === "ready") finishEntry();
+      else discardCover();
+    };
+    const lift = () => {
+      if (readerCover !== cover) return;
+      // The shelf can move while decoding (for example, when the keyboard closes).
+      const rect = cover.image ? visibleOpeningCoverRect(cover.source) : cover.rect;
+      if (!rect) { skip(); return; }
+      // Hide the source only in the update that mounts the ready artwork.
+      readerCover = { ...cover, rect };
+      coverReady = true;
+      trigger?.setAttribute("data-cover-lifted", "");
+    };
+    if (!cover.image) {
+      lift();
+      return;
+    }
+    // A cloned "loaded" class describes the shelf image, not the cloned pixels.
+    void cover.image.decode().then(lift, skip);
   }
 
   function backFromOpening() {
@@ -330,12 +392,12 @@
     }
     const request = { origin, trigger };
     readerCover = captureOpeningCover(trigger);
-    if (readerCover) trigger?.setAttribute("data-cover-lifted", "");
     readerScreen = "waiting";
     openingTheme = readOpeningTheme();
     entryActive = true;
     readerLaunchInFlight = true;
     shelfOpening = request;
+    if (readerCover) prepareOpeningCover(readerCover, trigger);
     try {
       // Start both loads on the click. Settle native activation before unlocking another open.
       const view = loadReaderView().then(() => true, () => false);
@@ -400,6 +462,7 @@
       <LibraryView
         bind:this={libraryViewRef}
         active={!entryActive && activeRoute === "library"}
+        pendingCoverSource={coverReady ? undefined : readerCover?.source}
         onOpenReader={openShelfBook}
         onBookMenu={desktopMenus ? showBookMenu : undefined}
         onBooksUpdated={(list) => (bookCount = list.length)}
@@ -417,7 +480,7 @@
   </div>
 {/if}
 
-{#if readerCover && coverFrame && paperApproach}
+{#if readerCover && coverFrame}
   <div class="opening-veil" data-opening-theme={openingTheme} aria-hidden="true"></div>
   <div class="opening-art" data-opening-theme={openingTheme}>
     <BookOpeningCover
@@ -452,7 +515,7 @@
     data-opening-theme={openingTheme}
     style:--cover-inset={openingInset}
     style:--paper-from-x={paperApproach ? `${paperApproach.fromX}px` : undefined}
-    style:--paper-from-y={coverFrame ? `${coverFrame.top}px` : undefined}
+    style:--paper-from-y={paperApproach ? `${paperApproach.fromY}px` : undefined}
     style:--paper-from-scale={paperApproach?.scale}
   >
     {#if ReaderView}
@@ -464,6 +527,7 @@
           {openingTheme}
           entryBlocked={entryActive}
           onScreenState={handleReaderScreen}
+          onOpeningPaper={awaitingPaper ? handleOpeningPaper : undefined}
           onBackToShelf={() => void handleBackToShelf()}
         />
       </div>

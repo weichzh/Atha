@@ -25,6 +25,8 @@ Tauri 复用后端书根、全部已支持格式导入、共享 CLI、窗口尺�
 
 Android 继续 edge-to-edge，但不依赖旧系统 WebView 尚未完整支持的 CSS `safe-area`。`MainActivity` 在 UI 线程观察 `systemBars | displayCutout`，只缓存四边物理像素并原样下传 insets；boolean-only bridge 负责阅读态状态栏显隐与图标明暗，Web 层把同一组值转换为 CSS 像素后只消费自有变量。书架与工具面板避开状态栏 / 导航栏，阅读态隐藏状态栏时左上章节标题仍在 cutout 安全区下方；工具打开时隐藏章节标题并把内容区放到顶部工具栏之下。native 不给 WebView 再加 padding，也不叠加 `env(safe-area-inset-*)`，避免新旧 WebView 双重避让。
 
+正文复制使用 Tauri 剪贴板插件。Android capability 仅允许本地 `main` 纯文本写入；Linux 与 Windows 保持桌面主窗的纯文本读写。应用 WebView 仍禁用浏览器剪贴板读写，不可信书籍继续留在隔离 DOM 中。Svelte 的浏览器 demo 继续使用浏览器的 Clipboard API。
+
 ## 样式层
 
 默认样式提供稳定、克制的阅读体验。`reader/theme.css` 是应用壳与阅读壳颜色 token 的唯一事实所有者，并随阅读样式进入书籍 Shadow DOM 与 Snapshot；功能 CSS 只声明布局和语义引用。Preferences 把系统/浅色/纸张/深色书页主题、亮度、16–40 逻辑 CSS px 字号、字体和三档行距作为全书阅读默认值，把左右翻页 / 上下滚动、书源样式开关、三档左右边距、段首缩进、段距和有序 CSS 模块作为本书覆盖。应用壳另用 `atha.app.appearance.v1` 保存跟随系统 / 浅色 / 深色界面主题；它只影响书架、阅读记忆和应用设置，不复用或改写阅读主题。旧的单段 `userStylesheet` 恢复时迁移为 `legacy-user-css` 模块；旧阅读默认记录中的四个自由边距字段和点击 / 滑动开关继续忽略。上下正文安全区固定为 144 设备像素，Android 只在顶部 / 底部安全区更大时扩大对应排版边距；左右边距按视觉 CSS px 解释，默认 32，可按书选择 24 / 32 / 48，再由 Preferences 换算为内部设备像素。亮度只过滤阅读页，不改变壳层控件。
@@ -109,7 +111,9 @@ R6 只提供不区分大小写的字面量搜索。查询最长 128 个 UTF-16 c
 
 `SourceAnchor` 包含 canonical range Locator、至多 4096 个 UTF-16 code unit 的原文、前后各 32 个 code unit 的上下文和原文 UTF-8 SHA-256。同版本先验证 Locator 指向的原文；版本或文本不一致时，只在原 section 中接受唯一原文命中并更新当前 Locator，零个、多个命中或缺失 section 都报告重锚失败。原始 Locator 与历史快照保持不可变。
 
-Annotations 从原生选择产生 `SourceAnchor` 与 `SourceSnapshot` 候选，只把当前 section 的未删除根 Message 投影到浏览器 CSS Custom Highlight。切章和重新渲染后按事实重画，字号与样式重排继续使用同一 Range；Range 与 overlay 不进入存储。有效新选区附近显示查词、复制、标注和笔记；点击已有标注则恢复其 Range，并显示查词、复制、重选、笔记和删除。选区有效性由 `content.selectionRange()` 统一以真实 `Range.collapsed` 和正文归属判定，不信任厂商 WebView 可误报的 `Selection.isCollapsed`。重选使用浏览器原生选区分两步创建新的 Anchor 与 Snapshot，保持 Message 身份与笔记修订；重叠命中选择最近更新的一条。
+Annotations 从原生选择产生 `SourceAnchor` 与 `SourceSnapshot` 候选。当前 section 的未删除根 Message 投影为 DOM Range，供命中与 CSS Custom Highlight 共用；注册表是否可用不影响命中。原文定位不唯一时不画猜测位置。切章清理旧 Range，字号、主题与分页变化由浏览器在同一正文树上重画，不插入标记节点。高亮样式在书籍 Shadow DOM 中按书页主题指定字面颜色，避免旧 WebView 接受 Range 却未能在高亮伪元素上解析主题变量。
+
+新选区提供标注、对话、查词和复制；纯标注保存后收起选区，不打开对话。点击已有标注提供对话、查词及删除。正文中的标注短按优先于页边翻页，链接、原生选择和滑动仍沿用各自的输入规则。选区有效性由 `content.selectionRange()` 统一以真实 `Range.collapsed` 和正文归属判定，不信任厂商 WebView 可误报的 `Selection.isCollapsed`。重选不在当前标注菜单提供；消息层保留更换 Anchor 与 Snapshot、保留 Message 身份与历史的能力。重叠命中选择最近更新的一条。
 
 笔记入口负责新建、为 source-only Message 添加正文和预填编辑，并打开定位根消息的当前线程。标注笔记 dialog 与消息输入器共用 `VisualViewport` 几何；软键盘缩小可视区域时，当前输入和保存 / 发送操作保持可见。消息输入器使用最长 8000 字符的受限 Tiptap JSON，由后端派生纯文本；可视编辑与原始 Markdown 共用同一耐久事实，Markdown 无法表示的结构会保留原内容并拒绝切换。笔记列表投影所有未删除根 Message，并提供章节 / 全文筛选、本书导出和线程入口；竖屏列表与线程是同一悬浮窗口中的前后页，横屏复用同一 DOM 按 `A+B`、`B+C` 或 `A+B+C` 分栏。线程负责回复、引用、修订、关系、快照和跳回。删除写入 Message 墓碑并立即撤销正文投影。标注颜色、notebook、同步和 tombstone 压缩留待后续真实需求。
 

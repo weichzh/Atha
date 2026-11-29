@@ -7,11 +7,6 @@
   --book-quote-bg: rgba(28, 25, 21, 0.035);
   --book-code-bg: rgba(28, 25, 21, 0.045);
   --book-table-stripe: rgba(28, 25, 21, 0.03);
-  --book-highlight: rgba(217, 155, 67, 0.26);
-  --book-note-highlight: rgba(168, 68, 44, 0.16);
-  --book-note-underline: rgba(168, 68, 44, 0.56);
-  --book-active-highlight: rgba(168, 68, 44, 0.30);
-  --book-search-highlight: rgba(56, 130, 196, 0.28);
   --book-font: 'Palatino Linotype', 'Songti SC', 'Noto Serif SC', 'Source Han Serif SC', Georgia, serif;
   --book-line-height: 1.78;
 }
@@ -43,11 +38,44 @@
   --book-quote-bg: rgba(255, 252, 246, 0.05);
   --book-code-bg: rgba(255, 252, 246, 0.07);
   --book-table-stripe: rgba(255, 252, 246, 0.04);
-  --book-highlight: rgba(232, 175, 84, 0.24);
-  --book-note-highlight: rgba(217, 119, 95, 0.24);
-  --book-note-underline: rgba(217, 119, 95, 0.72);
-  --book-active-highlight: rgba(217, 119, 95, 0.38);
-  --book-search-highlight: rgba(92, 165, 224, 0.32);
+}
+
+/* Older WebViews accept Highlight ranges but can resolve var() in these
+   pseudo-elements to transparent. Match the theme on the originating text's
+   element and use literal colors so native painting can still do the work. */
+::highlight(atha-highlights) {
+  background-color: rgba(217, 155, 67, 0.26);
+}
+
+::highlight(atha-annotations) {
+  background-color: rgba(168, 68, 44, 0.16);
+  text-decoration: underline wavy rgba(168, 68, 44, 0.56);
+  text-underline-offset: 3px;
+}
+
+::highlight(atha-active-annotation) {
+  background-color: rgba(168, 68, 44, 0.30);
+}
+
+::highlight(atha-search) {
+  background-color: rgba(56, 130, 196, 0.28);
+}
+
+:is(.book[data-theme="dark"], .book[data-theme="dark"] *)::highlight(atha-highlights) {
+  background-color: rgba(232, 175, 84, 0.24);
+}
+
+:is(.book[data-theme="dark"], .book[data-theme="dark"] *)::highlight(atha-annotations) {
+  background-color: rgba(217, 119, 95, 0.24);
+  text-decoration-color: rgba(217, 119, 95, 0.72);
+}
+
+:is(.book[data-theme="dark"], .book[data-theme="dark"] *)::highlight(atha-active-annotation) {
+  background-color: rgba(217, 119, 95, 0.38);
+}
+
+:is(.book[data-theme="dark"], .book[data-theme="dark"] *)::highlight(atha-search) {
+  background-color: rgba(92, 165, 224, 0.32);
 }
 
 .book[data-font-family="serif"] {

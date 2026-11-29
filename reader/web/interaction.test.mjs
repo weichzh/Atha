@@ -23,7 +23,7 @@ class Surface {
   }
   emit(type, event) { for (const fn of this.listeners.get(type) || []) fn(event); }
 }
-async function run(steps, verticalSwipe = false) {
+async function run(steps, verticalSwipe = false, markedAt = null) {
   let now = 0, selected = false, timerId = 0;
   const timers = new Map(), actions = [];
   const book = new Surface(), reader = new Surface();
@@ -46,6 +46,11 @@ async function run(steps, verticalSwipe = false) {
     navigation: { previous: () => actions.push('previous'), next: () => actions.push('next') },
     pagination: { cancelSwipe() {}, previewSwipe: () => actions.push('preview'), finishSwipe() {} },
     onCenter: () => actions.push('center'),
+    onTextTap: ({ clientX }) => {
+      if (clientX !== markedAt) return false;
+      actions.push('annotation');
+      return true;
+    },
     beginVerticalSwipe: verticalSwipe ? () => (phase, distance) => actions.push(`${phase}:${distance}`) : undefined,
     assert: (v) => assert.ok(v), fail: (e) => { throw Error(e); },
   });
@@ -99,6 +104,11 @@ const cases = [
   { name: 'short right tap', steps: [down, up(80)], want: ['next'] },
   { name: 'short left tap', steps: [{ ...down, x: 40 }, up(80, 40)], want: ['previous'] },
   { name: 'short center tap', steps: [{ ...down, x: 180 }, up(80, 180)], want: ['center'] },
+  { name: 'annotation tap at the right edge does not turn a page', markedAt: 300, steps: [down, up(80)], want: ['annotation'] },
+  { name: 'swipe ending on an annotation still turns a page', markedAt: 220,
+    steps: [down, move(30, 280), up(100, 220)], want: ['next'] },
+  { name: 'selection remains protected on an annotation', markedAt: 300,
+    steps: [down, { at: 40, selected: true }, up(80)], want: [], noPreview: true },
   { name: '5px short tap drift', steps: [down, up(80, 305)], want: ['next'] },
   { name: 'long stationary hold', steps: [down, up(1500)], want: [], noPreview: true },
   { name: 'long hold with 5px drift', steps: [down, move(300, 305), up(1500, 305)], want: [], noPreview: true },
@@ -180,7 +190,7 @@ for (const scenario of cases) {
     const names = ["Element", "window", "document", "performance", "setTimeout", "clearTimeout", "requestAnimationFrame", "cancelAnimationFrame"];
     const descriptors = names.map(name => [name, Object.getOwnPropertyDescriptor(globalThis, name)]);
     try {
-      const { actions, counts } = await run(scenario.steps, scenario.verticalSwipe);
+      const { actions, counts } = await run(scenario.steps, scenario.verticalSwipe, scenario.markedAt);
       assert.deepEqual(actions.filter(action => action !== "preview"), scenario.want);
       for (const [name, count] of Object.entries(scenario.counts || {})) assert.equal(counts[name], count, name);
       if (scenario.noPreview) assert.ok(!actions.includes("preview"), "selection/hold must not preview a turn");
