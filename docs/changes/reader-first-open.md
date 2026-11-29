@@ -45,7 +45,7 @@ mise exec -- node --test reader/web/session.test.mjs reader/web/reader-state.tes
 bash scripts/check-workflow.sh --base a7b63939
 ```
 
-真实目标：给 Linux 合成候选运行 `bash scripts/check-reader-linux.sh --shelf --application "$candidate"`，走原生书架跨文档往返，不要求封面动画。PCT-AL10 按[真机流程](../agents/references.md#pct-al10-真机与-adb-取证)使用合成试用候选。复用父任务的公开样书；若已导入过，只生成 OPF 标题和标识不同的试读副本，不清空书架。聚焦搜索且确认封面已画，打开、返回不翻页、重开；再用另一新副本重复，打开前收起键盘并保留搜索。对比封面交接和「卷首」的纸边、页眉页脚；另翻页后返回、重开确认续读，等待中返回再打开另一公开样书确认取消。离散截图只核对画面，动作自然由手指试用判断。
+真实目标：给 Linux 合成候选运行 `bash scripts/check-reader-linux.sh --shelf --application "$candidate"`，走原生书架跨文档往返，不要求封面动画。PCT-AL10 按[真机流程](../agents/references.md#pct-al10-真机与-adb-取证)使用合成试用候选。复用父任务的公开样书；若已导入过，只生成 OPF 标题和标识不同的试读副本，不清空书架。聚焦搜索且确认封面已画，打开、返回不翻页、重开；再用另一新副本重复，打开前收起键盘并保留搜索。对比封面交接和「卷首」的纸边、页眉页脚；另翻页后返回、从「最近在读」抽屉重开确认续读与封面连续，等待中返回再打开另一公开样书确认取消。离散截图只核对画面，动作自然由手指试用判断。
 
 ## Iteration Control
 
@@ -64,9 +64,17 @@ bash scripts/check-workflow.sh --base a7b63939
 - Evidence level: Chromium 像素和几何、Node 状态单测、Svelte 类型与前端构建、自选基底候选门。
 - Stop reason: 交给父任务独立审查及合成候选的目标验收。
 
+- Iteration: 2
+- Review findings: 初审在 `c9926f0e` 从「最近在读」抽屉开书时使克隆图像保持未就绪。原生抽屉关闭后，来源封面变为零宽，克隆就绪也无法抬升；同一区域的封面色像素从 10,285 降到 1,033。
+- Repair: 原生抽屉按原路径关闭；仅在所选封面等待接手时，将同一 DOM 留作不可交互的画面，离开顶层后由开书的返回按钮获焦。克隆接手、取消或失败即释放画面；桌面跨文档路径不进入此状态。
+- Validation cases: 抽屉区等待前后均为 10,285 个封面色 CSS 像素，原图位置不变；释放慢图后原地抬升一次，读到原页、原 Locator。普通 Escape 关闭回焦、等待中用可点击的返回按钮取消再换书、坏图、减少动态通过。四个抽屉场景 8.3 秒，既有十个开书专项场景 19.7 秒，类型检查 4.1 秒、构建 3.7 秒。时间是本机检查的用时，不是开书延迟。
+- Remaining delta: 独立复核、Linux 原生跨文档入口与 PCT-AL10 原生抽屉交接。
+- Evidence level: Chromium 实际像素、焦点、取消、定位及单／双页；Svelte 类型和 Vite 构建。
+- Stop reason: 将独立修复提交交父任务复核，再合成一份真实目标候选。
+
 ## Review
 
-独立审查由父任务安排；完成后再改为 `implemented`。
+初审唯一阻塞为「最近在读」抽屉抢先关闭导致开书封面丢失，由迭代 2 修复；父任务安排独立复核。
 
 ## Evidence And Residual Risks
 

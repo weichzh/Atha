@@ -55,22 +55,23 @@ async function fixture(browser, url, { width = 390, height = 844, android = true
   return page;
 }
 
-async function pixels(page, file) {
+async function pixels(page, file, box) {
   const shot = await page.screenshot({ path: fileURLToPath(new URL(file + ".png", captures)), scale: "css" });
-  return page.evaluate(async (base64) => {
+  return page.evaluate(async ({ base64, box }) => {
     const png = new Blob([Uint8Array.from(atob(base64), ch => ch.charCodeAt(0))], { type: "image/png" });
     const bitmap = await createImageBitmap(png);
     const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
     const context = canvas.getContext("2d");
     context.drawImage(bitmap, 0, 0);
     bitmap.close();
-    const rgba = context.getImageData(0, 0, canvas.width, canvas.height).data;
+    const { x, y, width, height } = box ?? { x: 0, y: 0, width: canvas.width, height: canvas.height };
+    const rgba = context.getImageData(x, y, width, height).data;
     let green = 0;
     for (let i = 0; i < rgba.length; i += 4) {
       if (rgba[i] < 45 && rgba[i + 1] > 85 && rgba[i + 1] < 120 && rgba[i + 2] > 65 && rgba[i + 2] < 105) green += 1;
     }
     return green;
-  }, shot.toString("base64"));
+  }, { base64: shot.toString("base64"), box });
 }
 
 async function holdClone(page, reply = coverReply) {
@@ -83,11 +84,11 @@ async function holdClone(page, reply = coverReply) {
   return release;
 }
 
-const openWithColdClone = (page) =>
-  Promise.all([page.waitForRequest("**/opening-clone.svg"), leaf(page).click()]);
+const openWithColdClone = (page, trigger = leaf(page)) =>
+  Promise.all([page.waitForRequest("**/opening-clone.svg"), trigger.click()]);
 
-async function readyShelfArt(page) {
-  const image = leaf(page).locator("img.loaded");
+async function readyShelfArt(page, trigger = leaf(page)) {
+  const image = trigger.locator("img.loaded");
   await image.waitFor();
   await image.evaluate(async node => {
     await node.decode();
@@ -288,6 +289,94 @@ async function verifyReaderFailure(browser, url) {
   }
 }
 
+async function verifyRecent(browser, url, outcome) {
+  const page = await fixture(browser, url, { reducedMotion: "reduce" });
+  let release;
+  try {
+    await leaf(page).click();
+    await atRest(page);
+    await page.locator("html[data-reader-ready]").waitFor();
+    const folio = await currentFolio(page);
+    const locator = await savedLocator(page);
+    assert.ok(locator);
+    await back(page);
+    const launcher = page.getByRole("button", { name: "展开最近在读" });
+    const drawer = page.locator(".recent-drawer");
+    const modal = page.locator(".recent-drawer:modal");
+    const trigger = drawer.locator('.recent-book[data-book-id="' + primaryId + '"]');
+    if (outcome === "lift") {
+      await launcher.click();
+      await modal.waitFor();
+      await page.keyboard.press("Escape");
+      await drawer.waitFor({ state: "hidden" });
+      assert.ok(await launcher.evaluate(node => node === document.activeElement));
+    }
+    if (outcome !== "reduced") await page.emulateMedia({ reducedMotion: "no-preference" });
+    await launcher.click();
+    await modal.waitFor();
+    await readyShelfArt(page, trigger);
+    if (outcome === "reduced") {
+      await trigger.click();
+      await atRest(page);
+      await drawer.waitFor({ state: "hidden" });
+      assert.equal(await currentFolio(page), folio);
+      return;
+    }
+    const box = await trigger.locator(".cover-art").boundingBox();
+    assert.ok(box);
+    const before = await pixels(page, "10-recent-shelf-" + outcome, box);
+    assert.ok(before > 3000);
+    const pause = outcome === "lift" && await page.addStyleTag({
+      content: ".cover-plane { animation-play-state: paused !important }",
+    });
+    await page.evaluate(() => {
+      window.openingLifts = 0;
+      window.addEventListener("animationstart", (event) => {
+        if (event.animationName.endsWith("lift-book")) window.openingLifts += 1;
+      });
+    });
+    release = await holdClone(page, outcome === "bad"
+      ? route => route.fulfill({ contentType: "image/svg+xml", body: "bad image payload" })
+      : coverReply);
+    await openWithColdClone(page, trigger);
+    await firstScreen(page);
+    const waiting = await pixels(page, "11-recent-pending-" + outcome, box);
+    assert.ok(waiting > before * 0.85, "recent drawer artwork vanished while clone was unavailable: " + before + " → " + waiting + " px");
+    assert.deepEqual(await trigger.locator(".cover-art").boundingBox(), box, "retained drawer artwork stays in place");
+    assert.equal(await modal.count(), 0, "the retained image must not block the app in a modal");
+    assert.ok(await page.locator(".opening-back").evaluate(node => node === document.activeElement));
+    if (outcome === "cancel") {
+      await page.locator(".opening-back").click();
+      await page.locator(".reader-route").waitFor({ state: "detached" });
+      await drawer.waitFor({ state: "hidden" });
+      assert.ok(await page.evaluate(() => document.activeElement?.matches('.resume-book, [data-shelf-recent-return]')));
+      await leaf(page, secondId).click();
+      await stage(page).locator(".cover-mini-title").getByText("Second opening", { exact: true }).waitFor();
+      release();
+      await atRest(page);
+      assert.equal(new URL(page.url()).searchParams.get("version"), secondId);
+    } else {
+      release();
+      if (pause) {
+        await stage(page).waitFor();
+        await drawer.waitFor({ state: "hidden" });
+        const lifted = await pixels(page, "12-recent-handoff", box);
+        assert.ok(lifted > before * 0.70, "recent drawer's painted cover must hand off in place: " + lifted);
+        await pause.evaluate(node => node.remove());
+      }
+      await atRest(page);
+      await drawer.waitFor({ state: "hidden" });
+      assert.equal(await currentFolio(page), folio);
+      assert.equal(await savedLocator(page), locator);
+      assert.equal(await page.evaluate(() => window.openingLifts), outcome === "lift" ? 1 : 0);
+    }
+    console.log("recent drawer CSS screenshot pixels:", { outcome, before, waiting });
+  } finally {
+    release?.();
+    await page.close();
+  }
+}
+
 await mkdir(captures, { recursive: true });
 const preview = await startPreview({ root: appRoot, preview: { host: "127.0.0.1", port: 0, strictPort: true } });
 const url = "http://127.0.0.1:" + preview.httpServer.address().port + "/";
@@ -299,6 +388,10 @@ try {
     facing: () => verifyPaper(browser, url, { width: 1440, height: 900, android: false }),
     "delayed-paper": () => verifyPaper(browser, url, { width: 1440, height: 900, android: false, suspendMeasure: true }),
     "reader-failure": () => verifyReaderFailure(browser, url),
+    recent: () => verifyRecent(browser, url, "lift"),
+    "recent-cancel": () => verifyRecent(browser, url, "cancel"),
+    "recent-bad": () => verifyRecent(browser, url, "bad"),
+    "recent-reduced": () => verifyRecent(browser, url, "reduced"),
     ...Object.fromEntries(["none", "bad", "clone-bad", "reduced", "cancel"].map(name =>
       [name, () => verifyFallback(browser, url, name)])),
   };

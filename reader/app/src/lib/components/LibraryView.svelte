@@ -78,13 +78,14 @@
 
   interface Props {
     active: boolean;
+    pendingCoverSource?: HTMLElement;
     onOpenReader: (book: LibraryBook, origin: ShelfOrigin, trigger?: HTMLElement) => Promise<void>;
     onBookMenu?: (event: MouseEvent | KeyboardEvent, actions: DesktopMenuItem[]) => void;
     onBooksUpdated?: (books: LibraryBook[]) => void;
     onSelectingChange: (selecting: boolean) => void;
   }
 
-  let { active, onOpenReader, onBookMenu, onBooksUpdated, onSelectingChange }: Props = $props();
+  let { active, pendingCoverSource, onOpenReader, onBookMenu, onBooksUpdated, onSelectingChange }: Props = $props();
 
   let books = $state<LibraryBook[]>([]);
   let loading = $state(true);
@@ -912,6 +913,7 @@
       bind:open={recentDrawerOpen}
       bind:scrollX={recentScroll}
       {coverRevision}
+      {pendingCoverSource}
       onRead={(entry, trigger) => void handleOpenBook(entry, "recent", trigger)}
       onCollapse={(collapsed) => uiPrefs.update({ shelfDockCollapsed: collapsed })}
     />

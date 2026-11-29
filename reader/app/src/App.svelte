@@ -149,7 +149,12 @@
   });
 
   $effect(() => {
-    if (entryActive) openingBack?.focus({ preventScroll: true });
+    const button = openingBack;
+    if (!entryActive || !button) return;
+    // A source dialog must leave the top layer before focus can move out of it.
+    void tick().then(() => {
+      if (entryActive && openingBack === button) button.focus({ preventScroll: true });
+    });
   });
 
   $effect(() => {
@@ -457,6 +462,7 @@
       <LibraryView
         bind:this={libraryViewRef}
         active={!entryActive && activeRoute === "library"}
+        pendingCoverSource={coverReady ? undefined : readerCover?.source}
         onOpenReader={openShelfBook}
         onBookMenu={desktopMenus ? showBookMenu : undefined}
         onBooksUpdated={(list) => (bookCount = list.length)}

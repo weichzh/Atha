@@ -11,16 +11,19 @@
     open: boolean;
     scrollX: number;
     coverRevision: Record<string, number>;
+    pendingCoverSource?: HTMLElement;
     onCollapse: (collapsed: boolean) => void;
     onRead: (entry: ShelfEntry, trigger: HTMLButtonElement) => void;
   }
 
-  let { entries, collapsed, compact, open = $bindable(), scrollX = $bindable(), coverRevision, onCollapse, onRead }: Props = $props();
+  let { entries, collapsed, compact, open = $bindable(), scrollX = $bindable(), coverRevision, pendingCoverSource, onCollapse, onRead }: Props = $props();
   let drawer = $state<HTMLDialogElement>();
   let strip = $state<HTMLElement>();
   let historyTrigger = $state<HTMLButtonElement>();
   const latest = $derived(entries[0]);
   const iconOnly = $derived(collapsed || compact);
+  // Close the actual modal on selection, but keep this source drawable until lift or abort.
+  const holdingCover = $derived(Boolean(!open && pendingCoverSource && drawer?.contains(pendingCoverSource)));
 
   $effect(() => {
     if (!drawer) return;
@@ -87,8 +90,13 @@
     {/if}
   </aside>
 
+  {#if holdingCover}
+    <div class="held-cover-scrim" aria-hidden="true"></div>
+  {/if}
   <dialog
     class="recent-drawer"
+    class:holding-cover={holdingCover}
+    inert={holdingCover}
     aria-labelledby="recent-drawer-title"
     bind:this={drawer}
     onclose={() => { if (!drawer?.open) open = false; }}
@@ -178,6 +186,15 @@
   }
 
   .recent-drawer::backdrop { background: var(--bg-scrim); }
+  /* Only during an opening handoff: the closed dialog is inert and outside the top layer. */
+  .recent-drawer.holding-cover:not([open]) { display: block; z-index: 97; }
+  .held-cover-scrim {
+    position: fixed;
+    inset: 0;
+    z-index: 96;
+    background: var(--bg-scrim);
+    pointer-events: none;
+  }
   .drawer-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding-bottom: 12px; }
   .drawer-head h2 { font-size: 18px; margin: 0; }
   .drawer-controls { display: flex; align-items: center; gap: 4px; }
