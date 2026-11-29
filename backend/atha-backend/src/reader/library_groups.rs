@@ -46,6 +46,10 @@ pub enum ShelfGroupChange {
     Create {
         name: String,
     },
+    CreateAndMove {
+        name: String,
+        books: Vec<ShelfRegistration>,
+    },
     Rename {
         id: String,
         name: String,
@@ -146,15 +150,13 @@ impl ShelfGroups {
     ) -> Result<(), LibraryError> {
         match change {
             ShelfGroupChange::Create { name } => {
-                let name = self.checked_name(name, None)?;
-                if self.groups.len() == MAX_GROUPS {
-                    return Err(LibraryError::InvalidShelfGroup);
-                }
-                let id = new_token()?;
-                if self.groups.iter().any(|group| group.id == id) {
-                    return Err(LibraryError::WriteFailed);
-                }
-                self.groups.push(ShelfGroup { id, name });
+                let group = self.new_group(name)?;
+                self.groups.push(group);
+            }
+            ShelfGroupChange::CreateAndMove { name, books } => {
+                let group = self.new_group(name)?;
+                self.assign_books(Some(group.id.clone()), books, registrations)?;
+                self.groups.push(group);
             }
             ShelfGroupChange::Rename { id, name } => {
                 let index = self.group_index(&id)?;
@@ -169,33 +171,63 @@ impl ShelfGroups {
                 if let Some(id) = &group_id {
                     self.group_index(id)?;
                 }
-                if books.is_empty() || books.len() > MAX_MEMBERS {
-                    return Err(LibraryError::InvalidShelfGroup);
-                }
-                let mut seen = HashSet::with_capacity(books.len());
-                for book in &books {
-                    if !seen.insert(book.id.as_str()) {
-                        return Err(LibraryError::InvalidShelfGroup);
-                    }
-                    if registrations.get(book.id.as_str()) != Some(&book.registration) {
-                        return Err(LibraryError::StaleShelfRegistration);
-                    }
-                }
-                self.members
-                    .retain(|member| !seen.contains(member.id.as_str()));
-                if let Some(group_id) = group_id {
-                    if books.len() + self.members.len() > MAX_MEMBERS {
-                        return Err(LibraryError::InvalidShelfGroup);
-                    }
-                    self.members
-                        .extend(books.into_iter().map(|book| ShelfGroupMember {
-                            id: book.id,
-                            registration: book.registration,
-                            group_id: group_id.clone(),
-                        }));
-                    self.members.sort_unstable_by(|a, b| a.id.cmp(&b.id));
-                }
+                self.assign_books(group_id, books, registrations)?;
             }
+        }
+        Ok(())
+    }
+
+    fn new_group(&self, name: String) -> Result<ShelfGroup, LibraryError> {
+        let name = self.checked_name(name, None)?;
+        if self.groups.len() == MAX_GROUPS {
+            return Err(LibraryError::InvalidShelfGroup);
+        }
+        let id = new_token()?;
+        if self.groups.iter().any(|group| group.id == id) {
+            return Err(LibraryError::WriteFailed);
+        }
+        Ok(ShelfGroup { id, name })
+    }
+
+    fn assign_books(
+        &mut self,
+        group_id: Option<String>,
+        books: Vec<ShelfRegistration>,
+        registrations: &HashMap<&str, String>,
+    ) -> Result<(), LibraryError> {
+        if books.is_empty() || books.len() > MAX_MEMBERS {
+            return Err(LibraryError::InvalidShelfGroup);
+        }
+        let mut seen = HashSet::with_capacity(books.len());
+        for book in &books {
+            if !seen.insert(book.id.as_str()) {
+                return Err(LibraryError::InvalidShelfGroup);
+            }
+            if registrations.get(book.id.as_str()) != Some(&book.registration) {
+                return Err(LibraryError::StaleShelfRegistration);
+            }
+        }
+        if group_id.is_some()
+            && books.len()
+                + self
+                    .members
+                    .iter()
+                    .filter(|member| !seen.contains(member.id.as_str()))
+                    .count()
+                > MAX_MEMBERS
+        {
+            return Err(LibraryError::InvalidShelfGroup);
+        }
+        self.members
+            .retain(|member| !seen.contains(member.id.as_str()));
+        if let Some(group_id) = group_id {
+            self.members
+                .extend(books.into_iter().map(|book| ShelfGroupMember {
+                    id: book.id,
+                    registration: book.registration,
+                    group_id: group_id.clone(),
+                }));
+            self.members.sort_unstable_by(|a, b| a.id.cmp(&b.id));
         }
         Ok(())
     }

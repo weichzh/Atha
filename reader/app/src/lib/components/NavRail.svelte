@@ -144,6 +144,11 @@
     z-index: 0;
   }
 
+  .nav-item:is(:focus-visible, :active) .active-indicator {
+    background: transparent;
+    box-shadow: none;
+  }
+
   .nav-icon,
   .nav-label {
     position: relative;
@@ -165,7 +170,7 @@
       padding: 5px 6px;
       border-radius: var(--radius-pill);
       background: linear-gradient(180deg, rgba(255, 255, 255, 0.09), transparent 65%), var(--bg-glass-strong);
-      box-shadow: inset 0 0 0 1px var(--bg-well-hover), var(--shell-nav-shadow, var(--shadow-island));
+      box-shadow: var(--shell-nav-shadow, var(--shadow-island));
       backdrop-filter: none;
       -webkit-backdrop-filter: none;
     }
@@ -193,7 +198,6 @@
       touch-action: manipulation;
     }
 
-    .nav-item:focus-visible { outline-offset: -2px; }
 
     .active-indicator {
       border-radius: inherit;

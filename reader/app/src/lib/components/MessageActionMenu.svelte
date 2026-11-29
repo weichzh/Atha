@@ -135,10 +135,8 @@
     transition: background-color 140ms var(--ease-smooth);
   }
 
-  .msg-menu-item:hover,
-  .msg-menu-item:focus-visible {
+  .msg-menu-item:hover {
     background: var(--bg-well);
-    outline: none;
   }
 
   .msg-menu-item.danger {

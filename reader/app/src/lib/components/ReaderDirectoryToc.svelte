@@ -118,10 +118,6 @@
     background: var(--bg-well);
   }
 
-  .toc-jump:focus-visible, .toc-toggle:focus-visible {
-    outline-offset: -2px;
-  }
-
   .toc-jump[aria-current] {
     background: var(--accent-soft);
     color: var(--accent);

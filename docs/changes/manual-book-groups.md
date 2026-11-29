@@ -26,16 +26,16 @@ present
 
 ## Acceptance Criteria
 
-- [ ] 无搜索时，主书架只显示未归组书和真实组卡，网格和清单都不重复组内书；两书入同一组后，根视图少一个位。组卡使用现有书架密度及占位，原来存在的空组可进入管理。
-- [ ] 点击组卡进组只看成员，返回原位置与焦点；全架搜索仍直接命中组内书，组内搜索只匹配本组。保留五项排序语义及当前结果多选，不把组卡当作已选书。
-- [ ] 选书后列出组目标，点组直接移动；创建并移入只需确认一次，取消或任一登记校验失败不留下空组或部分成员。组内可改名、移出及删除分组；操作有清楚的范围和反馈。
+- [x] 无搜索时，主书架只显示未归组书和真实组卡，网格和清单都不重复组内书；两书入同一组后，根视图少一个位。组卡使用现有书架密度及占位，原来存在的空组可进入管理。
+- [x] 点击组卡进组只看成员，返回原位置与焦点；全架搜索仍直接命中组内书，组内搜索只匹配本组。保留五项排序语义及当前结果多选，不把组卡当作已选书。
+- [x] 选书后列出组目标，点组直接移动；创建并移入只需确认一次，取消或任一登记校验失败不留下空组或部分成员。组内可改名、移出及删除分组；操作有清楚的范围和反馈。
 - [x] 删除分组只解组；移出书架或删除本地数据后进程中断或重导同一 Edition 都不能复活成员。
 - [x] .atha-data 严格白名单和同源语义验证；旧包恢复为无组，新包兼容结果、损坏拒绝和回滚有记录。
 - [x] 后端提交前不写新浏览器状态；Prepared 中断或部分发布恢复后保留旧快照，直到 WebView 应用并确认，才开放书架。
 
 ## Files And Steps
 
-耐久投影与归档边界基于 `7f8591eb03686cd5c03026e50616a0d7f0d38a8d`。文件夹体验修订以已接通原生入口的 `7b990452` 为底，替换首版书架投影和选组器，不改变备份 schema。验收背景见 [Issue #2](https://github.com/weichzh/Atha/issues/2)。
+耐久投影与归档边界基于 `7f8591eb03686cd5c03026e50616a0d7f0d38a8d`。文件夹体验修订直接基于 `e69e553afc5f77eadbd00dbcecd2c42858fa087a`（已包含原生入口 `7b990452`），替换首版书架投影和选组器，不改变备份 schema。验收背景见 [Issue #2](https://github.com/weichzh/Atha/issues/2)。
 
 ## Checks
 
@@ -43,7 +43,7 @@ present
 
 ```sh
 python3 scripts/tests/test_tauri_command_permissions.py
-cargo test --locked -p atha-backend --test local_data shelf_groups
+cargo test --locked -p atha-backend --test local_data shelf_groups_create_and_move
 cargo test --locked -p atha-backend --lib local_data::tests::reopened_prepared_restore
 cargo test --locked -p atha-backend --test local_data prepared_recovery_and_committed_rollback
 cargo test --locked -p atha-backend --test local_data aborting_a_prepared_restore
@@ -53,7 +53,7 @@ node reader/app/tests/local-data-restore.browser.mjs
 bash scripts/check-workflow.sh --base 7f8591eb03686cd5c03026e50616a0d7f0d38a8d
 ```
 
-后续原生验证可复用原创 FB2：`node reader/app/tests/fixtures/shelf-sort.mjs <空目录>` 生成 5 册。Linux WebKitGTK 隔离库用两套不同组名和进度验证一次成功恢复、一次中断回滚；PCT 同签名候选仅试分组，不恢复真实书库。
+后续原生验证可复用原创 FB2：`node reader/app/tests/fixtures/shelf-sort.mjs <空目录>` 生成 5 册。Linux 与 PCT 复用同一候选及原创书：根选两册 →「分组到」→ 输入名称并一次确认 → 根书位由二变一 → 进组开书并验证两次返回。Linux 若复跑恢复，使用独立资料库；PCT 只试分组，不恢复真实书库。
 
 ## Iteration Control
 
@@ -96,9 +96,18 @@ bash scripts/check-workflow.sh --base 7f8591eb03686cd5c03026e50616a0d7f0d38a8d
 - Linux WebKitGTK 与 PCT-AL10 的首次候选打开后均无法加载书架。隔离 WebKitGTK 调用显示 `list_library_shelf not allowed. Command not found`，而旧 `list_library_books` 仍读到公开书。两个新命令已注册却未加入资料库主窗能力表。
 - 将两条命令补入既有 `allow-library-commands`，不变更窗口、来源或原生锁。新增注册表／权限表的毫秒级一致性检查：旧候选报告两项缺失，修订后通过。此后先跑该检查再编原生候选。
 
+### 书位与选组修订
+
+- Review findings: 390 px 基底的 5 本公开样书即使已有两本归同组，根仍显示 5 本书、组卡和「未分组」入口。
+- Repair: 网格与清单共用书位投影。组卡占首个排序后成员的位置，空组按创建顺序置后；全架搜索返回书而非文件夹。直接点组行提交；命名确认调用一次 `createAndMove`，验证所有登记后才发布。
+- Validation cases: Chromium 320、390、1280 px 验根书位、正反排序与清单、空组、搜索与可见选择、单写移动、新建失败/取消/重试、组和阅读返回、四封面比例；Rust 新登记反例断言旧投影字节不变，没有空组或半批。ACL、前端检查/构建及文档门通过。
+- Remaining delta: 文件夹与无框线合成候选的独立审查、隔离 Linux 和 PCT 实测。
+- Evidence level: 本地 Linux Rust 与 Chromium；截图、基底反例及运行日志见 `artifacts/local/manual-book-groups/folders/`。
+- Stop reason: 只验证受改行为；复用已经验过的归档、回滚和原生入口证据，不对两个中间提交分别构建原生包。
+
 ## Review
 
-Astra 独立复核通过 `b0c79a0` 的恢复事务边界；`7b990452` 在隔离 Linux WebKitGTK 上验证 Prepared 后重启得到 A 组＋offset 7，成功从归档恢复得到 B 组＋offset 29。在 PCT-AL10 修订包重新打开原书架后，用户指出分组形态不符；首版交互未通过验收。文件夹投影和选组流程重新定向验证。
+Astra 独立复核通过 `b0c79a0` 的恢复事务边界；`7b990452` 在隔离 Linux WebKitGTK 上验证 Prepared 后重启得到 A 组＋offset 7，成功从归档恢复得到 B 组＋offset 29。在 PCT-AL10 修订包重新打开原书架后，用户指出分组形态不符；首版交互未通过验收。文件夹投影与选组流程已做本地专项，合成候选待独立审查。
 
 ## Evidence And Residual Risks
 

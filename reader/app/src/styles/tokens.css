@@ -61,8 +61,10 @@
   --warning: #9C6419;
   --warning-soft: rgba(156, 100, 25, 0.12);
 
-  --ring: rgba(168, 68, 44, 0.45);
-  --specular: inset 0 0 0 0 transparent;
+  --focus-fill: #cbdfe9;
+  --focus-cue: #294858;
+  --focus-cue-ink: #ffffff;
+  --press-fill: #e4d9d1;
 
   --shadow-xs: 0 1px 3px rgba(26, 25, 22, 0.05);
   --shadow-sm: 0 2px 8px rgba(26, 25, 22, 0.06), 0 1px 2px rgba(26, 25, 22, 0.04);
@@ -105,13 +107,15 @@
   --warning: #DDA24B;
   --warning-soft: rgba(221, 162, 75, 0.16);
 
-  --ring: rgba(217, 119, 95, 0.55);
-  --specular: inset 0 0 0 1px rgba(255, 255, 255, 0.06);
+  --focus-fill: #405865;
+  --focus-cue: #cbdfe9;
+  --focus-cue-ink: #203747;
+  --press-fill: #51423d;
 
   --shadow-xs: 0 1px 3px rgba(0, 0, 0, 0.26);
   --shadow-sm: 0 2px 10px rgba(0, 0, 0, 0.30);
-  --shadow-island: 0 8px 24px rgba(0, 0, 0, 0.36), 0 20px 48px -10px rgba(0, 0, 0, 0.45), var(--specular);
-  --shadow-popover: 0 12px 36px rgba(0, 0, 0, 0.48), 0 28px 68px -12px rgba(0, 0, 0, 0.56), var(--specular);
+  --shadow-island: 0 8px 24px rgba(0, 0, 0, 0.36), 0 20px 48px -10px rgba(0, 0, 0, 0.45);
+  --shadow-popover: 0 12px 36px rgba(0, 0, 0, 0.48), 0 28px 68px -12px rgba(0, 0, 0, 0.56);
   --shadow-book: 0 3px 6px rgba(0, 0, 0, 0.32), 0 14px 28px -6px rgba(0, 0, 0, 0.48);
   --shadow-book-hover: 0 6px 12px rgba(0, 0, 0, 0.38), 0 22px 42px -6px rgba(0, 0, 0, 0.58);
 
@@ -140,7 +144,23 @@
   --accent-soft: #393033;
   --accent-soft-hover: #493A3A;
   --cover-favorite-ink: #884E2C;
-  --ring: var(--accent);
   --shell-nav-shadow: 0 7px 21px rgba(0, 0, 0, 0.34);
   --shell-nav-backdrop: none;
+}
+
+/* Reading chrome follows the book theme; portalled app panels follow app appearance. */
+[data-reader-theme="dark"] {
+  --focus-fill: #405865;
+  --focus-cue: #cbdfe9;
+  --focus-cue-ink: #203747;
+  --press-fill: #51423d;
+}
+
+@media (forced-colors: active) {
+  :root, :root[data-app-theme], [data-reader-theme] {
+    --focus-fill: Highlight;
+    --focus-cue: Highlight;
+    --focus-cue-ink: HighlightText;
+    --press-fill: ButtonText;
+  }
 }

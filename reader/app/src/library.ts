@@ -534,6 +534,7 @@ export type ShelfGrouping = {
 export type LibraryShelf = { books: LibraryBook[]; grouping: ShelfGrouping };
 export type ShelfGroupChange =
   | { kind: "create"; name: string }
+  | { kind: "createAndMove"; name: string; books: ShelfRegistration[] }
   | { kind: "rename"; id: string; name: string }
   | { kind: "delete"; id: string }
   | { kind: "move"; groupId: string | null; books: ShelfRegistration[] };

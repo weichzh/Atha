@@ -150,36 +150,38 @@ export async function changeLibraryShelfGroups(change: ShelfGroupChange): Promis
   if (isTauriRuntime() && libraryAvailable) return tauriChangeShelfGroups(change);
   const books = loadDemoBooks();
   const state = loadDemoGrouping(books);
-  if (change.kind === "create" || change.kind === "rename") {
-    const name = change.name.trim();
-    if (!name || [...name].length > 60 || /[\u0000-\u001f\u007f-\u009f]/.test(name) ||
-      state.groups.some((group) => group.name === name && (change.kind === "create" || group.id !== change.id))) {
-      throw "invalid-shelf-group";
-    }
-    if (change.kind === "create") {
-      if (state.groups.length >= 256) throw "invalid-shelf-group";
-      state.groups.push({ name, id: crypto.randomUUID().replaceAll("-", "") });
-    } else {
-      const group = state.groups.find(({ id }) => id === change.id);
-      if (!group) throw "invalid-shelf-group";
-      group.name = name;
-    }
+  const creates = change.kind === "create" || change.kind === "createAndMove";
+  const name = creates || change.kind === "rename" ? change.name.trim() : undefined;
+  if (name !== undefined && (!name || [...name].length > 60 || /[\u0000-\u001f\u007f-\u009f]/.test(name) ||
+    state.groups.some((group) => group.name === name && (change.kind !== "rename" || group.id !== change.id)))) {
+    throw "invalid-shelf-group";
+  }
+  const newGroup = creates ? { name: name!, id: crypto.randomUUID().replaceAll("-", "") } : null;
+  if (newGroup && state.groups.length >= 256) throw "invalid-shelf-group";
+  if (change.kind === "rename") {
+    const group = state.groups.find(({ id }) => id === change.id);
+    if (!group) throw "invalid-shelf-group";
+    group.name = name!;
   } else if (change.kind === "delete") {
     if (!state.groups.some(({ id }) => id === change.id)) throw "invalid-shelf-group";
     state.groups = state.groups.filter(({ id }) => id !== change.id);
     state.members = state.members.filter(({ groupId }) => groupId !== change.id);
-  } else {
-    const { groupId } = change;
+  } else if (change.kind === "move" || change.kind === "createAndMove") {
+    const groupId = change.kind === "move" ? change.groupId : newGroup!.id;
     const targets = new Set(change.books.map(({ id }) => id));
-    if (!targets.size || targets.size !== change.books.length ||
-      (groupId && !state.groups.some(({ id }) => id === groupId))) throw "invalid-shelf-group";
+    if (!targets.size || targets.size > 20_000 || targets.size !== change.books.length ||
+      (groupId && !newGroup && !state.groups.some(({ id }) => id === groupId))) throw "invalid-shelf-group";
     const registrations = new Map(books.map((book) => [book.id, shelfRegistration(book).registration]));
     if (change.books.some(({ id, registration }) => registrations.get(id) !== registration)) {
       throw "stale-shelf-registration";
     }
     state.members = state.members.filter(({ id }) => !targets.has(id));
-    if (groupId) state.members.push(...change.books.map((book) => ({ ...book, groupId })));
+    if (groupId) {
+      if (state.members.length + targets.size > 20_000) throw "invalid-shelf-group";
+      state.members.push(...change.books.map((book) => ({ ...book, groupId })));
+    }
   }
+  if (newGroup) state.groups.push(newGroup);
   window.localStorage.setItem(DEMO_GROUPING_KEY, JSON.stringify(state));
   return state;
 }

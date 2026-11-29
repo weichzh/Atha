@@ -1044,6 +1044,56 @@ fn stage_shelf_fixture(
 }
 
 #[test]
+fn shelf_groups_create_and_move_rejects_a_stale_registration_without_any_write() {
+    let root = TestRoot::new("shelf-create-and-move");
+    let library = LocalLibrary::open(root.path()).unwrap();
+    let (_, a) = stage_shelf_fixture(&root, &library, "甲");
+    let (source, b) = stage_shelf_fixture(&root, &library, "乙");
+    let old_group = shelf_group(&library, "原分组");
+    let before = move_to_shelf_group(&library, Some(&old_group), &[&a]).unwrap();
+    let path = root.path().join(GROUPS_ENTRY);
+    let original = fs::read(&path).unwrap();
+    library.remove(&b.id).unwrap();
+    let new_b = library.stage_with_title_hint(source, None).unwrap();
+    assert_eq!(b.id, new_b.id);
+    assert_ne!(b.registration, new_b.registration);
+
+    let command = |book| {
+        serde_json::from_value(json!({
+            "kind": "createAndMove",
+            "name": "新分组",
+            "books": [shelf_target(&a), shelf_target(book)],
+        }))
+        .unwrap()
+    };
+    assert_eq!(
+        library.change_shelf_groups(command(&b)),
+        Err(LibraryError::StaleShelfRegistration)
+    );
+    assert_eq!(fs::read(&path).unwrap(), original);
+    assert_eq!(library.shelf().unwrap().grouping, before);
+
+    let changed = library.change_shelf_groups(command(&new_b)).unwrap();
+    let group = changed.groups.last().unwrap();
+    assert_eq!(group.name, "新分组");
+    assert_eq!(changed.members.len(), 2);
+    assert!(
+        changed
+            .members
+            .iter()
+            .all(|member| member.group_id == group.id)
+    );
+    assert_eq!(
+        LocalLibrary::open(root.path())
+            .unwrap()
+            .shelf()
+            .unwrap()
+            .grouping,
+        changed
+    );
+}
+
+#[test]
 fn shelf_groups_persist_and_validate_the_whole_batch_before_publish() {
     let root = TestRoot::new("shelf-groups-atomic");
     let mut library = LocalLibrary::open(root.path()).unwrap();

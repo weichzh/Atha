@@ -19,6 +19,8 @@ export type ShelfSession = {
   query: string;
   scope?: string;
   rootQuery?: string;
+  rootScroll?: number;
+  rootOffset?: number;
   sort: ShelfOrder;
   layout: ShelfLayout;
   position: ShelfPosition;
@@ -59,6 +61,8 @@ export function readShelfSession(): ShelfSession {
       ...(typeof saved.scope === "string" && {
         scope: saved.scope,
         rootQuery: typeof saved.rootQuery === "string" ? saved.rootQuery : "",
+        ...(typeof saved.rootScroll === "number" && { rootScroll: coordinate(saved.rootScroll) }),
+        ...(typeof saved.rootOffset === "number" && { rootOffset: coordinate(saved.rootOffset) }),
       }),
       sort: readShelfOrder(saved.sort),
       layout: saved.layout === "list" ? "list" : "grid",

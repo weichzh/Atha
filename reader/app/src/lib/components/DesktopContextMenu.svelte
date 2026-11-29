@@ -112,7 +112,6 @@
     background: var(--bg-surface);
     color: var(--ink-primary);
     box-shadow: var(--shadow-popover);
-    outline: 1px solid var(--bg-well-active);
     font-size: 0.875rem;
     user-select: none;
   }
@@ -129,7 +128,7 @@
   }
 
   :global(.desktop-context-menu .menu-item[data-highlighted]) {
-    background: var(--accent-soft);
+    background: var(--focus-fill);
   }
 
   :global(.desktop-context-menu .menu-item[data-disabled]) {

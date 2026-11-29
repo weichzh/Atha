@@ -648,8 +648,17 @@
     box-shadow: var(--shadow-sm);
   }
 
-  .composer-pill:focus-within {
-    outline: 1px solid var(--ring);
+  .composer-pill:focus-within { background: var(--bg-well-hover); }
+  .composer-pill:has(.editor-area :global(:focus-visible)) {
+    background: var(--focus-fill);
+  }
+  @media (forced-colors: active) {
+    .composer-pill:has(.editor-area :global(:focus-visible)) {
+      forced-color-adjust: none;
+      color: HighlightText;
+      --ink-muted: HighlightText;
+      --ink-secondary: HighlightText;
+    }
   }
 
   .format-toggle,

@@ -1309,8 +1309,7 @@
     color: var(--ink-secondary);
   }
 
-  .msg-more-btn:hover,
-  .msg-more-btn:focus-visible {
+  .msg-more-btn:hover {
     background: var(--bg-well-hover);
     color: var(--ink-primary);
   }
