@@ -73,9 +73,15 @@ present
 - 检查命令：`mise exec -- pnpm --dir reader/app check`（约 3.9 s）与 `mise exec -- pnpm --dir reader/app build`（约 3.3 s）；`mise exec -- node --test reader/web/{interaction,selection,message-store}.test.mjs`（约 0.12 s）；用同一次前端构建运行 `mise exec -- node reader/app/tests/reader-annotation.browser.mjs`（新旧浏览器各约 3.5 s，旧版通过 `CHROMIUM_PATH` 指向隔离 Chrome）。
 - 停止点：浏览器与定向单测通过。剩余为独立审查、Linux WebKitGTK 与 PCT-AL10 候选实测。
 
+### 第 3 轮：跨段标注不占用行尾空白
+
+- 发现：独立审查复现跨段 Range 含中间段落的整块矩形。真实正文回归在点击 `x` 同一行右侧空白后不能翻页；点 `x` 本身能开标注菜单。
+- 修复：保留完整 Range 原生着色，短按与关闭菜单只核对选中文本片段的实际行框；菜单也定位在命中的那一行，原生实时选择逻辑不变。
+- 验证：对比同一跨段夹具的文本命中与右侧空白翻页，随后在含已验复制修复的合成候选验两个原生目标。
+
 ## Review
 
-- 独立审查由父任务安排。
+- Astra 独立审查确认绘制、Locator、历史快照、信任边界与复制合成未发现阻塞；跨段误抢翻页由第 3 轮定向回归负责。
 
 ## Evidence And Residual Risks
 

@@ -136,6 +136,33 @@ function offsetRangeToDomRange(
   }
 }
 
+function rangeRectAt(range: Range, x: number, y: number): DOMRect | undefined {
+  return Array.from(range.getClientRects()).find(rect =>
+    rect.width > 0 && rect.height > 0 && rect.left <= x && x <= rect.right && rect.top <= y && y <= rect.bottom);
+}
+
+function markedTextRectAt(range: Range, x: number, y: number): DOMRect | undefined {
+  const { startContainer, endContainer, startOffset, endOffset } = range;
+  if (!(startContainer instanceof Text) || !(endContainer instanceof Text)) return;
+  if (startContainer === endContainer) return rangeRectAt(range, x, y);
+  // A cross-paragraph Range also returns full boxes for spanned block elements.
+  // Keep that Range for native paint, but hit-test only its actual text fragments.
+  const walker = document.createTreeWalker(range.commonAncestorContainer, NodeFilter.SHOW_TEXT);
+  walker.currentNode = startContainer;
+  const fragment = document.createRange();
+  for (let node: Text | null = startContainer; node; node = walker.nextNode() as Text | null) {
+    const start = node === startContainer ? startOffset : 0;
+    const end = node === endContainer ? endOffset : node.length;
+    if (end > start) {
+      fragment.setStart(node, start);
+      fragment.setEnd(node, end);
+      const hit = rangeRectAt(fragment, x, y);
+      if (hit) return hit;
+    }
+    if (node === endContainer) break;
+  }
+}
+
 function resolveAnchorRange(
   { segments, fullText }: ReturnType<typeof collectTextSegments>,
   text: string,
@@ -848,32 +875,26 @@ export class ReaderEngine {
     }
   }
 
-  private rangeContainsPoint(range: Range, x: number, y: number): boolean {
-    return Array.from(range.getClientRects()).some(rect =>
-      rect.width > 0 && rect.height > 0 && rect.left <= x && x <= rect.right && rect.top <= y && y <= rect.bottom);
-  }
-
   private showStoredHighlightAt(x: number, y: number): boolean {
-    const match = this.activeSectionRanges.find(({ range }) => this.rangeContainsPoint(range, x, y));
-    const root = match && this.roots.find(({ id }) => id === match.rootId);
-    if (!match || !root) return false;
-    this.selection = {
-      text: root.sourceAnchor.selectedText,
-      rect: match.range.getBoundingClientRect(),
-      range: match.range,
-      existingRootId: root.id,
-    };
-    return true;
+    for (const { rootId, range } of this.activeSectionRanges) {
+      const rect = markedTextRectAt(range, x, y);
+      if (!rect) continue;
+      const root = this.roots.find(({ id }) => id === rootId);
+      if (!root) continue;
+      this.selection = { text: root.sourceAnchor.selectedText, rect, range, existingRootId: root.id };
+      return true;
+    }
+    return false;
   }
 
   dismissStoredHighlightOutside(x: number, y: number) {
     const selection = this.selection;
-    if (selection?.existingRootId && !this.rangeContainsPoint(selection.range, x, y)) this.selection = null;
+    if (selection?.existingRootId && !markedTextRectAt(selection.range, x, y)) this.selection = null;
   }
 
   openSelectionActionsAt(x: number, y: number) {
     const range = this.content?.selectionRange();
-    if (range && this.rangeContainsPoint(range, x, y)) {
+    if (range && rangeRectAt(range, x, y)) {
       this.refreshSelectionState();
       return;
     }

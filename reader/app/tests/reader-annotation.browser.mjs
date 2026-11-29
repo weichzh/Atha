@@ -15,6 +15,9 @@ const chapter = `<html xmlns="http://www.w3.org/1999/xhtml"><body>
     <p id="target">${passage}</p>
     <p id="copy">FreshSelection</p>
   </div>
+  <p id="cross-start">CrossStart</p>
+  <p id="cross-middle">x</p>
+  <p id="cross-end">CrossEnd</p>
   ${Array.from({ length: 60 }, (_, i) => `<p>Public fixture, paragraph ${i + 1}. Each next page keeps its own reading position.</p>`).join("")}
 </body></html>`;
 
@@ -205,6 +208,34 @@ try {
   }, saved);
   await open(page);
   assert.deepEqual(await readMark(page), [], "never mark the first identical string by default");
+
+  // Reset the public demo to test a new paginated book with a cross-paragraph mark.
+  await page.evaluate(() => localStorage.clear());
+  await page.setViewportSize({ width: 390, height: 780 });
+  await page.goto(base);
+  await open(page);
+  const start = await textBox(page, "#cross-start");
+  const end = await textBox(page, "#cross-end");
+  await page.mouse.move(start.x + 5, start.y + start.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(end.x + end.width - 5, end.y + end.height / 2, { steps: 8 });
+  await page.mouse.up();
+  assert.match(await page.evaluate(() => getSelection().toString()), /Start\s+x\s+Cross/);
+  await button(capsule(page), "标注").click();
+  await capsule(page).waitFor({ state: "hidden" });
+  await page.waitForFunction(() => [...(CSS.highlights.get("atha-highlights") ?? [])].length === 1);
+  await clickText(page, "#cross-middle");
+  await assertStoredActions(page);
+  await back(page);
+  await capsule(page).waitFor({ state: "hidden" });
+  const gapX = await page.evaluate(() => window.annotationFixtureBook
+    .querySelector("#cross-middle").getBoundingClientRect().right - 4);
+  const middle = await textBox(page, "#cross-middle");
+  assert.ok(gapX > page.viewportSize().width * 0.65 && gapX > middle.x + middle.width);
+  await page.mouse.click(gapX, middle.y + middle.height / 2);
+  await sectionPage().getByText(/^本节 2\//).waitFor();
+  assert.equal(await capsule(page).count(), 0, "only painted text should claim the tap");
+
   assert.deepEqual(errors, []);
   console.log(`${prefix}：纯标注、清除选区后像素、精确 Range、翻页、重开、回跳、对页、暗色滚动和删除通过。`);
 } finally {
