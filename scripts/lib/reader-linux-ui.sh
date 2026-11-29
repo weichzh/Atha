@@ -827,6 +827,34 @@ return {copied: document.querySelector(".reader-toast")?.textContent?.trim() ===
     die 'native clipboard did not contain the exact selected text'
 }
 
+verify_selection_translation() {
+  local dismissal
+  set_window_size 360 760
+  select_original_source
+  for dismissal in close escape; do
+    webdriver_click_element '.selection-capsule button[aria-label="翻译"]' || die 'could not open selection translation'
+    wait_for_script '
+const panel = document.querySelector(".translation-panel");
+return {title: panel?.querySelector(".translation-title")?.textContent,
+  status: panel?.querySelector(".translation-status")?.textContent,
+  toolboxHidden: !document.querySelector(".selection-capsule")};' \
+      '.title == "翻译" and .status == "暂未接入翻译" and .toolboxHidden' \
+      'translation did not open its honest empty state' >/dev/null
+    if [[ $dismissal == close ]]; then
+      capture_public_ui translation-shell
+      webdriver_click_element '.translation-panel [aria-label="关闭翻译"]' || die 'could not click translation close'
+    else
+      webdriver_key $'\uE00C' || die 'could not send Escape to translation'
+    fi
+    wait_for_script '
+return {panelClosed: !document.querySelector(".translation-panel"),
+  copyAvailable: Boolean(document.querySelector(".selection-capsule [aria-label=复制]"))};' \
+      '.panelClosed and .copyAvailable' 'closing translation did not restore the selection' >/dev/null
+    same_reader_position "$original_source_position" "$(execute_sync "$reader_position_script")" ||
+      die 'closing translation moved the original reading position'
+  done
+}
+
 verify_authoring_cycle() {
   local marker reply edition section quote source_position restored
   local anchor_json note_args row width height jump viewports='[]' wrong_page_rejected=false

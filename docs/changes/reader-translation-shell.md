@@ -37,6 +37,8 @@ mise exec -- node reader/app/tests/reader-annotation.browser.mjs
 mise exec -- node reader/app/tests/android-reader-insets.browser.mjs --selection-copy
 mise exec -- node reader/app/tests/android-context-menu.browser.mjs
 bash scripts/check-workflow.sh --base eac8105fe9ac3db8869e72758f152536aefc6cd2
+app=$(mise run linux:run -- --build-only)
+mise run reader:verify -- translation --application "$app"
 ```
 
 ## Iteration Control
@@ -66,9 +68,9 @@ bash scripts/check-workflow.sh --base eac8105fe9ac3db8869e72758f152536aefc6cd2
 
 ## Review
 
-候选交父任务独立审查。
+候选交 GitHub Codex 审查，PR 以 #49 的分支为基底。
 
 ## Evidence And Residual Risks
 
 - 红绿日志、320 CSS px 面板及换行截图在 `artifacts/local/reader-translation-shell/`；1320 CSS px 面板截图在 `artifacts/local/reader-annotation/`。
-- Linux 可用同一次 `linux:run -- --build-only` 保留的候选，复用 `reader:verify` 的 `clipboard` 和 `source-return` 保护原有行为。两场景都已能选中同一原创 EPUB 的原文，却不会打开翻译面板；翻译打开、关闭、Esc 和返回后的 Locator 需单独在该候选确认。
+- Linux WebKitGTK / Wayland 的 `translation` 场景复用 `source-return` 与 `clipboard` 的原创 EPUB 和真实鼠标选区。在 360 CSS px 的实际阅读器打开面板，关闭按钮和真实 Escape 分别还原原有选区操作，页码与 Locator 保持不变；AppLog 隐私检查通过。收据见 `artifacts/local/reader-translation-shell/native/translation.json`。Android 宿主 Back 已经由浏览器桥接夹具验证，PCT-AL10 留到合成候选。
