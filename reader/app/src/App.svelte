@@ -39,9 +39,30 @@
   const initialParams = initialReaderLaunch ? new URLSearchParams(window.location.search) : null;
   const tauriOnReader = isTauriRuntime() && initialReaderLaunch;
   const desktopMenus = usesDesktopAppMenu();
+  const androidApp = isTauriRuntime() && /\bAndroid\b/.test(navigator.userAgent);
   let desktopMenu = $state<DesktopContextMenu>();
   function showBookMenu(event: MouseEvent | KeyboardEvent, items: DesktopMenuItem[]) {
     desktopMenu?.show(event, items);
+  }
+
+  function suppressAndroidContextMenu(event: MouseEvent) {
+    // A touch-generated menu may also be a compatibility MouseEvent.
+    // Native edit and selection handles can emit a menu without a secondary press.
+    if (event.defaultPrevented || event.button !== 2) return;
+    const { sourceCapabilities } = event as MouseEvent & {
+      sourceCapabilities?: { firesTouchEvents: boolean } | null;
+    };
+    const pointer = (event as Partial<PointerEvent>).pointerType;
+    if (!sourceCapabilities?.firesTouchEvents && (!pointer || pointer === "mouse")) {
+      event.preventDefault();
+    }
+  }
+
+  function suppressAndroidContextKey(event: KeyboardEvent) {
+    if (event.defaultPrevented || event.isComposing) return;
+    if (event.key === "ContextMenu" || (event.shiftKey && event.key === "F10")) {
+      event.preventDefault();
+    }
   }
 
   function parseInitialJump(params: URLSearchParams | null, editionId: string): ReadingMemoryTarget | null {
@@ -141,6 +162,11 @@
     if (!isTauriRuntime()) {
       installDemoFetchBridge();
     }
+    if (androidApp) {
+      // Bubble after existing book card and reader actions.
+      window.addEventListener("contextmenu", suppressAndroidContextMenu);
+      window.addEventListener("keydown", suppressAndroidContextKey);
+    }
     if (!initialReaderLaunch) {
       applyAppThemeToDocument(getAppTheme());
     }
@@ -194,6 +220,10 @@
     }
 
     return () => {
+      if (androidApp) {
+        window.removeEventListener("contextmenu", suppressAndroidContextMenu);
+        window.removeEventListener("keydown", suppressAndroidContextKey);
+      }
       motionQuery.removeEventListener("change", onMotionChange);
       mq?.removeEventListener("change", onSystemChange);
       unregisterRootBack();
