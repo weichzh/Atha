@@ -2,7 +2,7 @@
 
 ## Status
 
-accepted
+implemented
 
 ## Problem
 
@@ -23,9 +23,9 @@ present
 ## Acceptance Criteria
 
 - [x] 320–390 CSS px 和短横屏中，浮岛整体位于安全区内；三个入口可读、可命中、有可见焦点，每个触控区至少 44 × 44 CSS px。宽屏仍为原侧栏。
-- [ ] 窄屏搜索打开软键盘时，主导航不先移到键盘上方。输入仍可见、可编辑，导航和底部留位同时退出；键盘收起后恢复导航，不清除查询，不改变原有 Back 顺序。
-- [ ] 已确认 IME 时旋转，导航和 FAB 在横屏完整布局恢复前不出现；仅硬件键盘搜索缩窗时，失焦即恢复，下一次软键盘仍在首次收缩时隐藏它们。
-- [ ] FAB 在正常状态与浮岛分开，键盘收起后恢复；抽屉仍按原路径关闭并回焦，从抽屉开书时原位封面交接不变。
+- [x] 窄屏搜索打开软键盘时，主导航不先移到键盘上方。输入仍可见、可编辑，导航和底部留位同时退出；键盘收起后恢复导航，不清除查询，不改变原有 Back 顺序。
+- [x] 已确认 IME 时旋转，导航和 FAB 在横屏完整布局恢复前不出现；仅硬件键盘搜索缩窗时，失焦即恢复，下一次软键盘仍在首次收缩时隐藏它们。
+- [x] FAB 在正常状态与浮岛分开，键盘收起后恢复；抽屉仍按原路径关闭并回焦，从抽屉开书时原位封面交接不变。
 
 ## Files And Steps
 
@@ -35,14 +35,14 @@ present
 
 - Android insets 定向 Chromium：安全区壳体与控制项、模拟键盘打开及恢复、焦点、搜索和 Back。
 - 书架入口与最近在读专项：窄屏、短横屏、宽屏、抽屉与原位封面接手；Svelte 检查、生产构建和候选文档门。
-- 真实 WebView 验收及独立审查交还父任务。
+- 原生 WebKitGTK 专项、PCT-AL10 竖屏自动化和横屏人工检查；独立审查见下文。
 
 ## Iteration Control
 
 - Mode: `iterative`
 - Maximum repair iterations: `3`
 - Unchanged-delta limit: `1`
-- Human stop: 候选交还父任务做独立审查及 Linux WebKitGTK / PCT-AL10 验收。
+- Human stop: 独立审查闭合后做 Linux WebKitGTK / PCT-AL10 验收；用户确认转屏场景无问题后结束。
 
 ## Rollback
 
@@ -60,7 +60,7 @@ present
 - **Iteration 3 — Astra 发现与红证据：** `ed03aa16` 将带键盘转横屏的 202 CSS px 当作完整高度，收到旧宿主尺寸的 `false` 时导航和 FAB 提前出现。硬件键盘搜索同宽从 844 缩为 750 且未收到 `true` 时，不论是否有一次 `false`，失焦后两项仍隐藏。
 - **Iteration 3 — 修复与绿证据：** 用宿主宽高确认已知 IME 的恢复；未获 IME 确认的收缩只在搜索聚焦期间有效，失焦即以当前尺寸重新建立基线。现有 Android Chromium runner 通过宿主尺寸先到、WebView 恢复先到和 `false` 先到三种顺序；两种硬件缩窗顺序均能在 750 px 恢复，下一次软键盘从 750 收缩到 749 px 时即隐藏，关闭过程中到 749 px 仍不恢复。带桥的搜索关闭失焦、查询保留、后续 Back 和无桥回退通过。Svelte 检查、生产构建、`./gradlew --offline --console=plain :app:compileUniversalReleaseKotlin` 通过。没有重复未改动的书架入口或开书专项。
 - **原生验收：** `4352087c` 在 Linux WebKitGTK 的 360 × 760 CSS px 窗口通过三入口的键盘焦点和实际命中、无实时模糊、FAB 间距 12 px、抽屉关闭回焦；1280 × 800 CSS px 保持原侧栏。在 PCT-AL10（Android 10）同签名覆盖并保留应用数据，实拍确认系统输入法打开时搜索仍可编辑且没有导航和 FAB，系统返回收键盘后两项恢复、查询保留。
-- **剩余差异与停止条件：** PCT-AL10 尚未核对带键盘旋转、恢复首帧及抽屉非首页重开。设备录屏返回 `Android screenrecord did not expose a complete process identity`，只有竖屏稳定前后画面和控件树，不作为逐帧证据。保留 `accepted`，同一个已装候选可继续手动确认。
+- **人工确认与结束：** 用户确认同一已装候选的带键盘转横屏场景无问题，允许继续下一项。旋转以人工观察签收；录屏返回 `Android screenrecord did not expose a complete process identity`，没有恢复首帧的逐帧证据。硬件键盘缩窗只在定向 Chromium 中覆盖。
 
 ## Review
 
@@ -74,6 +74,4 @@ Iteration 3 的 `iteration-3-red.log`、`iteration-3-green.log` 和 `iteration-3
 
 父工作树的同名证据目录保存 Linux 几何及真机同签名覆盖、前后截图和控件树。等增量审查结束后各构建一次，APK 约 93 秒、Linux 壳约 7 秒。Linux 首先尝试在线调整原生窗口，后改为复用 `check-tauri-hot-open.py` 的隔离 profile 与原生壳已支持的 360 × 760、1280 × 800 启动尺寸，专项约 5 秒；下次直接用既有尺寸，不重复缩窗诊断或另跑无关书架门。
 
-### PCT-AL10 剩余步骤
-
-使用已试装的同一候选和已有 `Atha Cover QA` 公开样书，无需重编或导入。在竖屏点搜索，保持键盘弹出时转横屏，再按系统返回收键盘。核对导航和 FAB 未在键盘上方露出、收起后直接回到底部，搜索词仍在。最后从抽屉打开已有进度的样书，确认原页并返回 FAB；只有设备录屏或真实手动观察能补上旋转时序。
+抽屉原位封面接手用本切片的 Chromium 像素回归验证，Linux 原生复验了关闭回焦。手机非首页续读证据来自此前「最近在读」专项，本次试装未重做该场景。
