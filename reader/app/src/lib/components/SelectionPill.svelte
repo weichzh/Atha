@@ -1,6 +1,6 @@
 <script lang="ts">
   import { autoUpdate, computePosition, flip, offset, shift } from "@floating-ui/dom";
-  import { BookOpen, Copy, Highlighter, MessageSquarePlus, Trash2 } from "@lucide/svelte";
+  import { BookOpen, Copy, Highlighter, Languages, MessageSquarePlus, Trash2 } from "@lucide/svelte";
   import { prefersReducedMotion as reducedMotion } from "svelte/motion";
   import { scale } from "svelte/transition";
   import { cubicOut } from "svelte/easing";
@@ -11,6 +11,7 @@
     onHighlight: () => void;
     onDiscuss: () => void;
     onLookup: () => void;
+    onTranslate: () => void;
     onCopy: () => void;
     onDelete?: () => void;
   }
@@ -20,11 +21,17 @@
     onHighlight,
     onDiscuss,
     onLookup,
+    onTranslate,
     onCopy,
     onDelete,
   }: Props = $props();
 
   let pillEl = $state<HTMLDivElement | null>(null);
+
+  function preserveSelectionOnPress(event: PointerEvent) {
+    // Focusing a button on press can collapse the selection before click.
+    if (event.isPrimary && event.button === 0) event.preventDefault();
+  }
 
   $effect(() => {
     const rect = selection.rect;
@@ -59,6 +66,7 @@
 <div
   bind:this={pillEl}
   class="selection-capsule"
+  class:fresh-selection={!selection.existingRootId}
   role="toolbar"
   tabindex="-1"
   aria-label="选区操作"
@@ -82,11 +90,12 @@
       </button>
     {/if}
   {:else}
+    <button type="button" class="cap-btn" aria-label="翻译" title="翻译" aria-haspopup="dialog"
+      onclick={onTranslate} onpointerdown={preserveSelectionOnPress}>
+      <Languages size={18} aria-hidden="true" />
+    </button>
     <button type="button" class="cap-btn" aria-label="复制" title="复制" onclick={onCopy}
-      onpointerdown={(event) => {
-        // Default focus on press can collapse the selection before click.
-        if (event.isPrimary && event.button === 0) event.preventDefault();
-      }}>
+      onpointerdown={preserveSelectionOnPress}>
       <Copy size={18} aria-hidden="true" />
     </button>
   {/if}
@@ -111,6 +120,12 @@
     box-shadow: var(--shadow-popover);
     max-width: calc(100vw - max(14px, var(--safe-area-left)) - max(14px, var(--safe-area-right)));
     overflow-x: auto;
+  }
+
+  .fresh-selection {
+    flex-wrap: wrap;
+    justify-content: center;
+    overflow: visible;
   }
 
   .cap-btn {
@@ -148,6 +163,12 @@
   }
 
   @media (pointer: coarse) {
+    .fresh-selection {
+      /* Five 44px targets and 8px of padding fit the 228px safe width. */
+      column-gap: 0;
+      border-radius: var(--radius-xl);
+    }
+
     .cap-btn {
       inline-size: 44px;
       block-size: 44px;

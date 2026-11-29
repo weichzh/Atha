@@ -108,6 +108,7 @@
   let dictLookup = $state<DictionaryLookup | null>(null);
   let dictLoading = $state(false);
   let dictScale = $state<DictionaryFontScale>(getDictionaryPreferences().fontScale);
+  let translationOpen = $state(false);
 
   // Lightbox
   let lightboxPayload = $state<LightboxPayload | null>(null);
@@ -174,7 +175,7 @@
   const minimalChrome = $derived(uiPrefs.state.readerChromeStyle === "minimal");
   const notesGestureAvailable = $derived(minimalChrome && uiPrefs.state.gestureSwipeUpNotes &&
     engine.preferences.book.readingMode === "paged");
-  const readerOverlayOpen = $derived(progressOpen || settingsOpen || directoryOpen || dictOpen ||
+  const readerOverlayOpen = $derived(progressOpen || settingsOpen || directoryOpen || dictOpen || translationOpen ||
     Boolean(engine.activeFootnote || engine.footnotePending || lightboxPayload || pendingDeleteRootId));
   const showRunningMatter = $derived(engine.firstScreenReady && !engine.error &&
     !chromeOpen && !readerOverlayOpen && notesMode === "closed");
@@ -207,7 +208,8 @@
     syncSystemBarsMode(bodyReady && !chromeOpen && notesMode === "closed", resolvedTheme === "dark");
     // A stored highlight is an Atha affordance, not an active WebView text selection.
     setNativeSelectionSuppressed(
-      bodyReady && !hideReaderA && !pendingDraft && Boolean(engine.selection && !engine.selection.existingRootId),
+      bodyReady && !translationOpen && !hideReaderA && !pendingDraft &&
+      Boolean(engine.selection && !engine.selection.existingRootId),
     );
   });
 
@@ -511,8 +513,17 @@
     }
   }
 
+  function setTranslationOpen(open: boolean) {
+    translationOpen = open;
+    if (!open) lastOverlayClosedAt = Date.now();
+  }
+
   function handleBackAction(source: BackSource): boolean {
     if (entryBlocked) return false;
+    if (translationOpen) {
+      setTranslationOpen(false);
+      return true;
+    }
     if (engine.activeFootnote && footnoteDialog) {
       // Escape uses the native dialog cancellation; the Android bridge calls close directly.
       if (source === "escape") return false;
@@ -853,12 +864,13 @@
   </div>
 
   <!-- Floating Selection Capsule -->
-  {#if engine.selection && !pendingDraft}
+  {#if engine.selection && !pendingDraft && !translationOpen}
     <SelectionPill
       selection={engine.selection}
       onHighlight={() => void handleHighlightOnly()}
       onDiscuss={() => void handleDiscussSelection()}
       onLookup={() => void handleLookupSelection()}
+      onTranslate={() => (translationOpen = true)}
       onCopy={() => void handleCopySelection()}
       onDelete={engine.selection.existingRootId
         ? () => {
@@ -867,6 +879,24 @@
         : undefined}
     />
   {/if}
+
+  <Dialog.Root bind:open={() => translationOpen, setTranslationOpen}>
+    <Dialog.Portal to={readerRoot}>
+      <Dialog.Overlay class="atha-dialog-overlay" />
+      <Dialog.Content class="atha-dialog-content translation-panel" onCloseAutoFocus={(event) => {
+        event.preventDefault();
+        readerShell?.focus({ preventScroll: true });
+      }}>
+        <header class="translation-heading">
+          <Dialog.Title class="translation-title">翻译</Dialog.Title>
+          <Dialog.Close class="icon-btn translation-close" aria-label="关闭翻译">
+            <X size={18} aria-hidden="true" />
+          </Dialog.Close>
+        </header>
+        <Dialog.Description class="translation-status">暂未接入翻译</Dialog.Description>
+      </Dialog.Content>
+    </Dialog.Portal>
+  </Dialog.Root>
 
   <!-- Offline Dictionary Card -->
   {#if dictOpen}
@@ -1640,6 +1670,42 @@
     max-height: calc(100dvh - var(--safe-area-top) - var(--safe-area-bottom) - 32px);
     background: var(--bg-surface);
     color: var(--ink-primary);
+  }
+
+  :global(.atha-dialog-content.translation-panel) {
+    inset: calc(var(--safe-area-top) + 12px) calc(var(--safe-area-right) + 12px)
+      calc(var(--safe-area-bottom) + 12px) calc(var(--safe-area-left) + 12px);
+    margin: auto;
+    transform: none;
+    width: min(280px, calc(100% - var(--safe-area-left) - var(--safe-area-right) - 24px));
+    height: fit-content;
+    padding: 8px 16px 18px;
+    background: var(--bg-surface);
+    color: var(--ink-primary);
+  }
+
+  .translation-heading {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  .translation-heading :global(.translation-title) {
+    margin: 0;
+    font-size: 16px;
+  }
+
+  .translation-heading :global(.translation-close) {
+    flex: none;
+    width: 44px;
+    height: 44px;
+  }
+
+  :global(.translation-panel .translation-status) {
+    margin: 0;
+    font-size: 15px;
+    color: var(--ink-secondary);
   }
 
   .dir-head {

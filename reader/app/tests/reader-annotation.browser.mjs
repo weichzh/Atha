@@ -118,7 +118,7 @@ try {
 
   await clickText(page, "#target", true);
   await capsule(page).screenshot({ path: fileURLToPath(new URL(prefix + "-selection-menu.png", artifacts)) });
-  await assertActions(page, ["标注", "对话", "查词", "复制"]);
+  await assertActions(page, ["标注", "对话", "查词", "翻译", "复制"]);
   await lookup(page, passage);
   await button(capsule(page), "对话").click();
   await page.locator(".source-quote").getByText(passage, { exact: true }).waitFor();
@@ -176,6 +176,52 @@ try {
   await clickText(page, "#target");
   await assertStoredActions(page);
   await back(page);
+
+  await clickText(page, "#copy", true);
+  const translate = button(capsule(page), "翻译");
+  const copy = button(capsule(page), "复制");
+  await translate.waitFor();
+  await assertActions(page, ["标注", "对话", "查词", "翻译", "复制"]);
+  const translation = page.getByRole("dialog", { name: "翻译", exact: true });
+  const closeTranslation = button(translation, "关闭翻译");
+  const progressLocator = () => page.evaluate(() => {
+    const key = Object.keys(localStorage).find(key => key.startsWith("atha.reader.progress."));
+    return JSON.parse(localStorage.getItem(key)).locator;
+  });
+  const originalLocator = await progressLocator();
+  const requests = [];
+  const recordRequest = request => requests.push(request.method());
+  page.on("request", recordRequest);
+  for (const action of ["close", "escape"]) {
+    if (action === "close") {
+      await translate.click();
+    } else {
+      await translate.focus();
+      await page.keyboard.press("Enter");
+    }
+    await translation.getByText("暂未接入翻译", { exact: true }).waitFor();
+    await page.waitForFunction(() => document.activeElement?.getAttribute("aria-label") === "关闭翻译");
+    assert.equal(await translation.getByText("FreshSelection", { exact: false }).count(), 0);
+    assert.equal(await progressLocator(), originalLocator);
+    if (action === "close") {
+      await page.screenshot({ path: fileURLToPath(new URL(prefix + "-translation-panel-1320.png", artifacts)) });
+      await closeTranslation.click();
+    } else {
+      await page.keyboard.press("Escape");
+    }
+    await translation.waitFor({ state: "hidden" });
+    await page.waitForFunction(() => document.activeElement?.matches(".reader-shell"));
+    assert.equal(await progressLocator(), originalLocator);
+  }
+  page.off("request", recordRequest);
+  assert.deepEqual(requests, [], "translation makes no requests");
+  assert.deepEqual(await stored(page), saved, "translation leaves the saved messages and anchors intact");
+  await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+  await copy.click();
+  await capsule(page).waitFor({ state: "hidden" });
+  assert.equal(await page.evaluate(() => navigator.clipboard.readText()), "FreshSelection",
+    "the original selection is still available for copy when the panel closes");
+
   await page.keyboard.press("h");
   await button(page, "切换夜间模式").click();
   await page.waitForSelector('.reader[data-theme="dark"]');
@@ -205,9 +251,7 @@ try {
     "dark continuous view must paint the same stored mark, then clear it");
   assert.ok((await stored(page))[0].messages[0].deleted);
 
-  await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
   await clickText(page, "#copy", true);
-  const copy = button(capsule(page), "复制");
   const background = () => copy.evaluate(el => getComputedStyle(el).backgroundColor);
   const idle = await background();
   await copy.hover();
@@ -221,12 +265,12 @@ try {
 
   await page.evaluate(() => navigator.clipboard.writeText("keyboard-copy sentinel"));
   await clickText(page, "#copy", true);
-  // Enter the toolbar through the normal tab sequence, then traverse its four actions.
+  // Enter the toolbar through the normal tab sequence, then traverse all its actions.
   const focusedAction = () => page.evaluate(() => document.activeElement
     ?.closest(".selection-capsule button")?.getAttribute("aria-label"));
   for (let i = 0; i < 20 && !await focusedAction(); i++) await page.keyboard.press("Tab");
   assert.equal(await focusedAction(), "标注");
-  for (const name of ["对话", "查词", "复制"]) {
+  for (const name of ["对话", "查词", "翻译", "复制"]) {
     await page.keyboard.press("Tab");
     assert.equal(await focusedAction(), name);
   }
@@ -285,7 +329,7 @@ try {
   assert.equal(await capsule(page).count(), 0, "only painted text should claim the tap");
 
   assert.deepEqual(errors, []);
-  console.log(`${prefix}：纯标注、清除选区后像素、精确 Range、翻页、重开、回跳、对页、暗色滚动和删除通过。`);
+  console.log(`${prefix}：选区菜单、翻译壳鼠标／键盘与 Locator、复制、纯标注、精确 Range、翻页、重开、回跳、对页、暗色滚动和删除通过。`);
 } finally {
   await browser?.close();
   await new Promise(resolve => preview.httpServer.close(resolve));
