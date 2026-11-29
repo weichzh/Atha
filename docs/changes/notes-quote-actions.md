@@ -52,9 +52,16 @@ none
 - Iteration: 1。基底 `beb85cc3` 的源码预览在 360、1400 CSS px 显示两个独立按钮；点击引文不改变进度，点旧跳转按钮仍保留笔记浮层。首个候选构建的触摸检查抓到组件 trigger 未获得 scoped 样式，点按目标不足 44 CSS px。
 - Repair: 将快捷菜单触发器样式作用到实际按钮；主文和更多菜单仍是两个独立命中区。桌面菜单专项在分栏重排后再制造同章错页，等待键盘真实聚焦后再选择快照，区分工作区布局变化与菜单导航。
 - Validation cases: 最终生产产物的 Chromium 149 工作区专项通过 360×713、1000×713、1400×1100、1400×900。窄屏点按原话直接显露唯一可见 Range；1000 CSS px 鼠标回跳显露原文；桌面 Space 回跳保留并排对话。开菜单、查看版本、逐层返回不换页；历史和当前快照均正确，焦点在弹窗和原触发器之间恢复。标注专项另验草稿不出现入口、精确回跳和取消后仍可标注。Svelte 类型检查零错误、零警告。
-- Remaining delta: Linux WebKitGTK 原生验证、统一包 Android 真机验证和独立审查。
+- Remaining delta: Linux 原生检查。
 - Evidence level: Linux 上的 Vite 生产产物、Chromium Playwright 和触摸/原生返回桥模拟。
 - Stop reason: 原生及提审由父任务接手。
+
+- Iteration: 2。Linux 检查首轮误读引文容器的排版空白，且窄屏笔记打开时页脚不挂载。
+- Repair: 读取引文按钮的实际文案；笔记遮住正文期间比较完整存盘 Locator，重新显示正文后验证实际可见高亮。
+- Validation cases: 使用同一 Linux 候选复验下列同章错页、历史焦点和引文回跳，未重复构建。
+- Remaining delta: 统一包 Android 真机验证和独立审查。
+- Evidence level: Linux WebKitGTK 独立 X11 环境。
+- Stop reason: 原生专项通过，进入提审。
 
 ## Review
 
@@ -64,4 +71,6 @@ none
 
 基底/候选的截图与运行记录位于 `artifacts/local/notes-quote-actions/{baseline,candidate}/`。复用原有公开工作区多页夹具、可见 Range 断言和标注脚本；无需添加新命令。
 
-原生沿用 `source-return` 的公开 EPUB 与唯一可见原文检查：保存对话后在同章向后翻页，从「笔记」打开该线程。先开「更多原文操作」并查看、关闭快照，确认页数未变；再点原话，确认窄屏直接回到正文并出现原文高亮、宽屏保留对话。PCT-AL10 在同一个统一试装包复验触摸和系统返回。
+Linux WebKitGTK 隔离窗口复用 `reader:verify -- source-return --application "$app"`。360 CSS px 下，从同章下一页打开「笔记」和原线程；查看历史快照后按 Escape，确认存盘 Locator 未变，焦点返回「更多原文操作」。点击引文后笔记收起，唯一原文高亮实际可见，焦点返回阅读区。收据位于 `artifacts/local/notes-quote-actions/native/source-return.json`。
+
+宽屏保留对话由 Chromium 验证。PCT-AL10 在同一个统一试装包复验触摸和系统返回。

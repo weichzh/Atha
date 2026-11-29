@@ -828,7 +828,7 @@ return {copied: document.querySelector(".reader-toast")?.textContent?.trim() ===
 }
 
 verify_authoring_cycle() {
-  local marker reply edition section quote source_position restored
+  local marker reply edition section quote source_position restored before_quote
   local anchor_json note_args row width height jump viewports='[]' wrong_page_rejected=false
   marker="atha-linux-original-cycle-$BASHPID-$RANDOM"
   printf '%s\n' "$marker" >>"$privacy_file"
@@ -919,7 +919,7 @@ const scroll = scope?.querySelector(".thread-scroll");
 const send = scope?.querySelector(".send-btn")?.getBoundingClientRect();
 if (scroll) scroll.scrollTop = scroll.scrollHeight;
 return {width:innerWidth, edition: saved?.contentVersion, section: loc?.start?.section,
-  quote: scope?.querySelector(".source-quote p")?.textContent,
+  quote: scope?.querySelector(".quote-jump > span")?.textContent,
   messages: scope?.querySelectorAll(".message-node").length,
   scrolled: scroll?.scrollTop > 0,
   threadRect: scope?.getBoundingClientRect().toJSON(),
@@ -943,13 +943,49 @@ return {width:innerWidth, edition: saved?.contentVersion, section: loc?.start?.s
       reader_chrome keyboard
       webdriver_click_element 'button[aria-label="进度"]' || die 'could not open reading progress'
       webdriver_click_element 'button[aria-label="下一页"]' || die 'could not exercise the same-chapter wrong-page control'
-      wait_for_script "$reader_position_script" \
+      before_quote=$(wait_for_script "$reader_position_script" \
         "($valid_reader_position) and .locator.start.section == \"$section\" and .page == $(jq '.page + 1' <<<"$restored")" \
-        'wrong-page control did not move one page within the original chapter' >/dev/null
+        'wrong-page control did not move one page within the original chapter')
       wait_for_script "$reader_highlight_script" '.matches == 1 and .rectCount > 0 and (.visible | not)' \
         'the same-chapter wrong page did not leave the registered original text off-page' "$note_args" >/dev/null
       webdriver_click_element 'button[aria-label="关闭阅读进度"]' || die 'could not close reading progress'
       wrong_page_rejected=true
+      execute_sync 'document.querySelector(".reader-shell").focus(); return true;' >/dev/null
+      webdriver_key n || die 'could not open notes from the wrong page'
+      wait_for_script 'return {count:document.querySelectorAll(".pane-b .note-index-row").length};' \
+        '.count == 1' 'original conversation was not in the notes list' >/dev/null
+      webdriver_click_element '.pane-b .note-index-row' || die 'could not reopen the original conversation from notes'
+      wait_for_script '
+return {quote:document.querySelector(".pane-c .quote-jump span")?.textContent,
+  menus:document.querySelectorAll(".pane-c button[aria-label=更多原文操作]").length};' \
+        ".quote == $quote and .menus == 1" 'saved quote and its separate menu did not appear' >/dev/null
+      # Compact notes hide the page footer; compare the stored locator until the reader is visible again.
+      local same_quote_locator
+      same_quote_locator=$(jq -r '".book == \(.book | @json) and .locator == \(.locator | tojson)"' <<<"$before_quote")
+      wait_for_script "$reader_position_script" "$same_quote_locator" \
+        'opening notes moved away from the wrong-page control' >/dev/null
+      webdriver_click_element '.pane-c button[aria-label="更多原文操作"]' || die 'could not open the quote actions'
+      click_label '[role=menu] [role=menuitem]' '历史快照'
+      wait_for_script '
+const dialog = [...document.querySelectorAll("[role=dialog]")].find(el => el.querySelector(".dialog-heading")?.textContent === "原文历史快照");
+return {snapshot:Boolean(dialog?.querySelector(".snapshot-shadow-host")?.firstElementChild)};' \
+        '.snapshot' 'quote menu did not render the saved history' >/dev/null
+      capture_public_ui authoring-quote-history
+      webdriver_key $'\uE00C' || die 'could not dismiss quote history with Escape'
+      wait_for_script '
+return {menu:document.activeElement?.getAttribute("aria-label") === "更多原文操作",
+  modal:Boolean(document.querySelector("[role=dialog] .snapshot-shadow-host"))};' \
+        '.menu and (.modal | not)' 'closing quote history did not return focus to its trigger' >/dev/null
+      wait_for_script "$reader_position_script" "$same_quote_locator" \
+        'viewing quote history moved the reader' >/dev/null
+      webdriver_click_element '.pane-c .quote-jump' || die 'could not click the saved quote'
+      wait_for_script '
+return {closed:!document.querySelector(".pane-c"), focus:document.activeElement === document.querySelector(".reader-shell")};' \
+        '.closed and .focus' 'quote jump did not reveal the compact reader and return its focus' >/dev/null
+      wait_for_script "$reader_highlight_script" "$visible_source_highlight" \
+        'clicking the quote did not return to the visible source text' "$note_args" >/dev/null
+      capture_public_ui authoring-quote-return
+      say 'saved quote returned from a different page; history stayed in place and restored focus'
     fi
     viewports=$(jq -cn --argjson prior "$viewports" --argjson requestedWidth "$width" \
       --argjson actualWidth "$(jq .width <<<"$jump")" --argjson page "$(jq .page <<<"$restored")" \
@@ -966,7 +1002,8 @@ return {memory: Boolean(document.querySelector(".memory-shell")), results: docum
     '{fixture:"original EPUB", imagePreview:true, trustedMouseSelection:true, noteSaved:true, replySent:true, reopened:true,
       freshMemoryEmpty:true, selectedPage:$selectedPage, wrongPageRejected:$wrongPageRejected,
       searchHits:2, jumpToSource:true, sameEdition:true, sameSection:true, viewports:$viewports,
-      mediumSingleParagraphReply:true, followUpSent:true}')
+      mediumSingleParagraphReply:true, followUpSent:true,
+      compactQuoteReturn:true, quoteHistoryKeptPositionAndFocus:true}')
 }
 
 verify_single_paragraph_reply() {
