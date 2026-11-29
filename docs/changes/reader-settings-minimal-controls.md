@@ -66,8 +66,9 @@ none
 - `pnpm --dir reader/app build`、`pnpm --dir reader/app check` 及 `node --test reader/web/{reader-state,navigation,interaction,style-module-package}.test.mjs` 通过。
 - 同一构建通过 `reader-chrome.browser.mjs`、`reader-app.browser.mjs --settings-sections`、`reader-annotation.browser.mjs` 和 `page-turn.browser.mjs --spread-only`（均位于 `reader/app/tests/`）。更新 Linux 驱动的标签选择器，`bash -n scripts/lib/reader-linux-ui.sh` 通过。
 - 基线与候选截图、日志在 `artifacts/local/audits/reader-settings-minimal-controls/`。候选有桌面浅色、窄屏夜色的三态、CSS 编辑器及极简菜单截图。
+- 收尾实图发现 CSS 编辑器焦点描边、作用域下划线和极简菜单分隔线。改用行号区对比色显示编辑焦点、用底色和字重显示当前作用域，菜单用间距组织。改前断言失败；改后定向 Chromium 实图、键盘、滚动和定位回归均通过。最终候选的隔离 Linux Tauri／WebKitGTK `workspace` 专项通过，五种宽度的阅读位置保持。
 
-待真实目标复验：
+各目标复跑入口：
 
-- **WebKitGTK**：获准后从本分支构建保留候选，运行 `mise run reader:verify -- workspace --application "$app"`。同一候选复核窄窗三态、CSS 编辑与滚动、Escape 和焦点归还。
+- **WebKitGTK**：从本分支构建保留候选，运行 `mise run reader:verify -- workspace --application "$app"`。三态等高、CSS 编辑和焦点的具体断言来自 Chromium 专项。
 - **PCT-AL10**：获准后按[真机流程](../agents/references.md#pct-al10-真机与-adb-取证)验收同一候选。真实输入法中编辑 CSS，检查输入焦点、未保存校验提示与原文位置。按系统 Back 先收键盘，再关面板；确认危险对话先取消。实手验证极简分页上滑，以及滚动或关手势时顶栏笔记入口。

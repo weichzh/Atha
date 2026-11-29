@@ -390,15 +390,20 @@
   }
 
   .cm-shell :global(.cm-editor.cm-focused) { outline: none; }
-  .cm-shell:focus-within { outline: 2px solid var(--focus-cue); }
 
   .cm-shell :global(.cm-gutters) {
     background: var(--bg-well);
     color: var(--ink-secondary);
-    border-color: var(--bg-well-active);
+    border: none;
   }
 
   .cm-shell :global(:is(.cm-activeLine, .cm-activeLineGutter)) { background: var(--bg-well-active); }
+  .cm-shell:focus-within :global(.cm-gutters) {
+    forced-color-adjust: none;
+    background: var(--focus-cue);
+    color: var(--focus-cue-ink);
+  }
+  .cm-shell:focus-within :global(.cm-activeLineGutter) { background: transparent; }
   .cm-shell :global(.cm-content) { caret-color: var(--ink-primary); }
   .cm-shell :global(.cm-cursor) { border-color: var(--ink-primary); }
   .cm-shell :global(.cm-editor .cm-selectionLayer .cm-selectionBackground) { background: var(--focus-fill); }

@@ -1482,8 +1482,6 @@
 
   .quick-switch {
     color: var(--accent);
-    /* A permanent separator, independent of press or focus. */
-    box-shadow: inset 0 1px 0 var(--bg-well-active);
   }
 
   .island-chapter {

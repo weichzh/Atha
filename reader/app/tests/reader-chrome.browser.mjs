@@ -96,6 +96,9 @@ async function verifySettings(page, label, motion, key) {
   await page.keyboard.press("ArrowRight");
   assert.equal(await scope(page, "本书").getAttribute("aria-selected"), "true");
   await expectFocus(scope(page, "本书"));
+  assert.ok(await scope(page, "本书").evaluate(el =>
+    getComputedStyle(el, "::after").content === "none" &&
+    Number(getComputedStyle(el).fontWeight) > Number(getComputedStyle(el.previousElementSibling).fontWeight)));
   assert.deepEqual(await captureGeometry(), original);
   const body = dialog.getByRole("tabpanel");
   const animation = () => body.locator(".scope-content").evaluate(el => getComputedStyle(el).animationName);
@@ -117,6 +120,13 @@ async function verifySettings(page, label, motion, key) {
   const editor = dialog.locator(".cm-content");
   await editor.waitFor();
   await editor.click();
+  assert.ok(await editor.evaluate(el => {
+    const shell = el.closest(".cm-shell");
+    const gutter = shell.querySelector(".cm-gutters");
+    return shell.matches(":focus-within") && getComputedStyle(shell).outlineStyle === "none" &&
+      getComputedStyle(gutter).borderRightWidth === "0px" &&
+      getComputedStyle(gutter).backgroundColor !== getComputedStyle(shell).backgroundColor;
+  }));
   await editor.press("Control+a");
   const css = ["/* 本书作用域夹具 */", ".book p { text-align: start; }",
     ...Array.from({ length: 18 }, (_, index) => `/* 测试编辑器滚动 ${index + 1} */`)].join("\n");
@@ -311,6 +321,8 @@ try {
   await menu(phone).waitFor();
   assert.deepEqual((await menu(phone).getByRole("button").allTextContents()).map(text => text.trim()),
     ["样式设置", "退出极简模式"]);
+  assert.equal(await menu(phone).getByRole("button", { name: "退出极简模式", exact: true })
+    .evaluate(el => getComputedStyle(el).boxShadow), "none");
   assert.equal(await phone.locator(".bottom-island").getByText("上滑打开笔记").count(), 0);
   assert.equal(await notes(phone).count(), 0, "the gesture remains the touch entry in paginated mode when enabled");
   await screenshot(phone, "minimal-menu-phone");

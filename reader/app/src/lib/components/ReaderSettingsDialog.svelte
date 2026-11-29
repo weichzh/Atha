@@ -475,7 +475,6 @@
   }
 
   .reader-settings-dialog :global(.scope-tab) {
-    position: relative;
     display: flex;
     align-items: center;
     justify-content: center;
@@ -494,16 +493,8 @@
   .reader-settings-dialog :global(.scope-tab[aria-selected="true"]) {
     background: var(--bg-pill-active);
     color: var(--ink-primary);
+    font-weight: 700;
     box-shadow: var(--shadow-xs);
-  }
-
-  .reader-settings-dialog :global(.scope-tab[aria-selected="true"]::after) {
-    content: "";
-    position: absolute;
-    bottom: 5px;
-    width: 16px;
-    border-bottom: 2px solid var(--accent);
-    border-radius: var(--radius-pill);
   }
 
   .reader-settings-dialog :global(.scope-panel) {
