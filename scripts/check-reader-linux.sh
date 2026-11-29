@@ -1326,10 +1326,11 @@ printf '%s\n' \
   '公共记忆中的可跳转笔记' '公共记忆中的缺书笔记' \
   '这条最近回应应出现在笔记索引中' '这条回复用于验证消息之间的回应关系' \
   '正文重点' '第二节正文' '缺失原书引用' \
-  'Zebra Shelf Sample' 'Untouched shelf sample for the memory picker.' '公共作者' >>"$privacy_file"
+  '已移出的公共书籍' 'Zebra Shelf Sample' 'Untouched shelf sample for the memory picker.' '公共作者' >>"$privacy_file"
 add_record_privacy_tokens "$public_record"
 
 expected_books=1
+if [[ $scenario == memory ]]; then expected_books=2; fi
 if [[ $scenario == formula ]]; then
   say 'seeding the formula benchmark'
   if ! ATHA_EPUB_GATE_LIBRARY_ROOT=$library_root ATHA_EPUB_GATE_SOURCE=$formula_epub \

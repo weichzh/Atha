@@ -56,7 +56,7 @@ present
 
 - **第 1 轮：** Chromium 启动暴露 Bits UI 绑定引用不能用 `undefined`，已改用组件约定的 `null`；剪贴板的独立往返夹具改走真实原文入口，退出前关闭对话工作区。
 - **本机结果：** 定向 Rust 查询与公开种子、书架排序 Node 测试、Svelte 检查、生产构建、Tauri 库类型检查、Chromium `--memory` 和工作流门通过。检查 320、390、1440 CSS px 的实际画面：窄屏下拉、宽屏对话框。Chromium 验证取消、Escape、Back、触屏、键盘、回焦、重登记拒绝、限额外书目、同名版本、旧请求隔离和原文返回。
-- **停止条件：** 接下来由父任务复跑 Linux 原生 `memory`，再提审。候选尚未获得原生或真机证据。
+- **第 2 轮：** Linux 真壳暴露专项脚本仍只等一本书，以及点确认后抢在抽屉退场前操作。脚本按两本公开夹具等待，确认关层和回焦后再进入下一步；复用 `a8fda7ba` 原生候选通过。进入提审，PCT-AL10 留到统一试装。
 
 ### 组合要保留什么
 
@@ -76,4 +76,4 @@ present
 
 本机日志与试合输出：`artifacts/local/memory-book-picker/`；交互截图：`artifacts/local/memory-page-selection-search/{320,390,1440}-book-picker.png`。
 
-Linux 原生使用同一次构建的应用与公开 fixture：`app=$(mise run linux:run -- --build-only)`，再运行 `mise run reader:verify -- memory --application "$app"`。脚本覆盖 360 / 1000 CSS px、未读书末尾、书名双向排序、按作者搜索、取消回焦、同名 Edition、两份历史捕获和源文回跳。PCT-AL10 留待统一试装。
+Linux WebKitGTK 在 360／1000 CSS px 通过 `reader:verify -- memory --application "$app"`：未读书可选、书名双向排序和按作者搜索，取消与确认均回焦，按 Edition 从同名缺书记录中筛出在架版本，回跳原文后保留范围与搜索，恢复全部后再次显示历史记录。快照和 AppLog 隐私检查也通过。收据见 `artifacts/local/memory-book-picker/native/memory.json`；PCT-AL10 留待统一试装。

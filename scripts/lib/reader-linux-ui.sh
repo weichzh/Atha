@@ -406,9 +406,11 @@ return {focus: document.activeElement?.matches(".memory-picker-trigger"),
 const results = document.querySelector(".memory-hits");
 return {query: document.querySelector(".memory-shell input[type=search]")?.value,
   ready: results?.getAttribute("aria-busy") === "false",
+  closed: !document.querySelector(".memory-book-picker"),
+  focused: document.activeElement?.matches(".memory-picker-trigger"),
   note: results?.querySelector(".hit-row .hit-note")?.textContent.trim(),
   hits: results?.querySelectorAll(".hit-row").length};' \
-    '.query == "公共记忆" and .ready and .hits == 1 and .note == "公共记忆中的可跳转笔记"' \
+    '.query == "公共记忆" and .ready and .closed and .focused and .hits == 1 and .note == "公共记忆中的可跳转笔记"' \
     'choosing a book did not exclude its same-title missing Edition' >/dev/null
 }
 
@@ -488,8 +490,11 @@ return {query: document.querySelector(".memory-shell input[type=search]")?.value
   click_label '.memory-book-picker button' '确认'
   wait_for_script '
 return {query: document.querySelector(".memory-shell input[type=search]")?.value,
+  closed: !document.querySelector(".memory-book-picker"),
+  focused: document.activeElement?.matches(".memory-picker-trigger"),
   hits: document.querySelectorAll(".hit-row").length};' \
-    '.query == "公共记忆" and .hits == 2' 'restoring all books did not restore the same-title historical result' >/dev/null
+    '.query == "公共记忆" and .closed and .focused and .hits == 2' \
+    'restoring all books did not restore the same-title historical result and picker focus' >/dev/null
   nav_tab '书架'
 }
 
