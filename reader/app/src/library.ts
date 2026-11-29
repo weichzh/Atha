@@ -1,6 +1,12 @@
 import { invoke } from "@tauri-apps/api/core";
 import { parseStoredReadingFact } from "../../web/reader-state.mjs";
 import { validateUserStylesheet } from "../../web/user-stylesheet.mjs";
+import {
+  DEFAULT_APPLICATION_PREFS,
+  validateReaderApplicationPreferences,
+  type ReaderTypography,
+} from "./lib/data/reader-application-preferences.ts";
+import type { ReaderApplicationPreferences } from "./lib/types.ts";
 
 export interface LibraryBook {
   id: string;
@@ -109,13 +115,7 @@ const MAX_BROWSER_STATE_BYTES = 16 * 1024 * 1024;
 const MAX_BROWSER_RECORDS = 10_000;
 const APP_APPEARANCE_KEY = "atha.app.appearance.v1";
 const APP_THEMES: AppTheme[] = ["system", "light", "dark"];
-const DEFAULT_READER_APPLICATION_PREFERENCES = {
-  theme: "system",
-  brightness: 100,
-  fontSize: 19,
-  fontFamily: "book",
-  density: "standard",
-} as const;
+const READER_APPLICATION_KEY = "atha.reader.application.v1";
 const DEFAULT_BOOK_PREFERENCES = {
   sourceStyles: true,
   userStylesEnabled: true,
@@ -168,11 +168,53 @@ export function readReaderAppearance(
   try {
     const target = storage === undefined ? globalThis.localStorage : storage;
     const raw = target?.getItem(`atha.reader.${probe ? "probe." : ""}application.v1`);
-    if (!raw || !validStorageRecord("atha.reader.application.v1", raw)) return fallback;
+    if (!raw || !validStorageRecord(READER_APPLICATION_KEY, raw)) return fallback;
     const { theme, brightness = 100 } = JSON.parse(raw).preferences;
     return { theme, brightness };
   } catch {
     return fallback;
+  }
+}
+
+function readReaderApplicationRecord(target: StorageReader): Record<string, unknown> {
+  const raw = target.getItem(READER_APPLICATION_KEY);
+  if (raw === null) return DEFAULT_APPLICATION_PREFS;
+  if (raw.length > MAX_STATE_LENGTH) throw new Error("invalid-application-preferences");
+  const record: unknown = JSON.parse(raw);
+  if (
+    !isRecord(record) || !exactKeys(record, ["preferences", "schema"]) ||
+    record.schema !== 1 || !isRecord(record.preferences)
+  ) throw new Error("invalid-application-preferences");
+  return record.preferences;
+}
+
+export function readReaderApplicationPreferences(storage?: StorageReader): ReaderApplicationPreferences | null {
+  try {
+    return validateReaderApplicationPreferences(readReaderApplicationRecord(storage ?? window.localStorage));
+  } catch {
+    return null;
+  }
+}
+
+export function updateReaderApplicationTypography<K extends keyof ReaderTypography>(
+  field: K,
+  value: ReaderTypography[K],
+  storage?: StorageReader & StorageWriter,
+): ReaderApplicationPreferences | null {
+  try {
+    const target = storage ?? window.localStorage;
+    const preferences = { ...readReaderApplicationRecord(target), [field]: value };
+    const saved = validateReaderApplicationPreferences(preferences);
+    let raw = JSON.stringify({ schema: 1, preferences });
+    if (!validStorageRecord(READER_APPLICATION_KEY, raw)) {
+      // The reader can interpret missing fields; an edit must still produce a valid backup record.
+      raw = JSON.stringify({ schema: 1, preferences: { ...preferences, ...saved } });
+      if (!validStorageRecord(READER_APPLICATION_KEY, raw)) return null;
+    }
+    target.setItem(READER_APPLICATION_KEY, raw);
+    return saved;
+  } catch {
+    return null;
   }
 }
 
@@ -182,11 +224,11 @@ export function resetReaderApplicationPreferences(
   try {
     const target = storage ?? (typeof window === "undefined" ? null : window.localStorage);
     if (!target) return false;
-    const raw = target.getItem("atha.reader.application.v1");
-    if (raw !== null && !validStorageRecord("atha.reader.application.v1", raw)) return false;
+    const raw = target.getItem(READER_APPLICATION_KEY);
+    if (raw !== null && !validStorageRecord(READER_APPLICATION_KEY, raw)) return false;
     target.setItem(
-      "atha.reader.application.v1",
-      JSON.stringify({ schema: 1, preferences: DEFAULT_READER_APPLICATION_PREFERENCES }),
+      READER_APPLICATION_KEY,
+      JSON.stringify({ schema: 1, preferences: DEFAULT_APPLICATION_PREFS }),
     );
     return true;
   } catch {
@@ -750,7 +792,7 @@ function removeProductionRecords(storage: StorageAccess) {
 }
 
 function productionStorageKind(key: string): string | null {
-  if (key === "atha.reader.application.v1") return "application";
+  if (key === READER_APPLICATION_KEY) return "application";
   if (key === "atha.reader.statistics.v1") return "statistics";
   if (key === "atha.reader.dictionary.preferences.v1") return "dictionary";
   if (READING_FACT_KEY.test(key)) return "reading";
@@ -955,7 +997,7 @@ function validStorageRecord(key: string, raw: string): boolean {
   if (!value || typeof value !== "object" || Array.isArray(value) || Reflect.get(value, "schema") !== 1) {
     return false;
   }
-  if (key === "atha.reader.application.v1") {
+  if (key === READER_APPLICATION_KEY) {
     return exactKeys(value, ["preferences", "schema"]) && validApplicationPreferences(Reflect.get(value, "preferences"));
   }
   if (key === "atha.reader.statistics.v1") return validStatistics(value);

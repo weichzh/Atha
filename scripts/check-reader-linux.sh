@@ -1439,7 +1439,8 @@ case "$scenario" in
       set_window_size "$width" 760
       verify_library_settings
     done
-    details='{"librarySettings":"pass","initialCommands":"pass"}'
+    verify_typography_reader_roundtrip
+    details='{"librarySettings":"pass","initialCommands":"pass","typographyReaderRoundtrip":"pass"}'
     ;;
   dictionary)
     verify_dictionary_gate

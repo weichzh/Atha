@@ -110,7 +110,8 @@
 - Tauri 桌面阅读由 `reader-layout.ts` 共用窗口分档，按实际正文 frame 决定单页或对页；`pagination.mjs` 保留同一份正文和 Locator，对页每次移动两列。长章的原生横移为奇数末页保留空白右页。`PageTurnStage.svelte` 以当前和目标的单叶纹理驱动对页卷曲，不能保真光栅化或 WebGL 不可用时改用 DOM 覆盖；单页保留原路径。桌面笔记为贴边分栏，只移动面板图层，正文按落定后的宽度重排。
 - Windows 窗口与壳层控件使用系统逻辑像素，默认内部尺寸为 430 × 820，最小为 360 × 640，可自由调整和最大化；窗口变化经 Navigation 队列恢复 Locator；
 - 书内文档的宿主 IPC 只接收固定、限长、非内容性的性能与状态事件；
-- Tauri 产品入口保持单 WebView；Svelte 组件拥有书架、记忆、应用设置、应用壳和对话 DOM。书架只对受限 DTO 与严格浏览器状态投影标题 / 作者、进度和最近阅读；记忆只消费跨书 Message 查询和 SourceCapture DTO，不复制数据库事实。应用设置只承载应用外观、全书阅读默认恢复、词典管理和本地资料维护，阅读排版与本书覆盖仍在阅读界面。Vite 直接拼接十九份 reader module，书籍 DOM、消息事实和分页热路径不进入组件状态；无阅读路由时不加载 reader bundle，历史 Snapshot 渲染函数按需从已有 `conversations` module 加载，CodeMirror chunk 只在进入 CSS 模块页后加载；
+- Tauri 产品入口保持单 WebView；Svelte 组件拥有书架、记忆、应用设置、应用壳和对话 DOM。书架只对受限 DTO 与严格浏览器状态投影标题 / 作者、进度和最近阅读；记忆只消费跨书 Message 查询和 SourceCapture DTO，不复制数据库事实。Vite 直接拼接十九份 reader module，书籍 DOM、消息事实和分页热路径不进入组件状态；无阅读路由时不加载 reader bundle，历史 Snapshot 渲染函数按需从已有 `conversations` module 加载，CodeMirror chunk 只在进入 CSS 模块页后加载；
+- 应用设置的「全书默认排版」与书内「全书阅读默认」共用 `atha.reader.application.v1`。应用设置只修改字号、字体、行距和亮度；每次从当前记录合并单项，写入失败保留已保存值。确认恢复将同一记录（含书页主题）还原至初始值；应用外观、单书偏好及定位不受影响。书页主题的单独选择和本书覆盖仍在书内；
 - Tauri `lib.rs` 组合状态、窗口、protocol、lifecycle、固定字段平台日志与 command 注册，并暂时保留 library、telemetry 与 protocol adapter；书架 command 只向可信壳暴露受限书目、`prepared` 和封面布尔状态，不返回源路径或内容，导入在 blocking worker 复用打开流程完成首次准备；同一资料库根路由上的 picker command 更换或恢复自定义封面。`message_commands` adapter 的写入与书内查询仍要求阅读路由，跨书搜索与历史捕获只允许资料库根路由；兼容 `message_maintenance` 和完整资料库 `local_data_maintenance` 也只接受资料库根路由。动态 `atha-book` 在共享读锁内读取当前书根，不再逐资源深拷贝，独立 `atha-cover` 以 `no-store` 只读提供当前内置或自定义封面；阅读器遥测复用后端白名单解析和共享 diagnostics，reader failure 额外携带固定阶段；官方日志插件只持久化 `atha::` target 的启动、书架、消息或本地数据内部存储故障、reader 首稳 / ready / failure 和 protocol 5xx 固定字段事件，1 MiB 轮转并保留三份，不记录路径、书籍、查询、浏览器状态或消息内容；预期输入、并发和安全拒绝保持静默；专项检查精确核对 handler 注册与 permission；
 
 ### Linux Tauri 目标

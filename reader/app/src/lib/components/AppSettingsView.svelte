@@ -3,6 +3,7 @@
     ArrowLeft,
     BookMarked,
     BookOpen,
+    Check,
     ChevronRight,
     Database,
     Download,
@@ -27,6 +28,7 @@
     exportFullLocalDataBackup,
     getAppTheme,
     getDictionaryPreferences,
+    getGlobalReaderDefaults,
     importOfflineDictionary,
     listOfflineDictionaries,
     readLocalStorageUsage,
@@ -34,9 +36,11 @@
     resetGlobalReaderDefaults,
     restoreFullLocalDataBackup,
     saveDictionaryFontScale,
+    saveGlobalReaderTypography,
     setAppTheme,
   } from "../data/library-adapter.ts";
   import { registerBackHandler } from "../data/back-stack.ts";
+  import { DEFAULT_APPLICATION_PREFS, readerTypography, type ReaderTypography } from "../data/reader-application-preferences.ts";
   import { isTauriRuntime } from "../data/runtime.ts";
   import {
     uiPrefs,
@@ -50,6 +54,8 @@
   let appTheme = $state<AppTheme>(getAppTheme());
   let dictionaries = $state<LocalDictionary[]>([]);
   let fontScale = $state<DictionaryFontScale>(getDictionaryPreferences().fontScale);
+  let readerDefaults = $state(getGlobalReaderDefaults());
+  let typographyError = $state("");
   let usage = $state<StorageUsage | null>(null);
   let statusMessage = $state<string | null>(null);
   let restoreInputEl = $state<HTMLInputElement | null>(null);
@@ -106,7 +112,8 @@
       items: [
         { id: "reading", label: "阅读与翻页", keywords: "控件 手势 经典 极简 书签 笔记 动效 滑动 覆盖 卷页", icon: BookOpen,
           detail: `${chromeChoices.find((opt) => opt.value === uiPrefs.state.readerChromeStyle)?.label ?? ""} · ${turnChoices.find((opt) => opt.value === pageTurnStyle)?.label ?? ""}` },
-        { id: "typography", label: "全书默认排版", keywords: "全书阅读默认 排版 字号 行距 亮度 恢复 重置", icon: Type, detail: "恢复默认" },
+        { id: "typography", label: "全书默认排版", keywords: "全书阅读默认 排版 字号 字体 行距 行间密度 亮度 恢复 重置", icon: Type,
+          detail: readerDefaults ? `${readerDefaults.fontSize} px` : "" },
       ],
     },
     {
@@ -136,6 +143,11 @@
 
   async function showSection(item: Section) {
     if (!wide) indexScroll = window.scrollY;
+    if (item === "typography") {
+      readerDefaults = getGlobalReaderDefaults();
+      typographyError = "";
+    }
+    if (item === "storage" && usage === null) void refreshUsage();
     section = item;
     if (wide) return;
     lastSection = item;
@@ -173,9 +185,13 @@
     }, 2800);
   }
 
+  async function refreshUsage() {
+    usage = await readLocalStorageUsage().catch(() => null);
+  }
+
   async function refreshAll() {
     dictionaries = await listOfflineDictionaries();
-    usage = await readLocalStorageUsage();
+    await refreshUsage();
   }
 
   onMount(() => {
@@ -247,9 +263,43 @@
     }
   }
 
+  function saveTypography<K extends keyof ReaderTypography>(field: K, value: ReaderTypography[K]): boolean {
+    const saved = saveGlobalReaderTypography(field, value);
+    statusMessage = null;
+    if (!saved) {
+      typographyError = "排版未保存，请重试。";
+      return false;
+    }
+    readerDefaults = saved;
+    typographyError = "";
+    return true;
+  }
+
+  function changeTypographyRange(field: "fontSize" | "brightness", input: HTMLInputElement) {
+    if (!saveTypography(field, input.valueAsNumber) && readerDefaults) {
+      input.valueAsNumber = readerDefaults[field];
+    }
+  }
+
+  function changeTypographyChoice<K extends "fontFamily" | "density">(
+    field: K, value: ReaderTypography[K], input: HTMLInputElement,
+  ) {
+    if (saveTypography(field, value)) return;
+    // The browser has already unchecked the previous radio before change fires.
+    for (const option of input.closest("fieldset")!.querySelectorAll<HTMLInputElement>("input")) {
+      option.checked = option.value === readerDefaults?.[field];
+    }
+  }
+
   function executeResetDefaults() {
-    const ok = resetGlobalReaderDefaults();
-    notify(ok ? "已恢复全书阅读默认排版" : "恢复默认失败");
+    if (resetGlobalReaderDefaults()) {
+      readerDefaults = { ...DEFAULT_APPLICATION_PREFS };
+      typographyError = "";
+      notify("已恢复全书阅读默认排版");
+    } else {
+      statusMessage = null;
+      typographyError = "恢复默认失败，请重试。";
+    }
   }
 
   async function handleBackup() {
@@ -281,7 +331,10 @@
     try {
       const res = await restoreFullLocalDataBackup(pendingRestoreFile);
       notify(res.label);
-      if (res.ok) await refreshAll().catch(() => { usage = null; });
+      if (res.ok) {
+        readerDefaults = getGlobalReaderDefaults();
+        await refreshAll().catch(() => { usage = null; });
+      }
     } catch (error) {
       notify(error === "invalid-local-data-backup"
         ? "备份文件无效，未恢复资料库。"
@@ -309,6 +362,44 @@
     ];
   });
 </script>
+
+{#snippet typographyRange(field: "fontSize" | "brightness", label: string, unit: string, value: number)}
+  <div class="typography-range app-field-focus">
+    <div class="typography-range-head">
+      <label for={`app-typography-${field}`}>{label}</label>
+      <span class="typography-value tabular" aria-hidden="true">{value}{unit}</span>
+    </div>
+    <input
+      id={`app-typography-${field}`}
+      type="range"
+      {...readerTypography[field]}
+      {value}
+      aria-valuetext={`${value}${unit}`}
+      onchange={(event) => changeTypographyRange(field, event.currentTarget)}
+    />
+  </div>
+{/snippet}
+
+{#snippet typographyChoices<K extends "fontFamily" | "density">(field: K, label: string, value: ReaderTypography[K])}
+  <fieldset class="preference-options">
+    <legend>{label}</legend>
+    <div class="choice-row">
+      {#each readerTypography[field] as option (option.value)}
+        <label class="preference-choice typography-choice app-field-focus">
+          <input
+            type="radio"
+            name={`app-typography-${field}`}
+            value={option.value}
+            checked={option.value === value}
+            onchange={(event) => changeTypographyChoice(field, option.value as ReaderTypography[K], event.currentTarget)}
+          />
+          <span class="typography-choice-mark" aria-hidden="true"><Check size={14} /></span>
+          {option.label}
+        </label>
+      {/each}
+    </div>
+  </fieldset>
+{/snippet}
 
 <svelte:window bind:innerWidth={width} />
 
@@ -489,17 +580,28 @@
           </section>
 
         {:else if section === "typography"}
-          <section class="settings-block">
+          <section class="settings-block typography-block">
             <div class="block-head">
-              <h2 id="current-setting-heading">全书阅读默认</h2>
-              <span class="scope-tag">作用域：所有未单独覆盖的书籍</span>
+              <h2 id="current-setting-heading">全书默认排版</h2>
+              <span class="scope-tag">全书共用</span>
             </div>
+            {#if readerDefaults}
+              <div class="preference-rows typography-preferences">
+                {@render typographyRange("fontSize", "页面字号", " px", readerDefaults.fontSize)}
+                {@render typographyChoices("fontFamily", "正文字体", readerDefaults.fontFamily)}
+                {@render typographyChoices("density", "行距", readerDefaults.density)}
+                {@render typographyRange("brightness", "画面亮度", "%", readerDefaults.brightness)}
+              </div>
+            {:else}
+              <p class="block-desc">无法读取全书默认排版。请重新打开此项设置。</p>
+            {/if}
+            <div class="typography-status" role="status">{typographyError}</div>
             <div class="action-surface">
               <div class="action-info">
                 <div class="action-title">恢复全书阅读默认排版</div>
                 <div class="action-sub">将阅读主题、亮度、字号（19px）、字体与行距还原至出厂基线；各书的独立覆盖不受影响。</div>
               </div>
-              <button type="button" class="pill-btn" onclick={() => (confirmResetOpen = true)}>
+              <button type="button" class="pill-btn typography-reset" onclick={() => (confirmResetOpen = true)}>
                 <RotateCcw size={15} />
                 <span>恢复默认</span>
               </button>
@@ -812,7 +914,7 @@
     box-shadow: var(--shadow-xs);
   }
 
-  .preference-rows label {
+  .preference-rows > label {
     min-height: 44px;
     display: flex;
     align-items: center;
@@ -845,17 +947,72 @@
     font-size: 14px;
   }
 
-  .preference-choice[aria-pressed="true"] {
+  .preference-choice[aria-pressed="true"],
+  .typography-choice:has(input:checked) {
     background: var(--accent-soft);
     color: var(--accent);
   }
 
-  .preference-rows input {
+  .preference-rows > label input {
     width: 22px;
     height: 22px;
     margin: 0 10px;
     accent-color: var(--accent);
   }
+
+  .typography-block { max-width: 500px; }
+  .typography-preferences { gap: 16px; }
+
+  .typography-range { border-radius: var(--radius-md); }
+
+  .typography-range-head {
+    display: flex;
+    justify-content: space-between;
+    gap: 8px;
+    font-size: 13.5px;
+    font-weight: 600;
+  }
+
+  .typography-value { color: var(--ink-secondary); }
+
+  .typography-range input {
+    display: block;
+    width: 100%;
+    height: 44px;
+    margin: 0;
+    accent-color: var(--accent);
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  .typography-choice {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding-inline: 7px;
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  @media (hover: hover) {
+    .typography-choice:hover:not(:has(input:checked)) { background: var(--bg-well-hover); }
+  }
+
+  .typography-choice:active:has(input) { background: var(--press-fill); }
+
+  .typography-choice input {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    clip-path: inset(50%);
+  }
+
+  .typography-choice-mark { display: flex; visibility: hidden; }
+  .typography-choice:has(input:checked) .typography-choice-mark { visibility: visible; }
+
+  .typography-status { color: var(--danger); font-size: 14px; }
+  .typography-status:empty { position: absolute; }
+  .typography-reset { min-height: 44px; }
 
   .preference-hint {
     margin: -4px 0 8px;

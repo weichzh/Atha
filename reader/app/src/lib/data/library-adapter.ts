@@ -362,6 +362,11 @@ export function resetGlobalReaderDefaults(): boolean {
   return resetReaderApplicationPreferences();
 }
 
+export {
+  readReaderApplicationPreferences as getGlobalReaderDefaults,
+  updateReaderApplicationTypography as saveGlobalReaderTypography,
+} from "../../library.ts";
+
 export async function listOfflineDictionaries(): Promise<LocalDictionary[]> {
   if (isTauriRuntime() && dictionaryAvailable) {
     return tauriListDictionaries();

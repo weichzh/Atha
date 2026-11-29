@@ -31,7 +31,8 @@ import type {
   TocEntry,
 } from "../types.ts";
 import { ensureKernelGlobals } from "./kernel-globals.ts";
-import { createReaderPreferences, DEFAULT_APPLICATION_PREFS, DEFAULT_BOOK_PREFS } from "./preferences.ts";
+import { DEFAULT_APPLICATION_PREFS } from "../data/reader-application-preferences.ts";
+import { createReaderPreferences, DEFAULT_BOOK_PREFS } from "./preferences.ts";
 
 export interface ReaderEngineCallbacks {
   getPageTurnStage?: () => Pick<PageTurnStage, "preview" | "commit" | "captureNativeSpread" | "cancel" | "stop"> | undefined;
