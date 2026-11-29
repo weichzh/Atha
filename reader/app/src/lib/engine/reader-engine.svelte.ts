@@ -16,6 +16,7 @@ import type { ReadingMemoryTarget } from "../../library.ts";
 import type { ConversationView, RichTextInput, SourceAnchorInput, SourceSnapshotInput } from "../../messages.ts";
 import bookReaderCssUrl from "../../styles/book-reader.css?url";
 import bookThemeCssUrl from "../../styles/book-theme.css?url";
+import { ANNOTATION_HIGHLIGHT_CSS } from "./annotation-highlight-style.ts";
 import type PageTurnStage from "../components/PageTurnStage.svelte";
 import { copyAppText } from "../data/desktop-clipboard.ts";
 import { uiPrefs } from "../data/ui-prefs.svelte.ts";
@@ -631,6 +632,11 @@ export class ReaderEngine {
         void this.navigation.resize(anchor.offset, this.session.snapshot().currentIndex, anchor.pageIndex, anchor.scrollTop);
       },
     });
+
+    // Presentation only: this style stays out of the captured reader stylesheet.
+    const highlightStyle = document.createElement("style");
+    highlightStyle.textContent = ANNOTATION_HIGHLIGHT_CSS;
+    this.content.book.before(highlightStyle);
 
     this.prefController = createReaderPreferences({
       content: this.content,

@@ -21,8 +21,8 @@ const chapter = `<html xmlns="http://www.w3.org/1999/xhtml"><body>
   ${Array.from({ length: 60 }, (_, i) => `<p>Public fixture, paragraph ${i + 1}. Each next page keeps its own reading position.</p>`).join("")}
 </body></html>`;
 
-const open = async page => {
-  await page.locator('[data-shelf-area="catalog"]').first().click();
+const open = async (page, index = 0) => {
+  await page.locator('[data-shelf-area="catalog"]').nth(index).click();
   await page.waitForFunction(() => document.documentElement.dataset.status === "pass" &&
     document.querySelector(".reader-root")?.dataset.screenReady === "true" &&
     !document.querySelector(".opening-cover,.opening-back"));
@@ -63,17 +63,67 @@ const readMark = (page, name = "atha-highlights") => page.evaluate(name =>
     parent: range.startContainer.parentElement?.id,
   })), name);
 const stored = page => page.evaluate(() => JSON.parse(localStorage.getItem("atha.demo.messages.v1")).conversations);
+const uiKey = "atha.ui.prefs.v1";
+const warmNight = process.env.ATHA_HIGHLIGHT_WARM_DARK === "1";
+const progress = page => page.evaluate(() => {
+  window.__athaFlushOnExit();
+  return Object.fromEntries(Object.keys(localStorage)
+    .filter(key => key.startsWith("atha.reader.progress."))
+    .map(key => [key, JSON.parse(localStorage.getItem(key)).locator]));
+});
+
+async function expectPaint(page, plain, painted, rgb, alpha) {
+  // Use actual RGBA screenshot pixels. The most frequent RGB is the
+  // background between glyphs inside this tightly cropped text range.
+  const [base, actual] = await page.evaluate(async images => Promise.all(images.map(async image => {
+    const bitmap = await createImageBitmap(await (await fetch(`data:image/png;base64,${image}`)).blob());
+    const canvas = document.createElement("canvas");
+    canvas.width = bitmap.width;
+    canvas.height = bitmap.height;
+    const context = canvas.getContext("2d");
+    context.drawImage(bitmap, 0, 0);
+    const pixels = context.getImageData(0, 0, canvas.width, canvas.height).data;
+    const counts = new Map();
+    let mostFrequent, max = 0;
+    for (let i = 0; i < pixels.length; i += 4) {
+      const key = pixels[i] * 65536 + pixels[i + 1] * 256 + pixels[i + 2];
+      const count = (counts.get(key) ?? 0) + 1;
+      counts.set(key, count);
+      if (count > max) {
+        [mostFrequent, max] = [key, count];
+      }
+    }
+    return [mostFrequent >> 16, (mostFrequent >> 8) & 255, mostFrequent & 255];
+  })), [plain, painted].map(bytes => bytes.toString("base64")));
+  const expected = rgb.map((component, i) => Math.round(component * alpha + base[i] * (1 - alpha)));
+  assert.ok(actual.every((component, i) => Math.abs(component - expected[i]) <= 2),
+    `visible range background ${actual}, expected ${expected} over ${base}`);
+}
+
+const openSettings = async (page, chromeOpen = false) => {
+  if (!chromeOpen) await page.keyboard.press("h");
+  await button(page, "排版与主题设置").click();
+  return page.getByRole("dialog", { name: "阅读排版设置" });
+};
+const closeSettings = async (page, settings) => {
+  const closeButton = settings.getByRole("button", { name: /^(关闭设置|收起排版设置)$/ });
+  await closeButton.click();
+  await settings.waitFor({ state: "hidden" });
+  await page.keyboard.press("h");
+};
+const choice = (settings, name) => settings.getByRole("radio", { name, exact: true });
+
 
 let browser;
 try {
   browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH });
   const page = await browser.newPage({
-    viewport: { width: 390, height: 780 }, deviceScaleFactor: 2, colorScheme: "light", reducedMotion: "reduce",
+    viewport: { width: 390, height: 780 }, deviceScaleFactor: 2, colorScheme: "light", reducedMotion: "reduce", hasTouch: true,
   });
   const errors = [];
   page.setDefaultTimeout(6500);
   page.on("pageerror", error => errors.push(error.message));
-  await page.addInitScript(() => {
+  await page.addInitScript(uiKey => {
     // Retain a test-only handle without changing the real closed ShadowRoot.
     const attach = Element.prototype.attachShadow;
     Element.prototype.attachShadow = function (options) {
@@ -81,12 +131,13 @@ try {
       if (this.classList.contains("reader-content-host")) window.annotationFixtureBook = root;
       return root;
     };
+    if (!localStorage.getItem(uiKey)) localStorage.setItem(uiKey, JSON.stringify({ shelfMobileColumns: 3 }));
     if (!localStorage.getItem("atha.demo.messages.v1")) {
       localStorage.setItem("atha.demo.messages.v1", JSON.stringify({
         editions: {}, conversations: [], revisions: {}, captures: {},
       }));
     }
-  });
+  }, uiKey);
   await page.route("**/demo/ch1.xhtml", route => route.fulfill({
     contentType: "application/xhtml+xml", body: chapter,
   }));
@@ -151,6 +202,102 @@ try {
   await page.screenshot({ path: fileURLToPath(new URL(prefix + "-stored-menu.png", artifacts)) });
   await back(page);
 
+  const pageLabel = await sectionPage().textContent();
+  const savedProgress = await progress(page);
+  assert.ok(Object.keys(savedProgress).length > 0);
+  const noteData = await page.evaluate(() => localStorage.getItem("atha.demo.messages.v1"));
+  const otherRoles = [
+    ["atha-annotations", "#copy", [168, 68, 44], 0.16],
+    ["atha-active-annotation", "#cross-start", [168, 68, 44], 0.30],
+    ["atha-search", "#cross-end", [56, 130, 196], 0.28],
+  ];
+  // Isolate the existing named paint roles on adjacent text with no overlays.
+  // The release app above already exercised the real thread and source-return actions.
+  const plainRoles = await Promise.all(otherRoles.map(([, id]) => sample(page, id)));
+  await page.evaluate(roles => {
+    window.markBeforeRestyle = [...CSS.highlights.get("atha-highlights")][0];
+    for (const [name, id] of roles) {
+      const range = document.createRange();
+      range.selectNodeContents(window.annotationFixtureBook.querySelector(id).firstChild);
+      CSS.highlights.set(name, new Highlight(range));
+    }
+  }, otherRoles);
+  const paintedRoles = [];
+  for (const [index, [, id, rgb, alpha]] of otherRoles.entries()) {
+    const painted = await sample(page, id);
+    await expectPaint(page, plainRoles[index], painted, rgb, alpha);
+    paintedRoles.push(painted);
+  }
+  const styleSettings = await openSettings(page);
+  const warmYellow = choice(styleSettings, "暖黄");
+  await warmYellow.waitFor();
+  assert.ok(await warmYellow.isChecked(), "legacy preferences retain the historical default");
+  assert.ok(await choice(styleSettings, "柔和").isChecked());
+  await expectPaint(page, before, marked, [217, 155, 67], 0.26);
+  await warmYellow.focus();
+  await page.keyboard.press("ArrowRight");
+  assert.ok(await choice(styleSettings, "青绿").isChecked());
+  const clear = choice(styleSettings, "清晰");
+  const target = await clear.boundingBox();
+  assert.ok(target.width >= 44 && target.height >= 44);
+  await styleSettings.screenshot({ path: fileURLToPath(new URL(prefix + "-style-light-narrow.png", artifacts)) });
+  await closeSettings(page, styleSettings);
+  const tealSoft = await sample(page, "#target");
+  await expectPaint(page, before, tealSoft, [47, 161, 128], 0.25);
+
+  await openSettings(page);
+  await clear.tap();
+  assert.ok(await clear.isChecked());
+  await page.evaluate(uiKey => {
+    const persist = Storage.prototype.setItem;
+    Storage.prototype.setItem = function(key, data) {
+      if (key === uiKey) throw new DOMException("fixture write failure", "QuotaExceededError");
+      return persist.call(this, key, data);
+    };
+    window.restoreStyleStorage = () => { Storage.prototype.setItem = persist; };
+  }, uiKey);
+  await choice(styleSettings, "青绿").focus();
+  await page.keyboard.press("ArrowRight");
+  await styleSettings.getByRole("alert").getByText("未能保存高亮样式，仍使用原样式。请重试。").waitFor();
+  assert.ok(await choice(styleSettings, "青绿").isChecked());
+  assert.equal(await choice(styleSettings, "蓝色").isChecked(), false);
+  await closeSettings(page, styleSettings);
+  const tealClear = await sample(page, "#target", prefix + "-mark-teal-clear");
+  await expectPaint(page, before, tealClear, [47, 161, 128], 0.43);
+  assert.ok(neighbor.equals(await sample(page, "#decoy")));
+  assert.equal(await sectionPage().textContent(), pageLabel);
+  assert.deepEqual(await progress(page), savedProgress);
+  assert.equal(await page.evaluate(() => [...CSS.highlights.get("atha-highlights")][0] === window.markBeforeRestyle), true);
+  assert.equal(await page.evaluate(() => localStorage.getItem("atha.demo.messages.v1")), noteData);
+  for (const [index, [name, id]] of otherRoles.entries()) {
+    assert.ok(paintedRoles[index].equals(await sample(page, id)), `${name} keeps its original paint`);
+  }
+  await page.evaluate(() => window.restoreStyleStorage());
+  await openSettings(page);
+  await choice(styleSettings, "蓝色").click();
+  await closeSettings(page, styleSettings);
+  await expectPaint(page, before, await sample(page, "#target"), [106, 117, 219], 0.42);
+  await openSettings(page);
+  await choice(styleSettings, "青绿").click();
+  await closeSettings(page, styleSettings);
+
+  await close(page);
+  await page.setViewportSize({ width: 1320, height: 804 });
+  await page.emulateMedia({ colorScheme: "dark" });
+  await open(page, 1);
+  await page.waitForSelector('.reader-root[data-app-theme="dark"]');
+  await openSettings(page);
+  assert.ok(await choice(styleSettings, "青绿").isChecked(), "preference is shared across books");
+  assert.ok(await clear.isChecked());
+  await styleSettings.screenshot({ path: fileURLToPath(new URL(prefix + "-style-dark-wide.png", artifacts)) });
+  await closeSettings(page, styleSettings);
+  await close(page);
+  await page.emulateMedia({ colorScheme: "light" });
+  await page.setViewportSize({ width: 390, height: 780 });
+  await page.reload();
+  await open(page);
+  assert.ok(tealClear.equals(await sample(page, "#target")), "persisted preference paints after a full reload");
+
   // Reflow into a desktop spread, then change mode/theme and let the native scrollport move.
   await page.setViewportSize({ width: 1320, height: 804 });
   await page.waitForSelector(".reader[data-reader-spread]");
@@ -177,6 +324,10 @@ try {
   assert.ok((await textBox(page, "#target")).y < 0);
   await page.mouse.wheel(0, -1200);
   await page.waitForFunction(() => document.querySelector(".reader").scrollTop === 0);
+  if (warmNight) {
+    assert.equal(await page.locator(".reader-root").getAttribute("data-reader-theme"), "warm-dark");
+    assert.equal(await page.evaluate(() => window.annotationFixtureBook.querySelector(".book").dataset.themePalette), "warm-dark");
+  }
   const dark = await sample(page, "#target", prefix + "-mark-dark");
   await clickText(page, "#target");
   await assertStoredActions(page);
@@ -193,8 +344,7 @@ try {
   await page.getByRole("status").getByText("已删除标注与对话").waitFor();
   await capsule(page).waitFor({ state: "hidden" });
   assert.deepEqual(await readMark(page), []);
-  assert.ok(!dark.equals(await sample(page, "#target", prefix + "-mark-deleted")),
-    "dark continuous view must paint the same stored mark, then clear it");
+  await expectPaint(page, await sample(page, "#target", prefix + "-mark-deleted"), dark, [81, 193, 153], 0.38);
   assert.ok((await stored(page))[0].messages[0].deleted);
 
   await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
@@ -235,12 +385,27 @@ try {
   }, saved);
   await open(page);
   assert.deepEqual(await readMark(page), [], "never mark the first identical string by default");
+  await close(page);
+  await page.evaluate(uiKey => localStorage.setItem(uiKey, JSON.stringify({
+    shelfMobileColumns: 3, annotationHighlightColor: "blue; color:red", annotationHighlightStrength: ["clear"],
+  })), uiKey);
+  await page.reload();
+  await open(page);
+  await openSettings(page);
+  assert.ok(await warmYellow.isChecked(), "unrecognized values fall back to the default color");
+  assert.ok(await choice(styleSettings, "柔和").isChecked(), "unrecognized values fall back to soft");
+  await closeSettings(page, styleSettings);
 
   // Reset the public demo to test a new paginated book with a cross-paragraph mark.
   await page.evaluate(() => localStorage.clear());
   await page.setViewportSize({ width: 390, height: 780 });
   await page.goto(base);
   await open(page);
+  await openSettings(page);
+  await choice(styleSettings, "青绿").click();
+  await clear.click();
+  await closeSettings(page, styleSettings);
+  const plainNew = await sample(page, "#cross-middle");
   const start = await textBox(page, "#cross-start");
   const end = await textBox(page, "#cross-end");
   const selectAcrossParagraphs = async () => {
@@ -261,9 +426,11 @@ try {
   await button(page, "关闭笔记工作区").click();
   await page.locator(".workspace-overlay").waitFor({ state: "hidden" });
   await selectAcrossParagraphs();
+  assert.ok(!plainNew.equals(await sample(page, "#cross-middle")), "native selection still paints");
   await button(capsule(page), "标注").click();
   await capsule(page).waitFor({ state: "hidden" });
   await page.waitForFunction(() => [...(CSS.highlights.get("atha-highlights") ?? [])].length === 1);
+  await expectPaint(page, plainNew, await sample(page, "#cross-middle"), [47, 161, 128], 0.43);
   await clickText(page, "#cross-middle");
   await assertStoredActions(page);
   await back(page);
@@ -275,6 +442,8 @@ try {
   await page.mouse.click(gapX, middle.y + middle.height / 2);
   await sectionPage().getByText(/^本节 2\//).waitFor();
   assert.equal(await capsule(page).count(), 0, "only painted text should claim the tap");
+
+  console.log(`${prefix}${warmNight ? " / 暖暗" : ""}：纯标注像素、样式选择、保存失败回退、跨书和重载通过。`);
 
   assert.deepEqual(errors, []);
   console.log(`${prefix}：纯标注、清除选区后像素、精确 Range、翻页、重开、回跳、对页、暗色滚动和删除通过。`);

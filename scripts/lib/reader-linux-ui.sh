@@ -1058,6 +1058,59 @@ return {copied: document.querySelector(".reader-toast")?.textContent?.trim() ===
     die 'native clipboard did not contain the exact selected text'
 }
 
+verify_annotation_highlight_style() {
+  local match_args action before after reopened
+  set_window_size 360 760
+  select_original_source
+  match_args=$(jq -cn --arg anchor "$original_source_anchor" '[["atha-highlights"],$anchor]')
+  action=$(execute_sync '
+return [...document.querySelectorAll(".selection-capsule button")].find(el =>
+  (el.getAttribute("aria-label") ?? el.textContent.trim()) === "标注") ?? null;' |
+    jq -er '.["element-6066-11e4-a52e-4f735466cecf"]') || die 'could not find the annotation action'
+  webdriver_click_element_ref "$action" || die 'could not save the original EPUB annotation'
+  wait_for_script 'return {cleared: !document.querySelector(".selection-capsule")};' \
+    '.cleared' 'selection was not cleared' >/dev/null
+  # Search was used to find the text; a reload removes its temporary blue
+  # highlight so the screenshots measure the stored annotation alone.
+  webdriver_value POST "/session/$session_id/refresh" '{}' >/dev/null
+  reader_ready
+  before=$(wait_for_script "$reader_highlight_script" "$visible_source_highlight" 'default annotation was not visible' "$match_args")
+  capture_public_ui annotation-default
+
+  reader_chrome keyboard
+  webdriver_click_element 'button[aria-label="排版与主题设置"]' || die 'could not open reading settings'
+  click_label '.highlight-choice' '青绿'
+  click_label '.highlight-choice' '清晰'
+  wait_for_script 'return {style: document.querySelector(".reader-content-host")?.dataset.annotationHighlight};' \
+    '.style == "teal-clear"' 'annotation style did not apply' >/dev/null
+  webdriver_click_element '.reader-settings-dialog :is([aria-label="关闭设置"], [aria-label="收起排版设置"])' ||
+    die 'could not close reading settings'
+  wait_for_script 'return {closed: !document.querySelector(".reader-settings-dialog")};' \
+    '.closed' 'reading settings did not close' >/dev/null
+  if [[ $(execute_sync 'return Boolean(document.querySelector(".reader-controls"));') == true ]]; then
+    webdriver_key h || die 'could not return to the running page footer'
+  fi
+  wait_for_script "$reader_position_script" "$valid_reader_position" 'running page position was not restored' >/dev/null
+  after=$(wait_for_script "$reader_highlight_script" "$visible_source_highlight" 'restyled annotation was not visible' "$match_args")
+  same_reader_position "$original_source_position" "$(execute_sync "$reader_position_script")" ||
+    die 'restyling an annotation changed the reading position'
+  capture_public_ui annotation-teal
+
+  webdriver_value POST "/session/$session_id/refresh" '{}' >/dev/null
+  reader_ready
+  reopened=$(wait_for_script "$reader_highlight_script" "$visible_source_highlight" 'annotation was not visible after reopen' "$match_args")
+  wait_for_script 'return {style: document.querySelector(".reader-content-host")?.dataset.annotationHighlight};' \
+    '.style == "teal-clear"' 'annotation style did not survive reopen' >/dev/null
+  same_reader_position "$original_source_position" "$(execute_sync "$reader_position_script")" ||
+    die 'reopen did not restore the annotation position'
+  capture_public_ui annotation-reopened
+  annotation_highlight_evidence=$(jq -cn --arg dir "$repo_root/artifacts/local/reader-linux-ui/$unit" \
+    --argjson before "$before" --argjson after "$after" --argjson reopened "$reopened" \
+    '{positionUnchanged:true,style:"teal-clear",imageDir:$dir,
+      before:($before|{rects,width,height}),after:($after|{rects,width,height}),
+      reopened:($reopened|{rects,width,height})}')
+}
+
 verify_authoring_cycle() {
   local marker reply edition section quote source_position restored before_quote
   local anchor_json note_args row width height jump viewports='[]' wrong_page_rejected=false
