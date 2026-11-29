@@ -841,7 +841,7 @@ async function start() {
     });
   }
   navigation.bindControls();
-  pagination.bindResize(() => navigation.resize());
+  pagination.bindResize(() => navigation.resizeFromViewport());
   await annotations.restore();
   await readerState.restore();
   readerState.bind();

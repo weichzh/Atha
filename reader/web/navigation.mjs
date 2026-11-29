@@ -515,6 +515,8 @@ export function createNavigation({
         null,
         canResizeViewport,
       ),
+    resizeFromViewport: () =>
+      run(() => resizeViewport(), null, () => canResizeViewport() && !pagination.isViewportLayoutCurrent()),
     setFontSize: (value) => run(() => setFontSize(value)),
     setPreferences: (scope, patch) => run(() => setPreferences(scope, patch)),
     snapshot,

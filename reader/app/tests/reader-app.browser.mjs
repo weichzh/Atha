@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import { preview as startPreview } from "vite";
 import { verifyMemorySourceFilter } from "./memory-source-filter.browser.mjs";
 import { verifyConversationEditor } from "./conversation-editor.browser.mjs";
-import { verifyReadingMemoryJump, verifyReaderWorkspaceNavigation } from "./reader-workspace-navigation.browser.mjs";
+import { verifyReadingMemoryJump, verifyReaderViewportRelayout, verifyReaderWorkspaceNavigation } from "./reader-workspace-navigation.browser.mjs";
 
 import { verifyMemoryPage, verifyMemorySnapshotImage } from "./memory-page.browser.mjs";
 
@@ -1009,6 +1009,7 @@ async function run() {
   const shelfEntryOnly = process.argv.includes("--shelf-entry");
   const memoryOnly = process.argv.includes("--memory");
   const rootToolbarsOnly = process.argv.includes("--root-toolbars");
+  const readerWorkspaceOnly = process.argv.includes("--reader-workspace");
   await fs.mkdir(screenshotDir, { recursive: true });
 
   // 1. Verify production dist/index.html has zero inline scripts (CSP compliance)
@@ -1045,13 +1046,16 @@ async function run() {
       return;
     }
 
-    if (process.argv.includes("--reader-workspace")) {
+    if (readerWorkspaceOnly) {
+      await verifyReaderViewportRelayout(browser, previewUrl);
       await verifyReaderWorkspaceNavigation(browser, previewUrl);
+      console.log("Reader workspace: viewport relayout and original-passage navigation passed");
       return;
     }
 
     if (!shelfEntryOnly) {
       await verifyReadingMemoryRecent(browser, previewUrl);
+      await verifyReaderViewportRelayout(browser, previewUrl);
       await verifyReaderWorkspaceNavigation(browser, previewUrl);
       await verifyConversationEditor(browser, previewUrl, screenshotDir);
     }
