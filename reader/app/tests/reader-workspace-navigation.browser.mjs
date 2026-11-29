@@ -73,7 +73,8 @@ async function verifyAtWidth(browser, url, width, height, threePanes, verifyRetu
     }, { quote, note, offset, progressKey });
 
     await page.getByRole("searchbox", { name: "搜索笔记与回复" }).fill(note);
-    await page.locator(".hit-row").filter({ hasText: note }).getByRole("button", { name: "跳回原书" }).click();
+    await page.locator(".hit-row").filter({ hasText: note }).getByRole("button", { name: /^查看记忆/ }).click();
+    await page.getByRole("dialog").getByRole("button", { name: /跳回原书/ }).click();
     await page.waitForSelector(".reader-root[data-screen-ready=true] .pane-c");
     await thread.getByText(quote, { exact: true }).waitFor();
     const newReply = `${note}，我在退潮时确认了第二次。`;
@@ -188,6 +189,48 @@ export async function verifyReaderWorkspaceNavigation(browser, url) {
 }
 
 // The memory slice reuses the real original-passage assertion at one target width.
-export function verifyReadingMemoryJump(browser, url) {
-  return verifyAtWidth(browser, url, 360, 713, false, true);
+export async function verifyReadingMemoryJump(browser, url) {
+  await verifyAtWidth(browser, url, 360, 713, false, true);
+
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+  const staleNote = "分章变更后原锚不可定位";
+  const archived = "已保存的原始引文";
+  try {
+    await page.goto(url);
+    await page.getByRole("tab", { name: "记忆" }).click();
+    await page.locator(".hit-open").first().waitFor();
+    const editionId = await page.evaluate(({ staleNote, archived, progressKey }) => {
+      const key = "atha.demo.messages.v1";
+      const store = JSON.parse(localStorage.getItem(key));
+      const conv = store.conversations[0];
+      const root = conv.messages[0];
+      const locator = JSON.parse(root.source.canonicalLocator);
+      locator.start.section = locator.end.section = "no-such-section";
+      root.source.canonicalLocator = JSON.stringify(locator);
+      conv.messages[1].text = staleNote;
+      store.captures[root.id][0].snapshot.fragmentHtml = `<p>${archived}</p>`;
+      localStorage.setItem(key, JSON.stringify(store));
+      localStorage.removeItem(progressKey);
+      return conv.editionId;
+    }, { staleNote, archived, progressKey });
+    const search = page.getByRole("searchbox", { name: "搜索笔记与回复" });
+    await search.fill(staleNote);
+    const entry = page.locator(".hit-row").filter({ hasText: staleNote }).getByRole("button", { name: /^查看记忆/ });
+    await entry.click();
+    await page.getByRole("dialog").getByRole("button", { name: /跳回原书/ }).click();
+    const reader = page.locator(".reader-root[data-screen-ready=true]");
+    await reader.getByText("未找到原文位置，可返回记忆查看历史快照").waitFor();
+    assert.equal(new URL(page.url()).searchParams.get("version"), editionId);
+    assert.equal(await reader.locator(".pane-c").count(), 0, "a fallback page must not imply source resolution");
+
+    assert.equal(await page.evaluate(() => window.__athaHandleBack()), true);
+    await entry.waitFor();
+    assert.equal(await search.inputValue(), staleNote);
+    await entry.click();
+    await page.getByRole("button", { name: "更多操作" }).click();
+    await page.getByRole("menuitem", { name: "历史快照" }).click();
+    await page.getByRole("dialog", { name: "原文历史快照" }).getByText(archived).waitFor();
+  } finally {
+    await page.close();
+  }
 }

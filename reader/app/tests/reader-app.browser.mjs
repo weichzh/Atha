@@ -7,7 +7,7 @@ import { preview as startPreview } from "vite";
 import { verifyConversationEditor } from "./conversation-editor.browser.mjs";
 import { verifyReadingMemoryJump, verifyReaderWorkspaceNavigation } from "./reader-workspace-navigation.browser.mjs";
 
-import { verifyMemoryPage } from "./memory-page.browser.mjs";
+import { verifyMemoryPage, verifyMemorySnapshotImage } from "./memory-page.browser.mjs";
 
 const require = createRequire(import.meta.url);
 const { chromium } = require("playwright");
@@ -881,7 +881,7 @@ async function verifyReadingMemoryRecent(browser, previewUrl) {
     const ready = page.locator('.memory-hits[aria-busy="false"]');
     const recentTitle = results.getByRole("heading", { name: "最近记忆片段" });
     const notes = results.locator(".hit-note");
-    const recentNotes = ["跨书检索夹具", "仅原文标注"];
+    const recentNotes = ["跨书检索夹具"];
 
     await page.goto(previewUrl);
     await tab.click();
@@ -895,7 +895,7 @@ async function verifyReadingMemoryRecent(browser, previewUrl) {
       window.dispatchEvent(new PageTransitionEvent("pagehide", { persisted: true }));
       window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true }));
     });
-    await notes.nth(1).waitFor();
+    await results.locator(".hit-open").nth(1).waitFor();
     assert.deepEqual(await notes.allTextContents(), recentNotes);
     await page.screenshot({
       path: path.join(screenshotDir, "06-memory-recent-ipc-1100.png"),
@@ -980,7 +980,7 @@ async function run() {
 
     if (memoryOnly) {
       await verifyReadingMemoryRecent(browser, previewUrl);
-      await verifyMemoryPage(browser, previewUrl, path.join(repoRoot, "artifacts/local/memory-page-selection-search"));
+      await verifyMemoryPage(browser, previewUrl, path.join(repoRoot, "artifacts/local/memory-entry-details"));
       await verifyReadingMemoryJump(browser, previewUrl);
       console.log("Memory page: query, selection, clipboard, snapshots, geometry, IME and original passage passed");
       return;
@@ -1289,7 +1289,8 @@ async function run() {
     assert.ok((await page.locator(".hit-row").count()) >= 1, "Reading Memory search should find seeded hits");
 
     // A real reply saved in the reader is visible on return without retyping the query.
-    await page.getByRole("button", { name: "跳回原书" }).first().click();
+    await page.locator(".hit-open").first().click();
+    await page.getByRole("dialog").getByRole("button", { name: /跳回原书/ }).click();
     await waitForReaderEntry(page);
     await page.waitForSelector(".pane-c");
     const latestReply = "新回复：快照读完不必重搜";
@@ -1365,30 +1366,7 @@ async function run() {
     await memorySearch.fill("快照");
     await page.locator(".memory-shell").getByText(latestReply, { exact: true }).waitFor();
 
-    // Restore an archived inline image from bytes, not from the current book or a remote URL.
-    await page.evaluate(() => {
-      const key = "atha.demo.messages.v1";
-      const store = JSON.parse(localStorage.getItem(key));
-      const bytes = Array.from(atob("R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7"), c => c.charCodeAt(0));
-      for (const entries of Object.values(store.captures)) {
-        for (const capture of entries) {
-          capture.snapshot.fragmentHtml += '<img src="Images/archived.gif" alt="历史图像">';
-          capture.snapshot.resources.push({
-            path: "Images/archived.gif", mediaType: "image/gif", contentHash: "a".repeat(64),
-            bytes, byteLength: bytes.length,
-          });
-        }
-      }
-      localStorage.setItem(key, JSON.stringify(store));
-    });
-    await page.getByRole("button", { name: "历史快照" }).first().click();
-    const archivedImage = page.locator(".snapshot-shadow-host img[alt='历史图像']").first();
-    await archivedImage.waitFor();
-    assert.ok(await archivedImage.evaluate(async (image) => {
-      await image.decode();
-      return image.naturalWidth === 1 && image.src.startsWith("blob:");
-    }));
-    await page.getByRole("button", { name: "关闭快照" }).click();
+    await verifyMemorySnapshotImage(page);
 
     // 9. App Settings (07-settings-light-1440.png)
     await page.getByRole("tab", { name: "设置" }).click();

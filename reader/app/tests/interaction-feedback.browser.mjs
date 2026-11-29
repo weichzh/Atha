@@ -111,7 +111,7 @@ async function feedback(browser, url, captures, theme) {
     await page.screenshot({ path: join(captures, `feedback-settings-${theme}.png`) });
 
     await tab(page, "记忆").click();
-    const hit = page.locator(".jump-btn").first();
+    const hit = page.locator(".hit-open").first();
     await hit.waitFor();
     await button(page, "选择记忆").click();
     const checkbox = page.getByRole("checkbox").first();
@@ -129,6 +129,7 @@ async function feedback(browser, url, captures, theme) {
     await button(page, "退出选择").click();
     // This grouped title must still resolve its original source and open the thread.
     await hit.click();
+    await page.getByRole("dialog").getByRole("button", { name: /跳回原书/ }).click();
     await page.locator(".workspace-overlay .pane-c").waitFor();
     assert.equal(new URL(page.url()).searchParams.get("version"), primary);
     const editor = page.locator(".pane-c .ProseMirror");
