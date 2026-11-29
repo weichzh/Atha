@@ -611,7 +611,11 @@
         <div class="reader" style:--pull-translation={`${Math.min(96, Math.max(0, swipeY) * 0.58)}px`}
           class:pulling={swipeY > 0} bind:this={readerEl}>
           <div class="page" bind:this={pageEl}>
-            <div class="reader-content-host" bind:this={hostEl}></div>
+            <div
+              class="reader-content-host"
+              bind:this={hostEl}
+              data-annotation-highlight={`${uiPrefs.state.annotationHighlightColor}-${uiPrefs.state.annotationHighlightStrength}`}
+            ></div>
           </div>
         </div>
       </div>

@@ -5,6 +5,7 @@
   import { prefersReducedMotion as reducedMotion } from "svelte/motion";
   import { cubicOut } from "svelte/easing";
   import { uiPrefs, type PageTurnStyle } from "../data/ui-prefs.svelte.ts";
+  import AnnotationHighlightControls from "./AnnotationHighlightControls.svelte";
   import type { ReaderEngine } from "../engine/reader-engine.svelte.ts";
   import type {
     PageMargin,
@@ -186,6 +187,8 @@
                     {/each}
                   </div>
                 </div>
+
+                <AnnotationHighlightControls />
 
                 <div class="setting-block">
                   <div class="setting-head">

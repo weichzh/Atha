@@ -113,11 +113,11 @@ R6 只提供不区分大小写的字面量搜索。查询最长 128 个 UTF-16 c
 
 `SourceAnchor` 包含 canonical range Locator、至多 4096 个 UTF-16 code unit 的原文、前后各 32 个 code unit 的上下文和原文 UTF-8 SHA-256。同版本先验证 Locator 指向的原文；版本或文本不一致时，只在原 section 中接受唯一原文命中并更新当前 Locator，零个、多个命中或缺失 section 都报告重锚失败。原始 Locator 与历史快照保持不可变。
 
-Annotations 从原生选择产生 `SourceAnchor` 与 `SourceSnapshot` 候选。当前 section 的未删除根 Message 投影为 DOM Range，供命中与 CSS Custom Highlight 共用；注册表是否可用不影响命中。原文定位不唯一时不画猜测位置。切章清理旧 Range，字号、主题与分页变化由浏览器在同一正文树上重画，不插入标记节点。高亮样式在书籍 Shadow DOM 中按书页主题指定字面颜色，避免旧 WebView 接受 Range 却未能在高亮伪元素上解析主题变量。
+Annotations 从原生选择产生 `SourceAnchor` 与 `SourceSnapshot` 候选。当前 section 的未删除根 Message 投影为 DOM Range，供命中与 CSS Custom Highlight 共用；注册表是否可用不影响命中。原文定位不唯一时不画猜测位置。切章清理旧 Range，字号、主题与分页变化由浏览器在同一正文树上重画，不插入标记节点。高亮样式在书籍 Shadow DOM 中按书页主题指定字面颜色，避免旧 WebView 接受 Range 却未能在高亮伪元素上解析主题变量。书内样式设置的暖黄、青绿、蓝色与柔和／清晰保存在当前设备的 UI 偏好，仅改变纯标注原文的底色。旧记录默认暖黄柔和；写入失败保留原样。切换由正文宿主触发原生重画，不改命中、位置、分页或 SourceSnapshot。
 
 新选区提供标注、对话、查词和复制；纯标注保存后收起选区，不打开对话。点击已有标注提供对话、查词及删除。正文中的标注短按优先于页边翻页，链接、原生选择和滑动仍沿用各自的输入规则。选区有效性由 `content.selectionRange()` 统一以真实 `Range.collapsed` 和正文归属判定，不信任厂商 WebView 可误报的 `Selection.isCollapsed`。重选不在当前标注菜单提供；消息层保留更换 Anchor 与 Snapshot、保留 Message 身份与历史的能力。重叠命中选择最近更新的一条。
 
-笔记入口负责新建、为 source-only Message 添加正文和预填编辑，并打开定位根消息的当前线程。标注笔记 dialog 与消息输入器共用 `VisualViewport` 几何；软键盘缩小可视区域时，当前输入和保存 / 发送操作保持可见。消息输入器使用最长 8000 字符的受限 Tiptap JSON，由后端派生纯文本；可视编辑与原始 Markdown 共用同一耐久事实，Markdown 无法表示的结构会保留原内容并拒绝切换。笔记列表投影所有未删除根 Message，并提供章节 / 全文筛选、本书导出和线程入口；竖屏列表与线程是同一悬浮窗口中的前后页，横屏复用同一 DOM 按 `A+B`、`B+C` 或 `A+B+C` 分栏。线程负责回复、引用、修订、关系、快照和跳回。删除写入 Message 墓碑并立即撤销正文投影。标注颜色、notebook、同步和 tombstone 压缩留待后续真实需求。
+笔记入口负责新建、为 source-only Message 添加正文和预填编辑，并打开定位根消息的当前线程。标注笔记 dialog 与消息输入器共用 `VisualViewport` 几何；软键盘缩小可视区域时，当前输入和保存 / 发送操作保持可见。消息输入器使用最长 8000 字符的受限 Tiptap JSON，由后端派生纯文本；可视编辑与原始 Markdown 共用同一耐久事实，Markdown 无法表示的结构会保留原内容并拒绝切换。笔记列表投影所有未删除根 Message，并提供章节 / 全文筛选、本书导出和线程入口；竖屏列表与线程是同一悬浮窗口中的前后页，横屏复用同一 DOM 按 `A+B`、`B+C` 或 `A+B+C` 分栏。线程负责回复、引用、修订、关系、快照和跳回。删除写入 Message 墓碑并立即撤销正文投影。逐条标注颜色、notebook、同步和 tombstone 压缩留待后续真实需求。
 
 ### 翻页输入
 
