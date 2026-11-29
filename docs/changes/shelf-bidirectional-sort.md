@@ -2,7 +2,7 @@
 
 ## Status
 
-accepted
+implemented
 
 ## Problem
 
@@ -46,9 +46,12 @@ Windows 驱动的 Chromium 夹具：在根目录用 `node --input-type=module` �
 
 ```bash
 node reader/app/tests/fixtures/shelf-sort.mjs artifacts/local/shelf-bidirectional-sort/public-books
+python3 reader/app/tests/fixtures/shelf-sort-epub.py \
+  artifacts/local/shelf-bidirectional-sort/public-books \
+  artifacts/local/shelf-bidirectional-sort/pct-epubs --series 'Atha Shelf Sort QA'
 ```
 
-以上生成浏览器种子对应的五本原创 FB2，目录需为空或不存在。按 `1.fb2` 到 `5.fb2` 逐本依次导入。手机上搜索共同系列「书架排序验收」即可只看这五本，无须清空既有书库。切清单，分别把 1、2、4 号书打开到第 8、1、1 节，若第 1 节尚未写出进度，先跳第 2 节再跳回第 1 节，返回书架后以行上实际百分比为准（每节一页时为 80%、10%、10%）。3、5 号不读，收藏 1、3 号。各项再点一次的预期：
+以上生成同一组原创 FB2 和 EPUB，目标目录需为空或不存在。PCT 系统文件选择器的 FB2 项呈禁用态，真机用 EPUB 承载相同的标题、作者与章节。按文件号依次导入，在书架搜 `Atha Shelf Sort QA`，只看这五本；ASCII 检索词可直接由设备工具输入。切清单，分别把 1、2、4 号书打开到第 8、1、1 节；若第 1 节尚未写出进度，先跳第 2 节再回第 1 节。返回书架后读实际百分比（每节一页时为 80%、10%、10%）。3、5 号不读，收藏 1、3 号。各项再点一次的预期：
 
 | 排序     | 默认（文件号） | 反向（文件号） |
 | -------- | -------------- | -------------- |
@@ -100,4 +103,6 @@ node reader/app/tests/fixtures/shelf-sort.mjs artifacts/local/shelf-bidirectiona
 
 ## Evidence And Residual Risks
 
-基线、定向命令输出、公开样书及实图位于本工作树的 `artifacts/local/shelf-bidirectional-sort/`。老筛选已退役，但不改书籍分类、收藏、读完状态或持久阅读记录。父候选需用同一组样书收真实目标证据；Linux 或 Chromium 通过不代表 PCT-AL10 / WebView2 已验。
+实测产品候选 `19e8aa02`。Linux WebKitGTK／X11 的 `--shelf` 通过收藏双向、清单、搜索、开书返回状态与 AppLog 隐私检查。PCT-AL10 Android 10／Huawei WebView 114 同签名覆盖，五本公开 EPUB 的十种实际次序全部匹配表格；未知进度两向置底。反向收藏下开书返回保留查询、清单、方向及原书焦点；从「最近在读」回到第 8 节。真机本次搜索原系列的「书架」前缀；后来补了同一夹具的 ASCII 系列选项，已验证五个 EPUB 的封装、标题、系列及各十节。Windows WebView2 未实测。旧筛选退役不改书籍分类、收藏、读完状态或持久阅读记录。
+
+基线与实测收据在本地 `artifacts/local/shelf-bidirectional-sort/`。复盘：Android 与 Linux 各构建一次，Linux 复用同一 dist；Linux 壳 6.9 秒、真壳专项 5.4 秒，Android 构建 2 分 33 秒、十种排序检查 22.7 秒。准备夹具时改用 EPUB 和 ASCII 检索词，避免文件选择器拒绝 FB2 与注入中文两类重复操作。未跑全量。
