@@ -471,6 +471,21 @@
     }
   }
 
+  function closeNotesWorkspace() {
+    pendingDraft = null;
+    focusThread = false;
+    notesMode = "closed";
+  }
+
+  async function jumpFromNotes(canonicalLocator: string) {
+    const selected = selectedRootId;
+    if (await engine.jumpToLocator(canonicalLocator) &&
+      notesMode === "thread" && selectedRootId === selected && (isCompact || hideReaderA)) {
+      closeNotesWorkspace();
+      readerShell?.focus({ preventScroll: true });
+    }
+  }
+
   function openDirectory(tab: "toc" | "bookmarks" | "search") {
     directoryTab = tab;
     directoryOpen = true;
@@ -832,11 +847,8 @@
         focusThread = false;
         notesMode = "list";
       }}
-      onClose={() => {
-        pendingDraft = null;
-        focusThread = false;
-        notesMode = "closed";
-      }}
+      onClose={closeNotesWorkspace}
+      onJumpToSource={(locator) => void jumpFromNotes(locator)}
       onToggleFocusThread={() => {
         focusThread = !focusThread;
       }}

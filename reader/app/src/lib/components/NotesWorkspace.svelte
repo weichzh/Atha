@@ -12,7 +12,7 @@
     Search,
     X,
   } from "@lucide/svelte";
-  import { Dialog, Popover, Select } from "bits-ui";
+  import { Dialog, DropdownMenu, Popover, Select } from "bits-ui";
   import { tick } from "svelte";
   import { MediaQuery } from "svelte/reactivity";
   import { fade, fly, scale } from "svelte/transition";
@@ -24,6 +24,7 @@
     SourceCaptureView,
   } from "../../messages.ts";
   import { renderSafeMessageHtml } from "../data/message-doc.ts";
+  import { registerBackHandler } from "../data/back-stack.ts";
   import { readerWorkspaceLayout } from "../data/reader-layout.ts";
   import { getMessageClient } from "../data/message-adapter.ts";
   import type { ReaderEngine } from "../engine/reader-engine.svelte.ts";
@@ -44,6 +45,7 @@
     onSelectRoot: (rootId: string) => void;
     onBackToList: () => void;
     onClose: () => void;
+    onJumpToSource: (canonicalLocator: string) => void;
     onToggleFocusThread: () => void;
     onCancelDraft: () => void;
   }
@@ -59,6 +61,7 @@
     onSelectRoot,
     onBackToList,
     onClose,
+    onJumpToSource,
     onToggleFocusThread,
     onCancelDraft,
   }: Props = $props();
@@ -80,10 +83,15 @@
 
   // Action menu state
   let activeMenu = $state<{ message: MessageView; anchor: HTMLElement; rootId: string } | null>(null);
+  const quoteActionsId = $props.id();
+  const quoteMenuTriggerId = (rootId: string) => `${quoteActionsId}-source-${rootId}`;
+  let quoteMenuRootId = $state<string | null>(null);
 
   // Modals: Snapshot, Revisions, Confirm Delete
   let snapshotOpen = $state(false);
-  let snapshotCaptures = $state<SourceCaptureView[]>([]);
+  let snapshotRootId: string;
+  let snapshotRequest = 0;
+  let snapshotCaptures = $state<SourceCaptureView[] | null>([]);
   let snapshotLoading = $state(false);
 
   let revisionsOpen = $state(false);
@@ -109,6 +117,17 @@
       (isCompact ? mode === "list" : true),
   );
   const showPaneC = $derived(mode === "thread");
+
+  $effect(() => {
+    if (!snapshotOpen && !quoteMenuRootId) return;
+    return registerBackHandler((source) => {
+      if (source === "escape") return false; // Bits UI handles Escape on the topmost layer.
+      if (snapshotOpen) snapshotOpen = false;
+      else if (quoteMenuRootId) quoteMenuRootId = null;
+      else return false;
+      return true;
+    });
+  });
 
   // A conversation changes the list's slot. Move it visually without resizing
   // the reading frame every animation tick, including after the thread's outro.
@@ -337,12 +356,17 @@
   }
 
   async function openSnapshotForRoot(rootMessageId: string) {
+    const request = ++snapshotRequest;
+    snapshotRootId = rootMessageId;
     snapshotOpen = true;
     snapshotLoading = true;
     try {
-      snapshotCaptures = await getMessageClient().sourceCaptures(rootMessageId);
+      const captures = await getMessageClient().sourceCaptures(rootMessageId);
+      if (snapshotOpen && request === snapshotRequest) snapshotCaptures = captures;
+    } catch {
+      if (snapshotOpen && request === snapshotRequest) snapshotCaptures = null;
     } finally {
-      snapshotLoading = false;
+      if (request === snapshotRequest) snapshotLoading = false;
     }
   }
 
@@ -619,34 +643,55 @@
             {#each visibleConversations as conv (conv.id)}
               {@const rootMsg = conv.messages[0]}
               {@const activeMessages = conv.messages.filter((m) => !m.deleted)}
-              {#if rootMsg && rootMsg.source}
+              {#if rootMsg?.source}
+                {@const source = rootMsg.source}
                 <div class="conversation-block">
-                  <div class="editorial-quote-box">
-                    <div class="quote-head">
-                      <span class="quote-badge">原文</span>
-                      <div class="quote-actions">
-                        <button
-                          type="button"
-                          class="mini-action"
-                          onclick={() => void engine.jumpToLocator(rootMsg.source!.canonicalLocator)}
-                        >
-                          <ArrowUpRight size={13} />
-                          <span>跳回原文</span>
-                        </button>
-                        <button
-                          type="button"
-                          class="mini-action"
-                          onclick={() => void openSnapshotForRoot(rootMsg.id)}
-                        >
-                          <History size={13} />
-                          <span>历史快照</span>
-                        </button>
-                      </div>
-                    </div>
+                  <div class="editorial-quote-box saved-quote">
+                    <span class="quote-badge">原文</span>
                     <blockquote class="source-quote">
                       <span class="quote-accent-bar" aria-hidden="true"></span>
-                      <p>{rootMsg.source.selectedText}</p>
+                      <p>
+                        <button
+                          type="button"
+                          class="quote-jump"
+                          aria-label={`跳回原文：${source.selectedText}`}
+                          title="跳回原文"
+                          onclick={() => onJumpToSource(source.canonicalLocator)}
+                        >
+                          <span>{source.selectedText}</span>
+                          <ArrowUpRight size={16} aria-hidden="true" />
+                        </button>
+                      </p>
                     </blockquote>
+                    <DropdownMenu.Root
+                      open={quoteMenuRootId === rootMsg.id}
+                      onOpenChange={(open) => {
+                        if (open) quoteMenuRootId = rootMsg.id;
+                        else if (quoteMenuRootId === rootMsg.id) quoteMenuRootId = null;
+                      }}
+                    >
+                      <DropdownMenu.Trigger
+                        id={quoteMenuTriggerId(rootMsg.id)}
+                        class="quote-more"
+                        aria-label="更多原文操作"
+                      >
+                        <MoreHorizontal size={18} aria-hidden="true" />
+                      </DropdownMenu.Trigger>
+                      <DropdownMenu.Portal>
+                        <DropdownMenu.Content
+                          aria-label="更多原文操作"
+                          class="quote-menu"
+                          align="end"
+                          sideOffset={4}
+                          onCloseAutoFocus={(event) => { if (snapshotOpen) event.preventDefault(); }}
+                        >
+                          <DropdownMenu.Item class="quote-menu-item" onSelect={() => void openSnapshotForRoot(rootMsg.id)}>
+                            <History size={16} aria-hidden="true" />
+                            历史快照
+                          </DropdownMenu.Item>
+                        </DropdownMenu.Content>
+                      </DropdownMenu.Portal>
+                    </DropdownMenu.Root>
                   </div>
 
                   {#if activeMessages.every((m) => m.kind === "source-only")}
@@ -783,7 +828,10 @@
         {/if}
       {/snippet}
     </Dialog.Overlay>
-    <Dialog.Content forceMount>
+    <Dialog.Content forceMount onCloseAutoFocus={(event) => {
+      event.preventDefault();
+      if (!snapshotOpen) document.getElementById(quoteMenuTriggerId(snapshotRootId))?.focus({ preventScroll: true });
+    }}>
       {#snippet child({ props, open: isOpen })}
         {#if isOpen}
           <div
@@ -804,6 +852,8 @@
             </div>
             {#if snapshotLoading}
               <div class="modal-empty">正在读取快照…</div>
+            {:else if !snapshotCaptures}
+              <p class="modal-empty" role="status">未能读取原文快照。</p>
             {:else if snapshotCaptures.length === 0}
               <div class="modal-empty">暂无已捕获快照。</div>
             {:else}
@@ -1197,15 +1247,82 @@
     color: var(--accent);
   }
 
-  .quote-actions {
-    display: flex;
-    flex-wrap: wrap;
-    justify-content: flex-end;
+  .saved-quote {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
     align-items: center;
-    gap: 6px;
+    gap: 0;
+    padding-block: 5px 9px;
   }
 
-  .mini-action,
+  .saved-quote .source-quote {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
+
+  .saved-quote :global(.quote-more) {
+    grid-column: 2;
+    grid-row: 1;
+    display: grid;
+    place-items: center;
+    width: 36px;
+    height: 36px;
+    border-radius: var(--radius-pill);
+    color: var(--ink-secondary);
+  }
+
+  .quote-jump {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 8px;
+    width: 100%;
+    padding: 5px 8px;
+    border-radius: var(--radius-xs);
+    text-align: start;
+  }
+
+  .quote-jump :global(svg) {
+    flex: none;
+    margin-block-start: 4px;
+  }
+
+  @media (hover: hover) {
+    .quote-jump:hover,
+    .saved-quote :global(.quote-more:hover) {
+      background: var(--bg-well-hover);
+    }
+  }
+
+  .saved-quote :global(.quote-more[data-state="open"]) {
+    background: var(--bg-well-hover);
+  }
+
+  :global(.quote-menu) {
+    z-index: 72;
+    padding: 4px;
+    border-radius: var(--radius-sm);
+    background: var(--bg-surface);
+    box-shadow: var(--shadow-popover);
+    outline: none;
+  }
+
+  :global(.quote-menu-item) {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 36px;
+    padding-inline: 10px;
+    border-radius: var(--radius-xs);
+    font-size: 13px;
+    outline: none;
+    cursor: pointer;
+  }
+
+  :global(.quote-menu-item[data-highlighted]) {
+    background: var(--focus-fill);
+  }
+
   .clear-draft-link {
     display: inline-flex;
     align-items: center;
@@ -1218,10 +1335,6 @@
     font-size: 11.5px;
     font-weight: 500;
     box-shadow: var(--shadow-xs);
-  }
-
-  .mini-action:hover {
-    color: var(--accent);
   }
 
   .source-quote {
@@ -1315,16 +1428,22 @@
   }
 
   @media (pointer: coarse) {
-    .msg-more-btn {
+    .msg-more-btn,
+    .saved-quote :global(.quote-more) {
       width: 44px;
       height: 44px;
     }
 
     .scope-pill,
     .sort-pill,
-    .mini-action,
+    .quote-jump,
+    :global(.quote-menu-item),
     .clear-draft-link {
       min-height: 44px;
+    }
+
+    .quote-jump {
+      padding-block: 10px;
     }
   }
 

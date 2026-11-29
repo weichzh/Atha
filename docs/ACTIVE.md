@@ -1,5 +1,7 @@
 # 当前工作
 
+- `change`：书内对话根引文回跳与快照菜单 → `docs/changes/notes-quote-actions.md`
+
 - `change`：按范围验收与 Linux 候选复用 → `docs/changes/scoped-reader-checks.md`
 - `change`：桌面对页与笔记分栏试用 → `docs/changes/desktop-facing-pages.md`
 - `change`：长章节卷页 → `docs/changes/long-section-curl.md`
