@@ -147,6 +147,7 @@
       readerDefaults = getGlobalReaderDefaults();
       typographyError = "";
     }
+    if (item === "storage" && usage === null) void refreshUsage();
     section = item;
     if (wide) return;
     lastSection = item;
@@ -184,9 +185,13 @@
     }, 2800);
   }
 
+  async function refreshUsage() {
+    usage = await readLocalStorageUsage().catch(() => null);
+  }
+
   async function refreshAll() {
     dictionaries = await listOfflineDictionaries();
-    usage = await readLocalStorageUsage();
+    await refreshUsage();
   }
 
   onMount(() => {
@@ -578,7 +583,7 @@
           <section class="settings-block typography-block">
             <div class="block-head">
               <h2 id="current-setting-heading">全书默认排版</h2>
-              <span class="scope-tag">适用于没有单独覆盖的书籍</span>
+              <span class="scope-tag">全书共用</span>
             </div>
             {#if readerDefaults}
               <div class="preference-rows typography-preferences">

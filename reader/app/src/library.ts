@@ -179,8 +179,13 @@ export function readReaderAppearance(
 function readReaderApplicationRecord(target: StorageReader): Record<string, unknown> {
   const raw = target.getItem(READER_APPLICATION_KEY);
   if (raw === null) return DEFAULT_APPLICATION_PREFS;
-  if (!validStorageRecord(READER_APPLICATION_KEY, raw)) throw new Error("invalid-application-preferences");
-  return JSON.parse(raw).preferences;
+  if (raw.length > MAX_STATE_LENGTH) throw new Error("invalid-application-preferences");
+  const record: unknown = JSON.parse(raw);
+  if (
+    !isRecord(record) || !exactKeys(record, ["preferences", "schema"]) ||
+    record.schema !== 1 || !isRecord(record.preferences)
+  ) throw new Error("invalid-application-preferences");
+  return record.preferences;
 }
 
 export function readReaderApplicationPreferences(storage?: StorageReader): ReaderApplicationPreferences | null {
@@ -200,8 +205,12 @@ export function updateReaderApplicationTypography<K extends keyof ReaderTypograp
     const target = storage ?? window.localStorage;
     const preferences = { ...readReaderApplicationRecord(target), [field]: value };
     const saved = validateReaderApplicationPreferences(preferences);
-    const raw = JSON.stringify({ schema: 1, preferences });
-    if (!validStorageRecord(READER_APPLICATION_KEY, raw)) return null;
+    let raw = JSON.stringify({ schema: 1, preferences });
+    if (!validStorageRecord(READER_APPLICATION_KEY, raw)) {
+      // The reader can interpret missing fields; an edit must still produce a valid backup record.
+      raw = JSON.stringify({ schema: 1, preferences: { ...preferences, ...saved } });
+      if (!validStorageRecord(READER_APPLICATION_KEY, raw)) return null;
+    }
     target.setItem(READER_APPLICATION_KEY, raw);
     return saved;
   } catch {
@@ -215,7 +224,8 @@ export function resetReaderApplicationPreferences(
   try {
     const target = storage ?? (typeof window === "undefined" ? null : window.localStorage);
     if (!target) return false;
-    readReaderApplicationRecord(target);
+    const raw = target.getItem(READER_APPLICATION_KEY);
+    if (raw !== null && !validStorageRecord(READER_APPLICATION_KEY, raw)) return false;
     target.setItem(
       READER_APPLICATION_KEY,
       JSON.stringify({ schema: 1, preferences: DEFAULT_APPLICATION_PREFS }),

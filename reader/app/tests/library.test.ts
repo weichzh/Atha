@@ -314,6 +314,25 @@ test("application typography patches one field of the current backup-compatible 
   assert.equal(storage.getItem(key), "{}");
 });
 
+test("application typography reads partial reader preferences without changing the backup contract", () => {
+  const key = "atha.reader.application.v1";
+  const partial = JSON.stringify({ schema: 1, preferences: { theme: "paper" } });
+  const storage = new TestStorage([[key, partial]]);
+  const loaded = { theme: "paper", brightness: 100, fontSize: 19, fontFamily: "book", density: "standard" };
+  assert.deepEqual(readReaderApplicationPreferences(storage), loaded);
+  assert.equal(storage.getItem(key), partial);
+  assert.throws(() => captureLocalDataState(storage), /invalid-browser-state/);
+  assert.equal(resetReaderApplicationPreferences(storage), false);
+  assert.equal(storage.getItem(key), partial);
+
+  const saved = { ...loaded, brightness: 93 };
+  assert.deepEqual(updateReaderApplicationTypography("brightness", 93, storage), saved);
+  const records = captureLocalDataState(storage).records;
+  assert.equal(records.length, 1);
+  assert.equal(records[0].key, key);
+  assert.deepEqual(JSON.parse(records[0].value), { schema: 1, preferences: saved });
+});
+
 test("serial removal stops on failure and reports unprocessed books", async () => {
   const calls: string[] = [];
   const result = await removeBooksSerially(ids, async (id) => {

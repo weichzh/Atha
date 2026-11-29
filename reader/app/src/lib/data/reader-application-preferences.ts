@@ -12,7 +12,7 @@ export type ReaderTypography = Omit<ReaderApplicationPreferences, "theme">;
 
 export const readerTypography = {
   fontSize: { min: 16, max: 40, step: 1 },
-  brightness: { min: 70, max: 120, step: 5 },
+  brightness: { min: 70, max: 120, step: 1 },
   fontFamily: [
     { value: "book", label: "书籍原设" },
     { value: "serif", label: "人文衬线" },

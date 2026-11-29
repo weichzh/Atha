@@ -365,8 +365,8 @@ async function verifyReaderDefaults(page, settings, screenshots) {
   const key = "atha.reader.application.v1";
   const bookKey = `atha.reader.book.${primary.slice(0, 16)}.v1`;
   const progressKey = `atha.reader.progress.${primary.slice(0, 16)}.v1`;
-  const initial = { theme: "paper", brightness: 90, fontSize: 24, fontFamily: "serif", density: "compact" };
-  const adjusted = { theme: "paper", brightness: 115, fontSize: 25, fontFamily: "sans", density: "comfortable" };
+  const initial = { theme: "paper", brightness: 93, fontSize: 24, fontFamily: "serif", density: "compact" };
+  const adjusted = { theme: "paper", brightness: 119, fontSize: 25, fontFamily: "sans", density: "comfortable" };
   const defaultPrefs = { theme: "system", brightness: 100, fontSize: 19, fontFamily: "book", density: "standard" };
   const bookPrefs = { sourceStyles: true, userStylesEnabled: true, readingMode: "paged",
     pageMargin: "wide", paragraphIndent: "two", paragraphSpacing: "book", styleModules: [] };
@@ -450,7 +450,7 @@ async function verifyReaderDefaults(page, settings, screenshots) {
   assert.equal(render.density, "comfortable");
   assert.equal(render.theme, "paper");
   assert.equal(render.indent, "two");
-  assert.equal(await reader.evaluate((node) => getComputedStyle(node).filter), "brightness(1.15)");
+  assert.equal(await reader.evaluate((node) => getComputedStyle(node).filter), "brightness(1.19)");
 
   await page.keyboard.press("h");
   await button(page, "排版与主题设置").tap();
@@ -477,6 +477,8 @@ async function verifyReaderDefaults(page, settings, screenshots) {
   const error = settings.getByRole("status").filter({ hasText: "排版未保存，请重试。" });
   await size.press("ArrowRight");
   await error.waitFor();
+  await displayed(readerChange);
+  await light.press("ArrowLeft");
   await displayed(readerChange);
   await settings.getByText("书籍原设", { exact: true }).tap();
   await displayed(readerChange);
@@ -520,6 +522,18 @@ async function verifyReaderDefaults(page, settings, screenshots) {
   assert.equal(await record(progressKey), savedProgress);
   assert.equal(await record(appearanceKey), appearance);
   await page.setViewportSize({ width: 360, height: 800 });
+  const partial = JSON.stringify({ schema: 1, preferences: { theme: "paper" } });
+  await page.evaluate(({ key, partial }) => localStorage.setItem(key, partial), { key, partial });
+  await page.reload();
+  await page.getByRole("tab", { name: "设置", exact: true }).tap();
+  await openTypography();
+  await size.waitFor();
+  await displayed(defaultPrefs);
+  assert.equal(await record(key), partial);
+  await size.press("ArrowRight");
+  assert.deepEqual(await prefs(), { ...defaultPrefs, theme: "paper", fontSize: 20 });
+  assert.equal(await record(bookKey), savedBook);
+  assert.equal(await record(appearanceKey), appearance);
 }
 
 async function withFixturePage(browser, setup, work, { hasTouch = false } = {}) {

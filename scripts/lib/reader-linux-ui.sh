@@ -324,15 +324,17 @@ return {theme: document.documentElement.dataset.appTheme,
   execute_sync '
 globalThis.__appearanceBeforeReset = localStorage.getItem("atha.app.appearance.v1");
 localStorage.setItem("atha.reader.application.v1", JSON.stringify({
-  schema: 1, preferences: {theme: "paper", brightness: 90, fontSize: 24, fontFamily: "serif", density: "compact"}
+  schema: 1, preferences: {theme: "paper", brightness: 93, fontSize: 24, fontFamily: "serif", density: "compact"}
 }));
 return true;' >/dev/null
   settings_section typography
   wait_for_script '
 const detail = document.querySelector(".settings-detail");
 return {ranges: [...detail.querySelectorAll("input[type=range]")].map(el => el.value),
+  brightnessText: detail.querySelector("#app-typography-brightness")?.getAttribute("aria-valuetext"),
   choices: [...detail.querySelectorAll("input[type=radio]:checked")].map(el => el.value)};' \
-    '.ranges == ["24","90"] and .choices == ["serif","compact"]' 'reading defaults did not load into settings' >/dev/null
+    '.ranges == ["24","93"] and .brightnessText == "93%" and .choices == ["serif","compact"]' \
+    'reading defaults did not load into settings' >/dev/null
   [[ $(execute_sync 'const input = document.querySelector("#app-typography-fontSize"); input.focus(); return document.activeElement === input;') == true ]] ||
     die 'could not focus the application font-size slider'
   webdriver_key $'\uE014' || die 'could not increase the application font size'
@@ -345,7 +347,7 @@ return {ranges: [...detail.querySelectorAll("input[type=range]")].map(el => el.v
 const { theme, fontSize, fontFamily, density, brightness } =
   JSON.parse(localStorage.getItem("atha.reader.application.v1") || "null")?.preferences ?? {};
 return { theme, fontSize, fontFamily, density, brightness };' \
-    '.theme == "paper" and .fontSize == 25 and .fontFamily == "sans" and .density == "comfortable" and .brightness == 85' \
+    '.theme == "paper" and .fontSize == 25 and .fontFamily == "sans" and .density == "comfortable" and .brightness == 92' \
     'application settings did not save the four reading defaults independently of book theme' >/dev/null
   capture_public_ui settings-typography
   click_label '.settings-detail button' '恢复默认'
@@ -380,6 +382,38 @@ return {usage: [...scope?.querySelectorAll(".legend-name") ?? []].map(el => el.t
   webdriver_click_element 'button[aria-label="退出选择"]' || die 'could not exit shelf selection'
   long_press_shelf_book '.shelf-catalog [data-shelf-open][title="Atha FB2 Gate"]'
   webdriver_click_element 'button[aria-label="退出选择"]' || die 'could not exit long-press selection'
+}
+
+verify_typography_reader_roundtrip() {
+  nav_tab '设置'
+  settings_section typography
+  [[ $(execute_sync 'const input = document.querySelector("#app-typography-brightness"); input.focus(); return document.activeElement === input;') == true ]] ||
+    die 'could not focus the brightness control before opening the book'
+  webdriver_key $'\uE014' || die 'could not raise the shared brightness'
+  wait_for_script 'return {value: Number(document.querySelector("#app-typography-brightness")?.value)};' \
+    '.value == 101' 'application did not set brightness to 101%' >/dev/null
+  nav_tab '书架'
+  webdriver_click_element '.shelf-catalog [data-shelf-open][title="Atha FB2 Gate"]' || die 'could not open the typography fixture'
+  reader_ready
+  wait_for_script '
+const reader = document.querySelector(".reader-frame .reader");
+return {filter: reader ? getComputedStyle(reader).filter : null};' \
+    '.filter == "brightness(1.01)"' 'opened book did not render the shared brightness' >/dev/null
+  reader_chrome keyboard
+  webdriver_click_element 'button[aria-label="排版与主题设置"]' || die 'could not open book typography'
+  click_label '.reader-settings-dialog [role=tab]' '全书阅读默认'
+  click_label '.reader-settings-dialog button' '舒展'
+  wait_for_script '
+return JSON.parse(localStorage.getItem("atha.reader.application.v1") || "null")?.preferences;' \
+    '.density == "comfortable" and .brightness == 101' 'book did not update shared line spacing' >/dev/null
+  webdriver_click_element '.reader-settings-dialog button[aria-label="关闭设置"]' || die 'could not close book typography'
+  reader_back
+  nav_tab '设置'
+  settings_section typography
+  wait_for_script '
+return {brightness: document.querySelector("#app-typography-brightness")?.value,
+  density: document.querySelector(".settings-detail input[value=comfortable]")?.checked};' \
+    '.brightness == "101" and .density' 'application settings did not read back the book defaults' >/dev/null
 }
 
 verify_reading_memory() {
