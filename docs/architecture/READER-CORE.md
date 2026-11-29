@@ -173,7 +173,7 @@ EPUB2 / NCX 兼容测试由 Rust 测试代码动态生成原创最小书和恶�
 
 ### FB2 / FBZ 入口门槛
 
-`scripts/check-reader-linux.sh` 从 Rust 测试 writer 生成原创 FB2，并在仓库 `.tmp` 下种入隔离的真实 `LocalLibrary`。入口运行 Svelte 与 Tauri build，再用官方 `tauri-driver` / WebKitWebDriver 驱动当前 Linux Tauri 壳；测试专用启动环境变量只接受 `360x760`、`600x760`、`1000x760`、`1280x800` 与 `1600x900` 五个固定尺寸。门禁覆盖拖放事件、网格 / 列表、资料库管理、阅读记忆、默认专注阅读、显式桌面工作区、竖屏笔记两页、横屏 `A+B` / `B+C` / `A+B+C` 顺序、选中与返回焦点、760 CSS px 单栏尺度、32 CSS px 边距、Locator 稳定、完整导入诊断、跨 section 回退、当前手势矩阵和 AppLog 隐私。
+`linux:run --build-only` 编译候选及已有 Rust 夹具工具。Linux `reader:verify` 在仓库 `.tmp` 下生成原创 FB2 并种入隔离的真实 `LocalLibrary`，用 `tauri-driver` / WebKitWebDriver 验证现成候选。测试启动只接受 `360x760`、`600x760`、`1000x760`、`1280x800` 和 `1600x900`。按[检查入口](../agents/workflow.md#提审前在本机检查)分别选择书架、资料库、设置、工作区、阅读记忆、精确回跳或手势；各场景检查 AppLog 隐私。
 
 当前 WebKitGTK 2.52.5 的 W3C touch Actions 会挂起，因此 Linux 门明确请求可信 `mouse` Pointer Actions，逐次核对真实命中、`isTrusted`、左右点按 / 横拖、媒体误开、纵向意图、宽表双向内部滚动与双向边界移交，并记录请求与实际 `pointerType`。该门只算可信自动化指针与主线程性能证据，不冒充实体触摸；PCT-AL10 自动滑动、SurfaceFlinger presentation 与用户自然手指触摸分别保留真实目标证据边界。
 
@@ -198,7 +198,7 @@ Kindle 当前最低 Bash 检查为 `mise exec -- cargo test --locked -p atha-bac
 
 公式密集章节只对具有合法显式宽高的 SVG 公式启用延迟资源：合法 `width` / `height` 会显式投影为 `aspect-ratio`。Tauri 给待加载的 `img` 使用已解码的同源透明资源作为临时 `srcset`，让 WebView 使用图片尺寸而不是无 `src` 时的替代文字尺寸；公式在等待期间不绘制，固有尺寸提示沿用声明宽高，书源的 `em` 尺寸继续按字号计算。选区快照归档已校验的书源公式，剥离待加载状态和占位地址。首个稳定页和每次翻页优先当前页与下一页，横向收束期间向左额外覆盖一页，避免回划目标页落在加载范围外，其余公式进入相邻视口时再加载。稳定显式尺寸图片的可见性扫描缓存书内坐标，横向翻页不重复读取每张图片的 viewport geometry；布局或样式变化时整体失效。校验通过前不设置书源 `src`；SVG 获取、解析和安全校验完成后移除或替换临时 `srcset`，设置书源 `src` 并等待最多 50ms 的终态，透明资源完成不计为公式就绪，超时则公式保持同尺寸空白并由迟到 `load` / `error` 局部收尾。该 50ms 不约束前置 SVG 校验的 wall time。可见资源写入前捕获一次 Locator，并比较书页、资源及其父元素的前后几何；成功加载且几何不变时不重排，成功加载后几何变化或失败占位替换则走既有重排并恢复 Locator。迟到成功也只在几何变化时进入现有合并重排，迟到失败总是进入该入口；离开 live 章节即释放解码和几何状态，最多三个已校验 detached section 只保留重建 DOM 所需数据。基准已经否定普通正文图片、整页或整节等待全部资源的揭示闸门，因此空白占位只稳定单个公式资源盒。
 
-`scripts/check-reader-formula-performance.sh` 通过忽略目录中的私密 sidecar 锁定本地 EPUB 身份和章节，不把路径、标题、正文或哈希写入输出。它复用 Bash Linux Tauri 手势门，要求章节达到固定的公式数与页数下限，再对普通与重公式页面分别执行 5 次预热、20 次逐场景测量。正式门槛为横拖首次可观察 transform / scroll 页面状态更新 P95 不超过 33.4ms、拖动期间连续主线程 rAF 间隔 P95 不超过 25ms、最大间隔不超过 50ms、松手稳定 P95 不超过 400ms，以及点按松手到首次可观察页面状态更新 P95 不超过 50ms；少于 20 次的运行只作语义冒烟，不判定 P95。该 Linux 指标不是 compositor presentation、Android FPS 或实体触摸证据。
+`scripts/check-reader-formula-performance.sh` 通过忽略目录中的私密 sidecar 锁定本地 EPUB 身份和章节，不把路径、标题、正文或哈希写入输出。它要求现成 Linux 候选，仅运行该样本的 `formula` 场景。章节需达到 1000 个已收束公式和 10 页内容，再对该样本的普通及重公式目标分别执行每场景 5 次预热、20 次测量。公开 FB2 运动基线单独用 `gestures`。正式门槛为横拖首次可观察 transform / scroll 页面状态更新 P95 不超过 33.4ms、拖动期间连续主线程 rAF 间隔 P95 不超过 25ms、最大间隔不超过 50ms、松手稳定 P95 不超过 400ms，以及点按松手到首次可观察页面状态更新 P95 不超过 50ms；少于 20 次仍查语义和最大帧间隔，不判定 P95。该 Linux 指标不是 compositor presentation、Android FPS 或实体触摸证据。
 
 ## 位置与版本
 

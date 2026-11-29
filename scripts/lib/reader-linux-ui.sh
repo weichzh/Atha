@@ -50,7 +50,7 @@ const valid = rows.every(row => {
     title.right <= outer.right + 1 && author.right <= outer.right + 1 &&
     title.top <= author.top && thumb.bottom <= outer.bottom + 1;
 });
-const controls = [...document.querySelectorAll(".search-bar input, .bar-controls button, [aria-label=书架排序] button")];
+const controls = [...document.querySelectorAll(".search-pill input, .bar-controls button, [aria-label=书架排序] button")];
 return { width: innerWidth, count: rows.length, valid, controls: controls.length,
   clipped: controls.some(el => el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 1),
   overflow: document.documentElement.scrollWidth > innerWidth };' \
@@ -737,33 +737,16 @@ return {matches:ranges.length, visible, rectCount:rects.length,
     endX:Math.min(page.right - 1, line.right + 1), endY:(line.top + line.bottom) / 2} : null};'
 visible_source_highlight='.matches == 1 and .visible and .rectCount > 0'
 
-verify_authoring_cycle() {
-  local fixture="$run_root/AthaSourceReturn.epub" marker reply selector edition section point quote
-  local anchor='青铜钟下的一只白鹭' anchor_json search_args note_args start source_position restored
-  local row width height jump viewports='[]' wrong_page_rejected=false
-  marker="atha-linux-original-cycle-$BASHPID-$RANDOM"
-  anchor_json=$(jq -cn --arg anchor "$anchor" '$anchor')
-  search_args=$(jq -cn --arg anchor "$anchor" '[["atha-search"],$anchor]')
-  note_args=$(jq -cn --arg anchor "$anchor" '[["atha-annotations","atha-highlights","atha-active-annotation"],$anchor]')
-  # Exercise long-message scroll and composer reachability with normal
-  # paragraphs. A single unbroken 1600-character paragraph is a different
-  # stress case for the medium workspace's intrinsic width.
-  reply="$marker-reply"$'\n\n'"$(printf '长内容片段。长内容片段。长内容片段。长内容片段。\n\n%.0s' {1..80})"
-  selector='.shelf-catalog [data-shelf-open][title="Atha Linux Source Return"]'
+original_source_anchor='青铜钟下的一只白鹭'
+
+select_original_source() {
+  local fixture="$run_root/AthaSourceReturn.epub"
+  local selector='.shelf-catalog [data-shelf-open][title="Atha Linux Source Return"]'
+  local anchor_json search_args edition section start
+  anchor_json=$(jq -cn --arg anchor "$original_source_anchor" '$anchor')
+  search_args=$(jq -cn --arg anchor "$original_source_anchor" '[["atha-search"],$anchor]')
   python3 "$script_root/tests/reader-linux-epub.py" "$fixture"
-  printf '%s\n' "$fixture" "$(basename -- "$fixture")" 'Atha Linux Source Return' "$anchor" "$marker" >>"$privacy_file"
-  open_library "$expected_books"
-  set_window_size 360 760
-  nav_tab '阅读记忆'
-  wait_for_script '
-const results = document.querySelector(".memory-hits");
-return {heading: results?.querySelector("h2")?.textContent,
-  ready: results?.getAttribute("aria-busy") === "false",
-  empty: results?.querySelector(".empty-memory p")?.textContent};' \
-    '.heading == "最近记忆片段" and .ready and .empty == "还没有阅读记忆。"' \
-    'a fresh native message store did not show the recent-memory empty state' >/dev/null
-  say 'fresh native message store showed the recent-memory empty state'
-  nav_tab '书架'
+  printf '%s\n' "$fixture" "$(basename -- "$fixture")" 'Atha Linux Source Return' "$original_source_anchor" >>"$privacy_file"
   fire_tauri_drag_event 'tauri://drag-drop' "$fixture" >/dev/null || die 'could not import the original EPUB'
   wait_for_script '
 return {ready: Boolean(document.querySelector(".shelf-catalog [title=\"Atha Linux Source Return\"]")),
@@ -777,8 +760,10 @@ return {titles: [...document.querySelectorAll(".shelf-catalog [data-shelf-open]"
     '.titles == ["Atha Linux Source Return"]' 'shelf search did not find the original EPUB' >/dev/null
   webdriver_click_element "$selector" || die 'could not open the EPUB from the catalogue'
   reader_ready
-  capture_public_ui authoring-illustration
-  verify_original_image_preview
+  if [[ $scenario == source-return ]]; then
+    capture_public_ui authoring-illustration
+    verify_original_image_preview
+  fi
   reader_chrome
   webdriver_click_element 'button[aria-label="目录与全书搜索"]' || die 'could not open the EPUB directory'
   click_label '.toc-jump' '原文章节'
@@ -792,22 +777,69 @@ return {chapter: document.querySelector(".island-chapter,.running-chapter span")
   reader_chrome
   webdriver_click_element 'button[aria-label="目录与全书搜索"]' || die 'could not reopen EPUB tools'
   click_label '.dir-tabs button' '全书搜索'
-  set_text_input '.directory-dialog input[type=search]' "$anchor"
+  set_text_input '.directory-dialog input[type=search]' "$original_source_anchor"
   webdriver_click_element '.directory-dialog button[type=submit]' || die 'could not search for the EPUB anchor'
   wait_for_script '
 const hits = [...document.querySelectorAll(".directory-dialog .search-hit-row")];
 return {hits: hits.map(el => el.querySelector("mark")?.textContent)};' \
     ".hits == [$anchor_json]" 'the original EPUB anchor was not a unique book-search match' >/dev/null
   webdriver_click_element '.directory-dialog .search-hit-row' || die 'could not follow the EPUB search result'
-  source_position=$(wait_for_script "$reader_position_script" \
+  original_source_position=$(wait_for_script "$reader_position_script" \
     "($valid_reader_position) and .book == \"$edition\" and .locator.start.section == \"$section\" and .page > 1" \
     'the unique source anchor did not land beyond the first page of the same chapter')
-  capture_public_ui authoring-selection-page
-  point=$(wait_for_script "$reader_highlight_script" "($visible_source_highlight) and .point != null" \
+  [[ $scenario != source-return ]] || capture_public_ui authoring-selection-page
+  original_source_point=$(wait_for_script "$reader_highlight_script" "($visible_source_highlight) and .point != null" \
     'the unique source anchor is not visible on the reading surface' "$search_args" | jq -ce .point)
-  perform_pointer_action "$point" drag || die 'trusted mouse drag failed on the original EPUB'
+  perform_pointer_action "$original_source_point" drag || die 'trusted mouse drag failed on the original EPUB'
   wait_for_script 'return {actions: Boolean(document.querySelector(".selection-capsule"))};' \
     '.actions' 'trusted mouse drag did not produce selection actions' >/dev/null
+}
+
+verify_native_clipboard() {
+  local center display
+  set_window_size 360 760
+  select_original_source
+  center=$(jq -c '{x: ((.x + .endX) / 2), y: .y}' <<<"$original_source_point")
+  perform_pointer_action "$center" context || die 'trusted context click failed on the selected text'
+  click_label '.selection-capsule button' '复制'
+  wait_for_script '
+return {copied: document.querySelector(".reader-toast")?.textContent?.trim() === "已复制",
+  selection: Boolean(document.querySelector(".selection-capsule"))};' \
+    '.copied and (.selection | not)' 'native copy did not confirm and clear the selection' >/dev/null
+  display=$(<"$run_root/clipboard.display")
+  [[ $display =~ ^:[0-9]+$ && -s $run_root/clipboard.xauth ]] ||
+    die 'isolated X11 clipboard display was not established'
+  DISPLAY=$display XAUTHORITY="$run_root/clipboard.xauth" \
+    timeout 5 xclip -selection clipboard -o >"$run_root/clipboard.txt" ||
+    die 'could not read the isolated X11 clipboard'
+  cmp -s "$run_root/clipboard.txt" <(printf '%s' "$original_source_anchor") ||
+    die 'native clipboard did not contain the exact selected text'
+}
+
+verify_authoring_cycle() {
+  local marker reply edition section quote source_position restored
+  local anchor_json note_args row width height jump viewports='[]' wrong_page_rejected=false
+  marker="atha-linux-original-cycle-$BASHPID-$RANDOM"
+  printf '%s\n' "$marker" >>"$privacy_file"
+  anchor_json=$(jq -cn --arg anchor "$original_source_anchor" '$anchor')
+  note_args=$(jq -cn --arg anchor "$original_source_anchor" '[["atha-annotations","atha-highlights","atha-active-annotation"],$anchor]')
+  # Exercise long-message scroll and composer reachability with normal paragraphs.
+  reply="$marker-reply"$'\n\n'"$(printf '长内容片段。长内容片段。长内容片段。长内容片段。\n\n%.0s' {1..80})"
+  set_window_size 360 760
+  nav_tab '阅读记忆'
+  wait_for_script '
+const results = document.querySelector(".memory-hits");
+return {heading: results?.querySelector("h2")?.textContent,
+  ready: results?.getAttribute("aria-busy") === "false",
+  empty: results?.querySelector(".empty-memory p")?.textContent};' \
+    '.heading == "最近记忆片段" and .ready and .empty == "还没有阅读记忆。"' \
+    'a fresh native message store did not show the recent-memory empty state' >/dev/null
+  say 'fresh native message store showed the recent-memory empty state'
+  nav_tab '书架'
+  select_original_source
+  source_position=$original_source_position
+  edition=$(jq -er .book <<<"$source_position")
+  section=$(jq -er .locator.start.section <<<"$source_position")
   click_label '.selection-capsule button' '查词'
   wait_for_script 'return {word: document.querySelector(".dict-body")?.textContent.trim().match(/“([^”]+)”/)?.[1]};' \
     ".word == $anchor_json" 'trusted drag did not select the exact unique EPUB anchor' >/dev/null

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Description: Build and exercise the Linux AppImage internal reader candidate.
+# Package a release binary or verify an existing Linux AppImage.
 
 set -Eeuo pipefail
 
@@ -17,13 +17,55 @@ say() {
   printf '[reader-candidate] %s\n' "$1" >&2
 }
 
-for command in awk find jq mise realpath sha256sum stat; do
+usage() {
+  printf '%s\n' \
+    'Usage: scripts/check-reader-candidate.sh --appimage PATH --fixtures DIR' \
+    '       scripts/check-reader-candidate.sh --build-only --application RELEASE_PATH' \
+    '  Verify package metadata and real file-association launch, or just package' \
+    '  a preserved linux:run --build-only --release application in isolation.'
+}
+
+mode=
+application=
+artifact=
+fixtures=
+while (($#)); do
+  case "$1" in
+    --build-only) mode=build; shift ;;
+    --application|--appimage|--fixtures)
+      [[ -n ${2-} && $2 != --* ]] || die "missing path for $1"
+      case "$1" in
+        --application) application=$2 ;;
+        --appimage) artifact=$2 ;;
+        --fixtures) fixtures=$2 ;;
+      esac
+      shift 2 ;;
+    -h|--help) usage; exit 0 ;;
+    *) die "unknown option: $1" ;;
+  esac
+done
+
+if [[ $mode == build ]]; then
+  [[ -n $application && -z $artifact && -z $fixtures ]] ||
+    die '--build-only requires --application RELEASE_PATH only'
+  [[ -f $application && -s $application && -x $application ]] || die 'release application is not an executable file'
+  application=$(realpath -e -- "$application")
+  command -v mise >/dev/null || die 'mise is required for bundling'
+else
+  [[ -n $artifact && -n $fixtures && -z $application ]] || { usage >&2; die 'select an existing AppImage and its fixtures'; }
+  [[ -f $artifact && -s $artifact && -x $artifact ]] || die 'candidate AppImage is not an executable file'
+  artifact=$(realpath -e -- "$artifact")
+  [[ -f $fixtures/fb2_import && -x $fixtures/fb2_import ]] || die 'candidate FB2 fixture tool is missing'
+  fixtures=$(realpath -e -- "$fixtures")
+fi
+
+for command in awk find jq realpath sha256sum stat; do
   command -v "$command" >/dev/null || die "$command is required"
 done
 [[ $(uname -s) == Linux ]] || die 'this gate requires Linux'
 
 cd -- "$repo_root"
-mkdir -p .tmp artifacts/local/reader-candidates
+mkdir -p .tmp
 run_root=$(mktemp -d -p "$repo_root/.tmp" reader-candidate.XXXXXXXX)
 cleanup() {
   local status=$?
@@ -35,55 +77,55 @@ trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
-if ! command -v patchelf >/dev/null; then
-  linuxdeploy=${TAURI_LINUXDEPLOY:-$HOME/.cache/tauri/linuxdeploy-x86_64.AppImage}
-  [[ -x $linuxdeploy ]] || die 'patchelf or a cached linuxdeploy AppImage is required'
-  tooling_root=$run_root/linuxdeploy-tooling
-  mkdir -p -- "$tooling_root"
-  (
-    cd -- "$tooling_root"
-    "$linuxdeploy" --appimage-extract >/dev/null
-  )
-  [[ -x $tooling_root/squashfs-root/usr/bin/patchelf ]] || die 'cached linuxdeploy has no patchelf'
-  export PATH="$tooling_root/squashfs-root/usr/bin:$PATH"
-fi
-[[ -x /usr/lib/gstreamer-1.0/gst-plugin-scanner ]] &&
-  export GSTREAMER_HELPERS_DIR=/usr/lib/gstreamer-1.0
-if [[ -f /usr/lib/gstreamer-1.0/libgstpython.so ]]; then
-  filtered_plugins=$run_root/gstreamer-plugins
-  mkdir -p -- "$filtered_plugins"
-  for plugin in /usr/lib/gstreamer-1.0/*; do
-    [[ $plugin == */libgstpython.so ]] || ln -s -- "$plugin" "$filtered_plugins/"
-  done
-  export GSTREAMER_PLUGINS_DIR=$filtered_plugins
-fi
-say 'building the release application without writing bundles'
-mise exec -- pnpm --dir reader/app tauri build --no-bundle --ci -- --locked >&2
-cargo_target=$(mise exec -- cargo metadata --locked --no-deps --format-version 1 | jq -er .target_directory)
-release_application=$cargo_target/release/atha-reader-app
-[[ -s $release_application && -x $release_application ]] || die 'the release application was not built'
+if [[ $mode == build ]]; then
+  if ! command -v patchelf >/dev/null; then
+    linuxdeploy=${TAURI_LINUXDEPLOY:-$HOME/.cache/tauri/linuxdeploy-x86_64.AppImage}
+    [[ -x $linuxdeploy ]] || die 'patchelf or a cached linuxdeploy AppImage is required'
+    tooling_root=$run_root/linuxdeploy-tooling
+    mkdir -p -- "$tooling_root"
+    (
+      cd -- "$tooling_root"
+      "$linuxdeploy" --appimage-extract >/dev/null
+    )
+    [[ -x $tooling_root/squashfs-root/usr/bin/patchelf ]] || die 'cached linuxdeploy has no patchelf'
+    export PATH="$tooling_root/squashfs-root/usr/bin:$PATH"
+  fi
+  [[ -x /usr/lib/gstreamer-1.0/gst-plugin-scanner ]] &&
+    export GSTREAMER_HELPERS_DIR=/usr/lib/gstreamer-1.0
+  if [[ -f /usr/lib/gstreamer-1.0/libgstpython.so ]]; then
+    filtered_plugins=$run_root/gstreamer-plugins
+    mkdir -p -- "$filtered_plugins"
+    for plugin in /usr/lib/gstreamer-1.0/*; do
+      [[ $plugin == */libgstpython.so ]] || ln -s -- "$plugin" "$filtered_plugins/"
+    done
+    export GSTREAMER_PLUGINS_DIR=$filtered_plugins
+  fi
+  # Tauri bundle resolves its output via Cargo metadata. Stage only the completed
+  # release binary in a fresh target directory; no previous bundle can be reused
+  # or overwritten, including when linuxdeploy fails.
+  bundle_target=$run_root/target
+  mkdir -p -- "$bundle_target/release"
+  cp --reflink=auto -p -- "$application" "$bundle_target/release/atha-reader-app"
+  say 'packaging the release application in an isolated target directory'
+  # linuxdeploy's bundled strip predates the RELR sections used by rolling-release system libraries.
+  CARGO_TARGET_DIR="$bundle_target" NO_STRIP=1 \
+    mise exec -- pnpm --dir reader/app tauri bundle --bundles appimage --ci >&2
+  bundle_root=$bundle_target/release/bundle/appimage
 
-# Tauri bundle resolves its output via Cargo metadata. Stage only the completed
-# release binary in a fresh target directory; no previous bundle can be reused
-# or overwritten, including when linuxdeploy fails.
-bundle_target=$run_root/target
-mkdir -p -- "$bundle_target/release"
-cp --reflink=auto -p -- "$release_application" "$bundle_target/release/"
-say 'packaging the release application in an isolated target directory'
-# linuxdeploy's bundled strip predates the RELR sections used by rolling-release system libraries.
-CARGO_TARGET_DIR="$bundle_target" NO_STRIP=1 \
-  mise exec -- pnpm --dir reader/app tauri bundle --bundles appimage --ci >&2
-bundle_root=$bundle_target/release/bundle/appimage
+  shopt -s nullglob
+  artifacts=("$bundle_root"/*.AppImage)
+  (( ${#artifacts[@]} == 1 )) || die 'the build did not produce exactly one AppImage'
+  artifact=${artifacts[0]}
+  [[ -s $artifact && -x $artifact ]] || die 'the AppImage is empty or not executable'
+  mkdir -p artifacts/local/reader-candidates
+  candidate_root=$(mktemp -d -p "$repo_root/artifacts/local/reader-candidates" candidate.XXXXXXXX)
+  mv -- "$artifact" "$candidate_root/"
+  artifact=$candidate_root/$(basename -- "$artifact")
+  say "retained the newly built candidate: $artifact"
+  printf '%s\n' "$artifact"
+  exit 0
+fi
 
-shopt -s nullglob
-artifacts=("$bundle_root"/*.AppImage)
-(( ${#artifacts[@]} == 1 )) || die 'the build did not produce exactly one AppImage'
-artifact=${artifacts[0]}
-[[ -s $artifact && -x $artifact ]] || die 'the AppImage is empty or not executable'
-candidate_root=$(mktemp -d -p "$repo_root/artifacts/local/reader-candidates" candidate.XXXXXXXX)
-mv -- "$artifact" "$candidate_root/"
-artifact=$candidate_root/$(basename -- "$artifact")
-say "retained the newly built candidate: $artifact"
 artifact_sha=$(sha256sum -- "$artifact" | awk '{print $1}')
 artifact_size=$(stat -c '%s' -- "$artifact")
 artifact_relative=$(realpath --relative-to="$repo_root" -- "$artifact")
@@ -124,21 +166,16 @@ jq -e '
 jq -e '.bundle.fileAssociations? == null' reader/app/src-tauri/tauri.android.conf.json >/dev/null ||
   die 'Android must not inherit desktop file associations'
 
-say 'running the complete Linux gate against the extracted candidate launcher'
-reader_evidence=$(bash scripts/check-reader-linux.sh \
-  --application "$launcher" \
-  --association-launch)
+say 'verifying cold, repeated and ordinary launch against the extracted AppRun'
+reader_evidence=$(bash scripts/check-reader-linux.sh association --application "$launcher" --fixtures "$fixtures")
 jq -e '
-  .evidence == "Linux Tauri GUI" and
+  .evidence == "Linux Tauri GUI" and .scenario == "association" and
   .fileAssociation.coldStart == true and
   .fileAssociation.validImported == 2 and
   .fileAssociation.invalidSkipped == true and
   .fileAssociation.repeatCountStable == true and
   .fileAssociation.ordinaryLaunchLibrary == true and
-  .libraryEntry.syntheticTauriEvents == true and
-  .libraryEntry.duplicateStable == true and
-  .desktopWorkspace.focusVerified == true and
-  .gestures.measurements == 220 and
+  .fileAssociation.openedFirst == true and
   .appLogPrivacy == "pass"
 ' <<<"$reader_evidence" >/dev/null || die 'candidate reader evidence is incomplete'
 
@@ -148,7 +185,7 @@ jq -n \
   --argjson sizeBytes "$artifact_size" \
   --arg desktopEntry "$(basename -- "$desktop_file")" \
   --arg launcher 'AppRun' \
-  --argjson reader "$reader_evidence" \
+  --argjson reader "$(jq 'del(.candidate)' <<<"$reader_evidence")" \
   '{
     evidence: "Linux AppImage candidate",
     artifact: $artifact,

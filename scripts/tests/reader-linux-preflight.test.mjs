@@ -50,26 +50,53 @@ test('Driver preflight prefers PATH and supports custom CARGO_HOME and legacy ca
   const path = f.executable(join(f.bin, 'tauri-driver'));
   assert.equal(f.resolveDriver().stdout.trim(), path);
 });
-test('Missing driver fails the full gate before build, fixture writes or GUI startup', linux, t => {
-  const f = setup(t), touched = join(f.root, 'unexpected-side-effect');
+function stubPrerequisites(f, touched) {
   for (const command of ['dirname', 'uname']) symlinkSync('/usr/bin/' + command, join(f.bin, command));
-  for (const command of ['base64', 'curl', 'jq', 'sha256sum', 'ss', 'systemctl', 'systemd-run', 'WebKitWebDriver', 'mise', 'python3', 'mkdir']) {
+  for (const command of ['base64', 'curl', 'jq', 'sha256sum', 'ss', 'systemctl', 'systemd-run', 'WebKitWebDriver', 'mise', 'cargo', 'pnpm', 'python3', 'mkdir']) {
     f.executable(join(f.bin, command), `echo touched > '${touched}'; exit 99`);
   }
-  f.env.ATHA_TAURI_DRIVER = join(f.root, 'missing-driver');
-  for (const flags of [[], ['--software-compositing'], ['--cpu-painting'], ['--cpu-painting', '--software-compositing']]) {
-    const result = spawnSync('/bin/bash', [runner, ...flags], { cwd: f.root, env: f.env, encoding: 'utf8' });
-    assert.notEqual(result.status, 0); assert.match(result.stderr, /not an executable file/);
+}
+
+test('Invalid choices, missing candidates and missing fixtures stop before any side effects', linux, t => {
+  const f = setup(t), touched = join(f.root, 'unexpected-side-effect');
+  stubPrerequisites(f, touched);
+  const application = f.executable(join(f.repo, 'candidate binary'));
+  const run = (...args) => spawnSync('/bin/bash', [runner, ...args], { cwd: f.root, env: f.env, encoding: 'utf8' });
+  assert.match(run('--help').stdout, /Scenarios/);
+  for (const [args, error] of [
+    [[], /select a scenario/],
+    [['all', '--application', application], /unknown option or scenario/],
+    [['gestures', '--shelf', '--application', application], /exactly one scenario/],
+    [['shelf'], /provide --application/],
+    [['--shelf', '--application', 'missing'], /candidate application is not an executable file/],
+    [['shelf', '--application', application], /prepared fixtures are missing/],
+    [['--shelf', '--application', '--cpu-painting'], /missing value for --application/],
+  ]) {
+    const result = run(...args);
+    assert.notEqual(result.status, 0);
+    assert.match(result.stderr, error);
     assert.equal(existsSync(touched), false, result.stderr);
   }
 });
 
-test('Reading-memory fixture resets after optional reading without loosening the exact assertion', linux, () => {
+test('Missing driver fails a valid selected scenario before fixture writes or GUI startup', linux, t => {
+  const f = setup(t), touched = join(f.root, 'unexpected-side-effect');
+  stubPrerequisites(f, touched);
+  f.env.ATHA_TAURI_DRIVER = join(f.root, 'missing-driver');
+  const application = f.executable(join(f.repo, 'candidate binary'));
+  f.executable(join(f.repo, 'fixtures/fb2_import'), `echo touched > '${touched}'; exit 99`);
+  for (const flags of [[], ['--software-compositing'], ['--cpu-painting'], ['--cpu-painting', '--software-compositing']]) {
+    const result = spawnSync('/bin/bash', [runner, 'shelf', '--application', application, ...flags], { cwd: f.root, env: f.env, encoding: 'utf8' });
+    assert.notEqual(result.status, 0); assert.match(result.stderr, /ATHA_TAURI_DRIVER is not an executable file/);
+    assert.equal(existsSync(touched), false, result.stderr);
+  }
+});
+
+test('Reading-memory scenario re-seeds the exact recent-reading assertion in each viewport', linux, () => {
   const main = readFileSync(runner, 'utf8');
-  const call = main.indexOf('  verify_reading_memory\n');
-  assert(call > main.indexOf('run_gesture_gate private'), 'optional real reading must precede the isolated memory fixture');
-  assert(main.slice(main.lastIndexOf('for width in 360 1000; do', call), call).startsWith('for width in 360 1000; do'),
-    'reseed in each reopened memory viewport');
+  assert.match(main, /memory\|workspace\) fixture_executables\+=\(message_reading\)/);
+  assert.match(main, /if \[\[ \$scenario == memory \|\| \$scenario == workspace \]\]; then[\s\S]+?seeds_reading_memory_gui_fixture --ignored --exact/);
+  assert.match(main, /  memory\)\n    for width in 360 1000; do\n      set_window_size "\$width" 760\n      verify_reading_memory/);
   const source = readFileSync(ui, 'utf8');
   const start = source.indexOf('  statistics=$(jq -cn', source.indexOf('verify_reading_memory()'));
   const end = source.indexOf("  nav_tab '阅读记忆'", start);
@@ -170,7 +197,7 @@ for (const caseName of ['pointer', 'formal gesture gate', 'key', 'text', 'click'
   writeFileSync(join(root, 'other-run', 'isolated-fixture'), 'unrelated');
   const source = readFileSync(runner, 'utf8');
   const body = (name, next) => source.slice(source.indexOf(`${name}() {`), source.indexOf(`${next}() {`));
-  const publicGate = source.match(/^run_gesture_gate public$/m)?.[0];
+  const publicGate = source.match(/^    run_gesture_gate public$/m)?.[0];
   assert(publicGate, 'the formal public gesture gate must run in the current shell');
   const input = {
     pointer: `perform_pointer_action '{"x":10,"y":20}' tap`,
@@ -233,4 +260,65 @@ ${invoke}
   ], 'do not send cancellation or touch other units after the stalled action');
   assert.equal(existsSync(join(root, 'run')), false, 'isolated run data must still be cleaned');
   assert.equal(readFileSync(join(root, 'other-run', 'isolated-fixture'), 'utf8'), 'unrelated');
+});
+
+test('Formula wrapper selects only formula and forwards explicit candidate, samples and graphics options', linux, t => {
+  const f = setup(t);
+  const dir = join(f.repo, 'scripts');
+  const wrapper = join(dir, 'check-reader-formula-performance.sh');
+  mkdirSync(dir);
+  writeFileSync(wrapper, readFileSync(new URL('../check-reader-formula-performance.sh', import.meta.url)));
+  f.executable(join(dir, 'check-reader-linux.sh'), 'printf "%s\\n" "$@"; exit 23');
+  for (const command of ['bash', 'dirname']) symlinkSync('/usr/bin/' + command, join(f.bin, command));
+  const args = ['--epub', 'private book.epub', '--metadata', 'private sidecar.json',
+    '--application', 'candidate A', '--gesture-measurements', '2', '--software-compositing'];
+  const result = spawnSync('/bin/bash', [wrapper, ...args], { cwd: f.root, env: f.env, encoding: 'utf8' });
+  assert.equal(result.status, 23);
+  assert.deepEqual(result.stdout.trim().split('\n'), [
+    'formula', '--formula-epub', 'private book.epub', '--formula-metadata', 'private sidecar.json',
+    '--application', 'candidate A', '--gesture-measurements', '2', '--software-compositing',
+  ]);
+});
+
+test('Scoped local checks use only named files, and stop before type check when the tests fail', linux, t => {
+  const f = setup(t);
+  const scope = fileURLToPath(new URL('../check-reader-scope.sh', import.meta.url));
+  symlinkSync('/usr/bin/dirname', join(f.bin, 'dirname'));
+  f.executable(join(f.bin, 'mise'), 'printf "%s\\n" "$*"; if [ "$3" = node ]; then exit "${TEST_RESULT:-0}"; fi');
+  const run = (...args) => spawnSync('/bin/bash', [scope, ...args], { cwd: f.root, env: f.env, encoding: 'utf8' });
+  assert.equal(run().status, 2);
+  assert.equal(run('all').status, 2);
+  const result = run('interaction');
+  assert.equal(result.status, 0, result.stderr);
+  const lines = result.stdout.trim().split('\n');
+  assert.deepEqual(lines, [
+    'exec -- node --test reader/web/interaction.test.mjs reader/web/navigation.test.mjs reader/web/selection.test.mjs',
+    'exec -- pnpm --dir reader/app check',
+  ]);
+  f.env.TEST_RESULT = '23';
+  const failed = run('interaction');
+  assert.equal(failed.status, 23);
+  assert.equal(failed.stdout.trim(), lines[0]);
+});
+
+test('Formula identity mismatch stays private and fails before profile or driver preflight', linux, t => {
+  const f = setup(t), touched = join(f.root, 'unexpected-side-effect');
+  stubPrerequisites(f, touched);
+  f.executable(join(f.bin, 'sha256sum'), 'printf "%064d  -\\n" 1');
+  symlinkSync('/usr/bin/awk', join(f.bin, 'awk'));
+  rmSync(join(f.bin, 'jq'));
+  symlinkSync('/usr/bin/jq', join(f.bin, 'jq'));
+  const app = f.executable(join(f.repo, 'candidate'));
+  f.executable(join(f.repo, 'fixtures/fb2_import'));
+  f.executable(join(f.repo, 'fixtures/epub_import'));
+  writeFileSync(join(f.repo, 'fixtures/kernel-payload.json'), '{}');
+  const epub = join(f.root, 'PRIVATE-SAMPLE.epub'), metadata = join(f.root, 'PRIVATE-SIDECAR.json');
+  writeFileSync(epub, 'PRIVATE-CONTENT');
+  writeFileSync(metadata, JSON.stringify({ source_sha256: '0'.repeat(64), entry: 'PRIVATE-ENTRY' }));
+  const result = spawnSync('/bin/bash', [runner, 'formula', '--application', app,
+    '--formula-epub', epub, '--formula-metadata', metadata], { cwd: f.root, env: f.env, encoding: 'utf8' });
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /formula EPUB does not match its metadata/);
+  assert.doesNotMatch(result.stdout + result.stderr, /PRIVATE|0{64}/);
+  assert.equal(existsSync(touched), false);
 });

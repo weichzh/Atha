@@ -32,12 +32,22 @@
 
 在 T3 中交付任务时，代理先在候选所在的干净工作树完成下列适用检查，失败先处理，再提审。已有同一候选、基底和环境的有效结果就直接引用。检查都在本机执行，`git push` 不启动测试。
 
-- **候选差异**：`bash scripts/check-workflow.sh --base origin/main`。以实际 PR 目标替换基底；按协议走 `fast` 时加 `--kind fast`。检查从共同祖先到候选的已提交差异及空白错误；检查工作区时不带参数。纯文档改动到这里即可，不启动产品构建。改动文档门本身时，用 `python3 scripts/tests/test_doc_guard.py -v` 复验真实 Git 历史的正反例。
-- **代码改动**：跑受影响的单测、静态检查和构建；跨模块可直接用 `bash scripts/check-fast.sh --base origin/main`，其中已包含候选文档门。Rust 版本由 `rust-toolchain.toml` 固定。浏览器回归入口见[阅读代码地图](../codebase/MAP.md)及 `reader/app/tests/*.browser.mjs`；Chromium 结果按浏览器证据记录。
-- **原生行为**：只改书架往返时，运行 `bash scripts/check-reader-linux.sh --shelf`；影响完整阅读链路时，运行无参 `bash scripts/check-reader-linux.sh`。Linux AppImage 候选用 `bash scripts/check-reader-candidate.sh` 另行验包；系统输入、原生桥或安装改动按对应平台和候选选择检查。
+- **候选差异**：`bash scripts/check-workflow.sh --base origin/main`。以实际 PR 目标替换基底；按协议走 `fast` 时加 `--kind fast`。检查共同祖先到候选的已提交差异及空白错误；检查工作树时不带参数。纯文档改动到这里即可。改动文档门本身时，用 `python3 scripts/tests/test_doc_guard.py -v` 复验真实 Git 历史的正反例。
+- **代码改动**：按实际范围跑指定文件、Rust test target 或既有专项。重复组合可用 `mise run reader:check -- shelf`（书架）、`interaction`（导航与选区）或 `messages`（消息模型与正文）。该入口只运行所选单测和前端类型检查。卷页的浏览器回归见 `reader/app/tests/page-turn.browser.mjs`，对页用 `--spread-only`；先准备 Vite 产物，结果按 Chromium 证据记录。
+- **原生行为**：先用 `app=$(mise run linux:run -- --build-only)` 保留 Linux 候选，然后用 `mise run reader:verify -- shelf --application "$app"` 验书架往返。用 `mise run reader:verify -- --help` 选场景；例如正文复制用 `clipboard`、引用回跳用 `source-return`、公式用 [私有样本入口](references.md#linux-gnome-目标测试)。每次只执行一个场景，不编译、不打包。系统输入、安装或原生桥按对应平台验收。
+
+Linux 验收使用同次构建保留的候选及同目录下的 `fixtures/`。指定独立二进制、解包的 `AppRun` 或旧候选时，用 `--fixtures DIR` 指向与其对应的工具。夹具 writer 绑定构建时的工作树，从该工作树执行验证；不要将不同源码的工具或内核诊断数据当成候选证据。单独运行 `mise run linux:run` 会构建并按正常方式开窗；直接运行 `"$app"` 则试用同一候选，不会结束用户窗口。
 
 ## 发版单独验收
 
 默认在 `0.1.x` 线上递增补丁版本；只有用户明确要求时才提高次版本或主版本。
+
+Linux AppImage 分开打包和复验。保留输出的包路径和 JSON 收据；脚本不装包、不触碰既有包：
+
+```bash
+app=$(mise run linux:run -- --build-only --release)
+package=$(bash scripts/check-reader-candidate.sh --build-only --application "$app")
+bash scripts/check-reader-candidate.sh --appimage "$package" --fixtures "$(dirname "$app")/fixtures"
+```
 
 记录上版 tag（首发记录公开基底）、本次候选提交、版本及实际安装包。从这段差异列出用户会遇到的变化，在预定目标平台验证安装或覆盖升级、启动和受影响的真实操作。记录所用包、证据和未测项；模拟器与 debug build 的结果分别记录。获准后发布已验证的包；重新构建或换包时，先复核受影响的证据。PCT-AL10 的构建、校验与安装边界见 [真机流程](references.md#pct-al10-真机与-adb-取证)。

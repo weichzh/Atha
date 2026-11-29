@@ -52,7 +52,7 @@ exit 99
         (self.root / "scripts").mkdir()
         for name in (
             "doc_guard.py", "doc_length_check.py", "check-docs.sh",
-            "check-workflow.sh", "check-fast.sh",
+            "check-workflow.sh",
         ):
             shutil.copyfile(SCRIPTS / name, self.root / "scripts" / name)
 
@@ -203,7 +203,7 @@ none
     def test_rename_into_reader(self):
         self.assert_rename_requires_change(DOC, "reader/app/moved.md")
 
-    def test_committed_whitespace_uses_pr_merge_base_in_workflow_and_fast(self):
+    def test_committed_whitespace_uses_pr_merge_base(self):
         self.git("switch", "-qc", "candidate")
         self.write(DOC, "# Candidate with trailing space \n")
         self.commit("candidate")
@@ -214,17 +214,17 @@ none
         self.assertEqual(self.git("status", "--porcelain"), "")
         self.git("diff", "--check")
         self.git("diff", "--check", "target", "HEAD")
-        for script in ("check-workflow.sh", "check-fast.sh"):
-            with self.subTest(script=script):
-                output = self.expect(
-                    ("bash", f"scripts/{script}", "--base", "target"),
-                    1, "docs/notes.md:1: trailing whitespace.",
-                )
-                self.assertNotIn("Unexpected toolchain command", output)
+        output = self.expect(
+            ("bash", "scripts/check-workflow.sh", "--base", "target"),
+            1, "docs/notes.md:1: trailing whitespace.",
+        )
+        self.assertNotIn("Unexpected toolchain command", output)
 
-    def test_fast_without_base_still_checks_worktree_whitespace(self):
+    def test_workflow_without_base_checks_worktree_whitespace(self):
         self.write(DOC, "# Worktree with trailing space \n")
-        self.expect(("bash", "scripts/check-fast.sh"), 2, "docs/notes.md:1: trailing whitespace.")
+        self.expect(("bash", "scripts/check-workflow.sh"), 2, "docs/notes.md:1: trailing whitespace.")
+        self.git("add", DOC)
+        self.expect(("bash", "scripts/check-workflow.sh"), 2, "docs/notes.md:1: trailing whitespace.")
 
 
 if __name__ == "__main__":

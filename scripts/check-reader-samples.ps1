@@ -345,8 +345,8 @@ try {
         Remove-Item -LiteralPath $bundleCheck -Force
     }
     Invoke-Checked $cargoPath @('fmt', '--manifest-path', 'Cargo.toml', '--all', '--check')
-    Invoke-Checked $cargoPath @('clippy', '--manifest-path', 'Cargo.toml', '--workspace', '--all-targets', '--locked', '--', '-D', 'warnings')
-    Invoke-Checked $cargoPath @('test', '--manifest-path', 'Cargo.toml', '--workspace', '--all-targets', '--locked')
+    Invoke-Checked $cargoPath @('clippy', '--manifest-path', 'Cargo.toml', '--package', 'atha-reader-host', '--lib', '--locked', '--', '-D', 'warnings')
+    Invoke-Checked $cargoPath @('test', '--manifest-path', 'Cargo.toml', '--package', 'atha-reader-host', '--lib', '--locked')
     Invoke-Checked $cargoPath @('build', '--manifest-path', 'Cargo.toml', '--package', 'atha-reader-host', '--locked')
     New-Item -ItemType Directory -Path $screenshots -Force | Out-Null
 

@@ -56,6 +56,6 @@ Tauri 阅读消息 command 只暴露受限 DTO，并校验调用窗口仍位于�
 pwsh -NoProfile -File .\scripts\check-message-reading.ps1
 ```
 
-该检查覆盖正式迁移、重复打开、未来版本拒绝、外键、FTS5、数据库 / 已引用资产完整性、`Assets` junction 拒绝、symlink 读取 / 导出拒绝、事务回滚后的截断孤儿和临时文件恢复、并发修订、墓碑、重锚、资源、旧标注迁移、关系、书内与跨书搜索、自包含导出、WAL 完整备份、伪造 schema / 活动内容 / FTS `NULL` / 未知 Outbox / 迁移计数不一致拒绝、损坏 / busy 恢复回滚与历史呈现参数解析，并编译 Tauri 前端、维护路由和 command permission seam。跨书阅读记忆的当前组合入口是 `bash scripts/check-memory-center.sh`；Linux 真壳仍以 `bash scripts/check-reader-linux.sh` 为正式入口。
+该检查覆盖正式迁移、重复打开、未来版本拒绝、外键、FTS5、数据库 / 已引用资产完整性、`Assets` junction 拒绝、symlink 读取 / 导出拒绝、事务回滚后的截断孤儿和临时文件恢复、并发修订、墓碑、重锚、资源、旧标注迁移、关系、书内与跨书搜索、自包含导出、WAL 完整备份、伪造 schema / 活动内容 / FTS `NULL` / 未知 Outbox / 迁移计数不一致拒绝、损坏 / busy 恢复回滚与历史呈现参数解析，并编译 Tauri 前端、维护路由和 command permission seam。跨书阅读记忆的当前组合入口是 `bash scripts/check-memory-center.sh`；Linux 真壳用 `mise run reader:verify -- memory --application "$app"`。
 
-应用级组合检查使用 `bash scripts/check-local-data.sh`；显式 `--private-fixtures fixtures/local` 只增加内容无输出的真实 MDict 往返。它覆盖 `.atha-data` 往返、损坏输入拒绝、prepared / publishing / committed 恢复、存储总计、owned root 越界拒绝、两级删除、MessageStore 回归、浏览器状态事务、Svelte build 和 Tauri command / permission seam。Linux 真壳管理界面另由 `bash scripts/check-reader-linux.sh` 验收；这些本地证据不等同于 PCT-AL10 SAF 往返。
+应用级组合检查使用 `bash scripts/check-local-data.sh`；显式 `--private-fixtures fixtures/local` 只增加内容无输出的真实 MDict 往返。它覆盖 `.atha-data` 往返、损坏输入拒绝、prepared / publishing / committed 恢复、存储总计、owned root 越界拒绝、两级删除、MessageStore 回归、浏览器状态事务、Svelte build 和 Tauri command / permission seam。Linux 真壳管理界面另用 `mise run reader:verify -- settings --application "$app"`；这些本地证据不等同于 PCT-AL10 SAF 往返。

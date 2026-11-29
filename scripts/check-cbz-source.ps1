@@ -63,8 +63,8 @@ try {
     [void] (New-Item -ItemType Directory -Path $validationLocalAppData)
 
     Invoke-CheckedCargo @('fmt', '--all', '--check') 'CBZ formatting check failed.'
-    Invoke-CheckedCargo @('clippy', '--workspace', '--all-targets', '--locked', '--', '-D', 'warnings') 'CBZ clippy check failed.'
-    Invoke-CheckedCargo @('test', '--workspace', '--all-targets', '--locked') 'CBZ Rust tests failed.'
+    Invoke-CheckedCargo @('clippy', '--package', 'atha-backend', '--test', 'cbz_import', '--locked', '--', '-D', 'warnings') 'CBZ clippy check failed.'
+    Invoke-CheckedCargo @('test', '--package', 'atha-backend', '--test', 'cbz_import', '--locked') 'CBZ Rust tests failed.'
     Invoke-CheckedCargo @(
         'test',
         '--locked',

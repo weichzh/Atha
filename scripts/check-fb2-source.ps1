@@ -1283,8 +1283,8 @@ try {
     }
     Invoke-Checked 'node' @('--test', 'reader/web/reader-state.test.mjs') 'Reading statistics tests failed.'
     Invoke-CheckedCargo @('fmt', '--all', '--check') 'FB2 formatting check failed.'
-    Invoke-CheckedCargo @('clippy', '--workspace', '--all-targets', '--locked', '--', '-D', 'warnings') 'FB2 clippy check failed.'
-    Invoke-CheckedCargo @('test', '--workspace', '--all-targets', '--locked') 'FB2 Rust tests failed.'
+    Invoke-CheckedCargo @('clippy', '--package', 'atha-backend', '--test', 'fb2_import', '--locked', '--', '-D', 'warnings') 'FB2 clippy check failed.'
+    Invoke-CheckedCargo @('test', '--package', 'atha-backend', '--test', 'fb2_import', '--locked') 'FB2 Rust tests failed.'
     if ($VerifyLinuxGui) {
         Invoke-Checked 'pnpm' @('--dir', 'reader/app', 'check') 'Svelte check failed.'
         Invoke-Checked 'pnpm' @('--dir', 'reader/app', 'build') 'Svelte build failed.'

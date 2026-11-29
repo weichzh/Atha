@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Description: Exercise the current Linux Tauri reader against an isolated seeded library.
+# Description: Verify one Linux Tauri scenario using an already built candidate.
 # shellcheck disable=SC2016 # Embedded JavaScript template literals are intentionally single-quoted.
 
 set -Eeuo pipefail
@@ -10,33 +10,48 @@ readonly script_root
 repo_root=$(cd -- "$script_root/.." && pwd -P)
 readonly repo_root
 
+
+scenario=
 formula_epub=
 formula_metadata=
 minimum_formulas=1000
 minimum_pages=10
 gesture_warmups=5
 gesture_measurements=20
-external_application=
-association_launch=0
+application=
+fixture_tools=
+formula_options=0
+gesture_options=0
 software_compositing=0
 cpu_painting=0
-shelf_only=0
 
 usage() {
   printf '%s\n' \
-    'Usage: scripts/check-reader-linux.sh [options]' \
+    'Usage: scripts/check-reader-linux.sh SCENARIO --application PATH [options]' \
+    '' \
+    'Scenarios (choose one):' \
+    '  shelf          Import, filter, sort, open and restore shelf state and focus.' \
+    '  library        Drop entry, list/grid layout, organization and local removal.' \
+    '  settings       Initial library commands and application settings.' \
+    '  workspace      Native navigation, CSP, facing pages and reader chrome.' \
+    '  memory         Seeded reading memory, history and return to search results.' \
+    '  source-return  Author an EPUB note and resolve its exact visible source.' \
+    '  clipboard      Trusted Linux X11 selection copy in a private Xvfb session.' \
+    '  gestures       Public fixture: pagination, previous boundary and mouse motion.' \
+    '  formula        Private EPUB: formula loading, pagination and mouse motion.' \
+    '  association    Cold and repeated multi-file launch, followed by plain launch.' \
     '' \
     'Options:' \
-    '  --shelf                     Check the current shelf-to-reader round trip only.' \
-    '  --formula-epub PATH          Add one formula-heavy EPUB (treated as private).' \
-    '  --formula-metadata PATH      JSON sidecar with source_sha256 and entry.' \
+    '  --application PATH          Required executable. Build with linux:run --build-only.' \
+    '  --fixtures DIR               Prepared fixture tools (default: fixtures beside the application).' \
+    '  --shelf                      Alias for shelf; --association-launch aliases association.' \
+    '  --formula-epub PATH          Required for formula (treated as private).' \
+    '  --formula-metadata PATH      Required for formula: sidecar with source_sha256 and entry.' \
     '  --minimum-formulas N         Required formula count (default: 1000).' \
     '  --minimum-pages N            Required formula-section pages (default: 10).' \
-    '  --gesture-warmups N          Warmups per gesture scenario (default: 5).' \
+    '  --gesture-warmups N          Warmups per scenario for gestures or formula (default: 5).' \
     '  --gesture-measurements N     Measurements per scenario (default: 20).' \
-    '  --application PATH           Run this candidate executable instead of building debug.' \
-    '  --association-launch         Start the candidate with the public fixture path.' \
-    '  --software-compositing       Disable accelerated compositing for this isolated run.' \
+    '  --software-compositing       Disable acceleration for this isolated run.' \
     '  --cpu-painting               Request CPU Skia painting for this isolated run.' \
     '  -h, --help                   Show this help.'
 }
@@ -51,109 +66,103 @@ say() {
 }
 
 need_value() {
-  (($# >= 2)) || die "missing value for $1"
+  [[ -n ${2-} && $2 != --* ]] || die "missing value for $1"
+}
+
+select_scenario() {
+  [[ -z $scenario ]] || die 'select exactly one scenario'
+  scenario=$1
 }
 
 while (($#)); do
   case "$1" in
-    --shelf)
-      shelf_only=1
-      shift
-      ;;
-    --formula-epub)
-      need_value "$@"
-      formula_epub=$2
-      shift 2
-      ;;
-    --formula-metadata)
-      need_value "$@"
-      formula_metadata=$2
-      shift 2
-      ;;
-    --minimum-formulas)
-      need_value "$@"
-      minimum_formulas=$2
-      shift 2
-      ;;
-    --minimum-pages)
-      need_value "$@"
-      minimum_pages=$2
-      shift 2
-      ;;
-    --gesture-warmups)
-      need_value "$@"
-      gesture_warmups=$2
-      shift 2
-      ;;
-    --gesture-measurements)
-      need_value "$@"
-      gesture_measurements=$2
-      shift 2
-      ;;
-    --application)
-      need_value "$@"
-      external_application=$2
-      shift 2
-      ;;
-    --association-launch)
-      association_launch=1
-      shift
-      ;;
-    --software-compositing)
-      software_compositing=1
-      shift
-      ;;
-    --cpu-painting)
-      cpu_painting=1
-      shift
-      ;;
-    -h|--help)
-      usage
-      exit 0
-      ;;
-    *) die "unknown option: $1" ;;
+    shelf|library|settings|workspace|memory|source-return|clipboard|gestures|formula|association)
+      select_scenario "$1"; shift ;;
+    --shelf) select_scenario shelf; shift ;;
+    --association-launch) select_scenario association; shift ;;
+    --application) need_value "$@"; application=$2; shift 2 ;;
+    --fixtures) need_value "$@"; fixture_tools=$2; shift 2 ;;
+    --formula-epub) need_value "$@"; formula_epub=$2; formula_options=1; shift 2 ;;
+    --formula-metadata) need_value "$@"; formula_metadata=$2; formula_options=1; shift 2 ;;
+    --minimum-formulas) need_value "$@"; minimum_formulas=$2; formula_options=1; shift 2 ;;
+    --minimum-pages) need_value "$@"; minimum_pages=$2; formula_options=1; shift 2 ;;
+    --gesture-warmups) need_value "$@"; gesture_warmups=$2; gesture_options=1; shift 2 ;;
+    --gesture-measurements) need_value "$@"; gesture_measurements=$2; gesture_options=1; shift 2 ;;
+    --software-compositing) software_compositing=1; shift ;;
+    --cpu-painting) cpu_painting=1; shift ;;
+    -h|--help) usage; exit 0 ;;
+    *) die "unknown option or scenario: $1" ;;
   esac
 done
 
 validate_integer() {
   local name=$1 value=$2 minimum=$3 maximum=$4
-  [[ $value =~ ^[0-9]+$ ]] || die "$name must be an integer"
+  [[ $value =~ ^(0|[1-9][0-9]{0,5})$ ]] || die "$name must be a decimal integer"
   ((value >= minimum && value <= maximum)) || die "$name must be between $minimum and $maximum"
 }
 
-validate_integer minimum-formulas "$minimum_formulas" 1 100000
-validate_integer minimum-pages "$minimum_pages" 1 10000
-validate_integer gesture-warmups "$gesture_warmups" 0 20
-validate_integer gesture-measurements "$gesture_measurements" 1 100
+[[ -n $scenario ]] || { usage >&2; die 'select a scenario'; }
+[[ -n $application ]] || die 'provide --application PATH from linux:run --build-only'
+[[ -f $application && -s $application && -x $application ]] || die 'candidate application is not an executable file'
+application=$(realpath -e -- "$application")
+fixture_tools=${fixture_tools:-$(dirname -- "$application")/fixtures}
+fixture_tools=$(realpath -e -- "$fixture_tools" 2>/dev/null) || die 'prepared fixtures are missing; use linux:run --build-only or --fixtures DIR'
 
-if [[ -n $formula_epub || -n $formula_metadata ]]; then
-  [[ -n $formula_epub && -n $formula_metadata ]] ||
-    die '--formula-epub and --formula-metadata must be provided together'
-fi
-((association_launch == 0)) || [[ -n $external_application ]] ||
-  die '--association-launch requires --application'
-if ((shelf_only)) && [[ -n $formula_epub || $association_launch == 1 ]]; then
-  die '--shelf cannot be combined with the formula or file-association gates'
-fi
+case "$scenario" in
+  formula)
+    [[ -n $formula_epub && -n $formula_metadata ]] || die 'formula requires --formula-epub and --formula-metadata'
+    validate_integer minimum-formulas "$minimum_formulas" 1 100000
+    validate_integer minimum-pages "$minimum_pages" 1 10000
+    ;;
+  *) ((formula_options == 0)) || die 'formula options require the formula scenario' ;;
+esac
+case "$scenario" in
+  gestures|formula)
+    validate_integer gesture-warmups "$gesture_warmups" 0 20
+    validate_integer gesture-measurements "$gesture_measurements" 1 100
+    [[ -s $fixture_tools/kernel-payload.json ]] || die 'candidate kernel fixture is missing'
+    ;;
+  *) ((gesture_options == 0)) || die 'sampling options require gestures or formula' ;;
+esac
 
-resolve_input_file() {
-  local value=$1 candidate
-  if [[ $value == /* ]]; then
-    candidate=$value
-  else
-    candidate=$invocation_root/$value
-  fi
-  [[ -f $candidate ]] || return 1
-  realpath -e -- "$candidate"
-}
+fixture_executables=(fb2_import)
+case "$scenario" in
+  memory|workspace) fixture_executables+=(message_reading) ;;
+  formula) fixture_executables+=(epub_import) ;;
+esac
+for executable in "${fixture_executables[@]}"; do
+  [[ -f $fixture_tools/$executable && -x $fixture_tools/$executable ]] ||
+    die "candidate fixture tool is missing: $executable"
+done
 
-for command in base64 curl jq mise realpath sha256sum ss systemctl systemd-run WebKitWebDriver; do
+dependencies=(base64 curl jq sha256sum ss systemctl systemd-run WebKitWebDriver)
+case "$scenario" in
+  source-return) dependencies+=(python3) ;;
+  clipboard) dependencies+=(python3 xvfb-run xauth Xvfb xclip timeout cmp) ;;
+esac
+for command in "${dependencies[@]}"; do
   command -v "$command" >/dev/null || die "$command is required"
 done
 [[ $(uname -s) == Linux ]] || die 'this gate requires Linux'
-((shelf_only)) || command -v python3 >/dev/null || die 'python3 is required for the original EPUB fixture'
 
-# Fail before builds, fixture writes, or graphical sessions.
+formula_entry=
+formula_source_sha=
+if [[ $scenario == formula ]]; then
+  [[ -f $formula_epub ]] || die 'formula EPUB does not exist'
+  [[ -f $formula_metadata ]] || die 'formula metadata does not exist'
+  formula_epub=$(realpath -e -- "$formula_epub")
+  formula_metadata=$(realpath -e -- "$formula_metadata")
+  jq -e '
+    (.source_sha256 | type == "string" and test("^[0-9a-f]{64}$")) and
+    (.entry | type == "string" and length > 0)
+  ' "$formula_metadata" >/dev/null 2>&1 || die 'formula metadata is invalid'
+  formula_source_sha=$(jq -er '.source_sha256' "$formula_metadata")
+  formula_entry=$(jq -er '.entry' "$formula_metadata")
+  [[ $(sha256sum -- "$formula_epub" | awk '{print $1}') == "$formula_source_sha" ]] ||
+    die 'formula EPUB does not match its metadata'
+fi
+
+# Fail before fixture writes or graphical sessions.
 source "$script_root/lib/reader-linux-preflight.sh"
 driver=$(atha_reader_driver "$repo_root" "$invocation_root") || exit 1
 graphics_environment=()
@@ -173,7 +182,9 @@ grep -q '^XDG_RUNTIME_DIR=' <<<"$user_environment" || die 'systemd user manager 
 grep -q '^DBUS_SESSION_BUS_ADDRESS=' <<<"$user_environment" ||
   die 'systemd user manager lacks DBUS_SESSION_BUS_ADDRESS'
 gdk_backend=${ATHA_GDK_BACKEND:-}
-if [[ -n $gdk_backend ]]; then
+if [[ $scenario == clipboard ]]; then
+  gdk_backend=x11
+elif [[ -n $gdk_backend ]]; then
   [[ $gdk_backend == wayland || $gdk_backend == x11 ]] || die 'ATHA_GDK_BACKEND must be wayland or x11'
   [[ $gdk_backend == wayland ]] && display_variable=WAYLAND_DISPLAY || display_variable=DISPLAY
   grep -q "^$display_variable=" <<<"$user_environment" || die "$gdk_backend display is unavailable"
@@ -185,20 +196,6 @@ else
   die 'systemd user manager has no graphical display'
 fi
 
-formula_entry=
-formula_source_sha=
-if [[ -n $formula_epub ]]; then
-  formula_epub=$(resolve_input_file "$formula_epub") || die 'formula EPUB does not exist'
-  formula_metadata=$(resolve_input_file "$formula_metadata") || die 'formula metadata does not exist'
-  jq -e '
-    (.source_sha256 | type == "string" and test("^[0-9a-f]{64}$")) and
-    (.entry | type == "string" and length > 0)
-  ' "$formula_metadata" >/dev/null || die 'formula metadata is invalid'
-  formula_source_sha=$(jq -er '.source_sha256' "$formula_metadata")
-  formula_entry=$(jq -er '.entry' "$formula_metadata")
-  [[ $(sha256sum -- "$formula_epub" | awk '{print $1}') == "$formula_source_sha" ]] ||
-    die 'formula EPUB does not match its metadata'
-fi
 
 cd -- "$repo_root"
 mkdir -p .tmp
@@ -215,7 +212,6 @@ unit_started=0
 gesture_active=0
 current_book_kind=
 diagnostics_enabled=0
-authoring_cycle_evidence=null
 native_action_timed_out=0
 
 webdriver_request() {
@@ -380,7 +376,8 @@ pick_free_port() {
   die 'could not reserve a WebDriver port'
 }
 
-start_authoring_session() {
+start_reader_session() {
+  local -a driver_command
   local launch_attempt driver_port native_port attempt driver_ready=0 payload session_response
   session_id=
   for ((launch_attempt = 1; launch_attempt <= 3; launch_attempt += 1)); do
@@ -388,13 +385,22 @@ start_authoring_session() {
     native_port=$(pick_free_port)
     while [[ $native_port == "$driver_port" ]]; do native_port=$(pick_free_port); done
     base_url=http://127.0.0.1:$driver_port
-    unit="atha-reader-linux-${BASHPID}-${RANDOM}-authoring-${launch_attempt}"
+    unit="atha-reader-linux-${BASHPID}-${RANDOM}-${launch_attempt}"
 
+    driver_command=("$driver" --port "$driver_port" --native-port "$native_port")
+    if [[ $scenario == clipboard ]]; then
+      driver_command=(xvfb-run -a -f "$run_root/clipboard.xauth" \
+        -s '-screen 0 1280x1024x24 -nolisten tcp' bash -c \
+        'printf "%s\n" "$DISPLAY" >"$1"; shift; exec "$@"' \
+        clipboard-display "$run_root/clipboard.display" "${driver_command[@]}")
+    fi
     if systemd-run --user --quiet --collect --unit="$unit" --working-directory="$repo_root" \
       --setenv="XDG_DATA_HOME=$data_home" --setenv="GDK_BACKEND=$gdk_backend" \
+      --setenv="XDG_CACHE_HOME=$run_root/cache" --setenv="XDG_CONFIG_HOME=$run_root/config" \
+      --setenv="XDG_STATE_HOME=$run_root/state" \
       --setenv=ATHA_READER_GUI_GATE=1 \
       "${graphics_environment[@]}" \
-      "$driver" --port "$driver_port" --native-port "$native_port"; then
+      "${driver_command[@]}"; then
       unit_started=1
       for ((attempt = 0; attempt < 100; attempt += 1)); do
         if curl --silent --fail --max-time 1 "$base_url/status" >/dev/null; then
@@ -409,22 +415,22 @@ start_authoring_session() {
     systemctl --user reset-failed "$unit.service" >/dev/null 2>&1 || true
     unit_started=0
   done
-  ((driver_ready)) || die 'authoring tauri-driver did not become ready'
+  ((driver_ready)) || die 'tauri-driver did not become ready'
 
-  payload=$(jq -cn --arg application "$application" '{
+  payload=$(jq -cn --arg application "$session_application" '{
     capabilities: {alwaysMatch: {"tauri:options": {application: $application}}}
   }')
   session_response=$(webdriver_request POST /session "$payload") ||
-    die 'tauri-driver could not create the isolated authoring session'
+    die 'tauri-driver could not create a session'
   session_id=$(jq -er '.value.sessionId' <<<"$session_response") ||
-    die 'tauri-driver returned no isolated authoring session'
+    die 'tauri-driver returned no session'
   browser_version=$(jq -r '.value.capabilities.browserVersion // "unknown"' <<<"$session_response")
   webdriver_value POST "/session/$session_id/window/rect" '{"width":800,"height":600}' >/dev/null ||
-    die 'could not initialize the isolated authoring window'
+    die 'could not initialize the trusted-input window'
   wait_for_script \
     'return { visibility: document.visibilityState, width: innerWidth, height: innerHeight };' \
     '.visibility == "visible" and .width > 0 and .height > 0' \
-    'isolated authoring GUI did not expose a usable viewport' >/dev/null
+    'Linux GUI target did not expose a usable viewport' >/dev/null
 }
 
 viewport_width_predicate() {
@@ -535,7 +541,6 @@ repeat_association_launch() {
   ' <<<"$snapshot" >/dev/null ||
     die 'repeated association launch changed the imported book set'
   association_evidence=$(jq '. + {repeatCountStable: true}' <<<"$association_evidence")
-  normalize_association_library
 }
 
 verify_ordinary_launch() {
@@ -556,51 +561,6 @@ verify_ordinary_launch() {
     die 'could not close the ordinary launch session'
   session_id=
   association_evidence=$(jq '. + {ordinaryLaunchLibrary: true}' <<<"$association_evidence")
-}
-
-normalize_association_library() {
-  local arguments state
-  arguments=$(jq -cn --arg public "$public_id" --arg title "$association_extra_title" \
-    '[$public, $title]')
-  state=$(execute_async '
-const publicId = arguments[0];
-const extraTitle = arguments[1];
-const done = arguments[arguments.length - 1];
-(async () => {
-  try {
-    const books = await window.__TAURI_INTERNALS__.invoke("list_library_books");
-    const extras = books.filter((book) => book.title === extraTitle);
-    if (extras.length !== 1) {
-      done({ ok: false, before: books.length, matches: extras.length });
-      return;
-    }
-    const after = await window.__TAURI_INTERNALS__.invoke("remove_library_book", {
-      id: extras[0].id,
-    });
-    done({
-      ok: true,
-      before: books.length,
-      matches: extras.length,
-      after: after.length,
-      publicPresent: after.some((book) => book.id === publicId),
-      extraRemoved: !after.some((book) => book.id === extras[0].id),
-    });
-  } catch {
-    done({ ok: false });
-  }
-})();
-' "$arguments") || die 'could not normalize the association fixture'
-  jq -e --argjson before "$association_book_count" --argjson after "$expected_books" '
-    .ok == true and .before == $before and .matches == 1 and .after == $after and
-    .publicPresent == true and .extraRemoved == true
-  ' <<<"$state" >/dev/null ||
-    die "multi-file association import was incomplete (state: $(jq -c . <<<"$state"))"
-  execute_sync 'location.reload(); return true;' >/dev/null ||
-    die 'could not reload the normalized association library'
-  wait_for_script \
-    'return { ready: document.readyState, library: Boolean(document.querySelector(".library-shell")), cards: document.querySelectorAll(".shelf-catalog [data-shelf-open]").length };' \
-    ".ready == \"complete\" and .library == true and .cards == $expected_books" \
-    'normalized association library did not become ready' >/dev/null
 }
 
 fire_tauri_drag_event() {
@@ -829,32 +789,8 @@ open_book() {
 
 enable_diagnostics() {
   local response
-  if [[ ! -f $run_root/kernel-payload.json ]]; then
-    local assets=$repo_root/reader module
-    # The independent WebView host uses the same flat module composition.
-    {
-      cat "$script_root/lib/reader-linux-kernel.js"
-      for module in content locator style-module-package preferences pagination session navigation \
-        interaction content-actions structured-actions reader-state bookmarks search annotation-store \
-        annotations message-store conversations diagnostics app; do
-        if [[ $module == app ]]; then
-          # Keep the standalone kernel's locator and preferences out of the
-          # candidate's production reading state used by the following probes.
-          sed 's/^const keyPrefix = .*/const keyPrefix = "atha.reader.probe";/' "$assets/web/app.mjs"
-        else
-          sed 's/^export //' "$assets/web/$module.mjs"
-        fi
-        printf '\n'
-      done
-      printf '\nreturn true;\n'
-    } >"$run_root/kernel-script.js"
-    jq -n --rawfile script "$run_root/kernel-script.js" \
-      --rawfile html "$assets/atha-reader.html" --rawfile theme "$assets/theme.css" \
-      --rawfile css "$assets/atha-reader.css" '{script:$script,args:[$html,$theme,$css]}' \
-      >"$run_root/kernel-payload.json"
-  fi
   response=$(curl --silent --show-error --fail --max-time 30 \
-    --header 'Content-Type: application/json' --data-binary @"$run_root/kernel-payload.json" \
+    --header 'Content-Type: application/json' --data-binary @"$fixture_tools/kernel-payload.json" \
     "$base_url/session/$session_id/execute/sync") || die 'could not mount the kernel diagnostics in the candidate WebView'
   jq -e '.value == true' <<<"$response" >/dev/null || die 'kernel diagnostics setup did not execute'
   wait_for_script \
@@ -884,7 +820,7 @@ JS
     .value.reopenedImages == 8 and
     .value.reopenedPending == 0
   ' <<<"$result" >/dev/null ||
-    die "pending-formula queue invariant failed (state: $(jq -c '.value' <<<"$result"))"
+    die "pending-formula queue invariant failed (state: $(safe_wait_state "$(jq -c '.value' <<<"$result")"))"
   jq -c '.value' <<<"$result"
 }
 
@@ -918,7 +854,7 @@ JS
     .value.pendingAfter < .value.pendingBefore and .value.offsetPreserved == true and
     .value.relayoutPreserved == true
   ' <<<"$result" >/dev/null ||
-    die "scroll-resource invariant failed (state: $(jq -c '.value' <<<"$result"))"
+    die "scroll-resource invariant failed (state: $(safe_wait_state "$(jq -c '.value' <<<"$result")"))"
   jq -c '.value' <<<"$result"
 }
 
@@ -951,15 +887,17 @@ perform_pointer_action() {
     '.visibility == "visible"' \
     'Linux GUI target is not visible for trusted pointer input' >/dev/null
   action_id="atha-pointer-${BASHPID}-${RANDOM}"
-  if [[ $action == tap ]]; then
-    payload=$(jq -cn --arg id "$action_id" --argjson point "$point" '{
+  if [[ $action == tap || $action == context ]]; then
+    local button=0
+    [[ $action != context ]] || button=2
+    payload=$(jq -cn --argjson button "$button" --arg id "$action_id" --argjson point "$point" '{
       actions: [{
         type: "pointer", id: $id, parameters: {pointerType: "mouse"},
         actions: [
           {type: "pointerMove", duration: 0, origin: "viewport", x: ($point.x | round), y: ($point.y | round)},
-          {type: "pointerDown", button: 0},
+          {type: "pointerDown", button: $button},
           {type: "pause", duration: 40},
-          {type: "pointerUp", button: 0}
+          {type: "pointerUp", button: $button}
         ]
       }]
     }')
@@ -1043,7 +981,7 @@ JS
         '[$target, $action, $mode, $direction]')
       begin=$(execute_async "$begin_script" "$arguments") || die "gesture setup failed for $scenario"
       if ! jq -e '.ok == true and (.value.id | type == "number")' <<<"$begin" >/dev/null; then
-        die "gesture setup failed for $scenario (state: $(jq -c . <<<"$begin"))"
+        die "gesture setup failed for $scenario (state: $(safe_wait_state "$begin"))"
       fi
       gesture_active=1
       perform_pointer_action "$(jq -c '.value' <<<"$begin")" "$action" ||
@@ -1080,7 +1018,7 @@ JS
           end)
         )
       ' <<<"$finished" >/dev/null; then
-        printf 'gesture_result=%s\n' "$(jq -c . <<<"$finished")" >&2
+        printf 'gesture_result=%s\n' "$(safe_wait_state "$finished")" >&2
         if [[ -z $formula_epub ]]; then
           printf 'gesture_snapshot=%s\n' "$(execute_sync 'return globalThis.__athaReaderDiagnostics.snapshot();' | jq -c '{pages, swipeDragging, resources, session, navigation}')" >&2
         fi
@@ -1198,6 +1136,7 @@ gesture_summary() {
       warmupsPerScenario: $warmups,
       measurementsPerScenario: $measurements,
       measurements: ($measured | length),
+      p95GateApplied: ($measurements >= 20),
       requestedPointerType: "mouse",
       trustedPointerEvents: all($all[]; .trusted == true),
       nativeTouchObserved: any($all[]; .touch == true),
@@ -1228,29 +1167,73 @@ check_app_log_privacy() {
   ((log_count > 0)) || die 'AppLog privacy check found no log output'
 }
 
-if ((!shelf_only)); then
-  say 'checking touch interaction ownership'
-  mise exec -- node --test reader/web/interaction.test.mjs >&2
-fi
+verify_association() {
+  local association_snapshot association_ids
+  wait_for_script \
+    'const state = new URL(location.href).searchParams.get("state"); return { status: document.documentElement.dataset.status || null, error: document.documentElement.dataset.error || null, screenReady: document.querySelector(".reader-root")?.dataset.screenReady, reader: new URL(location.href).searchParams.has("manifest"), ready: document.documentElement.hasAttribute("data-reader-ready"), state };' \
+    ".reader == true and .ready == true and .screenReady == \"true\" and .state == \"$public_book_key\"" \
+    'associated cold start did not import and open the public book' >/dev/null
+  association_evidence=$(jq -n \
+    '{coldStart: true, validImported: 2, invalidSkipped: true, openedFirst: true}')
+  open_library "$association_book_count"
+  association_snapshot=$(association_library_snapshot) ||
+    die 'could not inspect the initial association library'
+  jq -e --argjson count "$association_book_count" '
+    .count == $count and .publicPresent == true and .extraMatches == 1
+  ' <<<"$association_snapshot" >/dev/null ||
+    die 'multi-file association launch did not import every valid book'
+  association_ids=$(jq -c '.ids' <<<"$association_snapshot")
+  repeat_association_launch "$association_ids"
+  webdriver_request DELETE "/session/$session_id" >/dev/null || die 'could not close the repeated association session'
+  session_id=
+  expected_books=$association_book_count
+  verify_ordinary_launch
+}
 
-if [[ -n $external_application ]]; then
-  application=$(resolve_input_file "$external_application") || die 'candidate application does not exist'
-  [[ -x $application ]] || die 'candidate application is not executable'
-  say 'using the supplied candidate application'
-else
-  say 'building the current Tauri application'
-  mise exec -- pnpm --dir reader/app build >&2
-  mise exec -- cargo build --locked -p atha-reader-app >&2
-  cargo_target=$(mise exec -- cargo metadata --locked --no-deps --format-version 1 | jq -er .target_directory)
-  application=$cargo_target/debug/atha-reader-app
-  [[ -x $application ]] || die 'Tauri application binary was not produced'
-fi
+verify_initial_library_commands() {
+  local initial_library_commands initial_commands
+  read -r -d '' initial_library_commands <<'JS' || true
+  const done = arguments[arguments.length - 1];
+  (async () => {
+    try {
+      const pending = await window.__TAURI_INTERNALS__.invoke("pending_local_data_restore");
+      const deletions = await window.__TAURI_INTERNALS__.invoke("pending_library_book_deletions");
+      const books = await window.__TAURI_INTERNALS__.invoke("list_library_books");
+      done({
+        pending: { ok: true, value: pending },
+        deletions: { ok: true, count: deletions.length },
+        books: { ok: true, count: books.length },
+      });
+    } catch (error) {
+      done({ pending: { ok: false, code: String(error) } });
+    }
+  })();
+JS
+  initial_commands=$(execute_async "$initial_library_commands") || die 'could not probe library commands'
+  jq -e --argjson books "$expected_books" '
+    .pending.ok == true and .pending.value == null and
+    .deletions.ok == true and .deletions.count == 0 and
+    .books.ok == true and .books.count == $books
+  ' <<<"$initial_commands" >/dev/null ||
+    die "initial library commands failed (state: $(jq -c . <<<"$initial_commands"))"
+}
+
+verify_workspace_origin() {
+  local origin_rejection
+  origin_rejection=$(execute_async '
+  const done = arguments[arguments.length - 1];
+  window.__TAURI_INTERNALS__.invoke("import_library_paths", { paths: ["/tmp/atha-origin.epub"] })
+    .then(() => done({ rejected: false }))
+    .catch((error) => done({ rejected: true, code: String(error) }));
+  ') || die 'could not probe reader-origin drop rejection'
+  jq -e '.rejected == true and .code == "invalid-origin"' <<<"$origin_rejection" >/dev/null ||
+    die "reader page accepted a library path import (state: $(jq -c . <<<"$origin_rejection"))"
+}
 
 say 'seeding the isolated public FB2 library'
 mkdir -p -- "$data_home"
 ATHA_FB2_GATE_OUTPUT=$run_root ATHA_FB2_GATE_LIBRARY_ROOT=$library_root \
-  mise exec -- cargo test --locked -p atha-backend --test fb2_import \
-    writes_fb2_gate_fixture -- --ignored --exact >&2
+  "$fixture_tools/fb2_import" writes_fb2_gate_fixture --ignored --exact >&2
 
 readonly expected_fixture_sha=155225e7aa977574c5f75559f58ad121004bf714b91e10caeacd774da5550186
 [[ $(sha256sum -- "$public_fixture" | awk '{print $1}') == "$expected_fixture_sha" ]] ||
@@ -1266,14 +1249,13 @@ jq -e '.schema == 1 and (.sections | length) == 4 and (.resources | length) == 1
   "$public_manifest" >/dev/null || die 'public FB2 manifest shape is invalid'
 public_boundary_entry=$(jq -er '.sections[1].href' "$public_manifest") ||
   die 'public FB2 manifest has no boundary section'
-memory_section=$(jq -er '.sections[2].id' "$public_manifest") ||
-  die 'public FB2 manifest has no reading memory section'
-if ((!shelf_only)); then
+if [[ $scenario == memory || $scenario == workspace ]]; then
+  memory_section=$(jq -er '.sections[2].id' "$public_manifest") ||
+    die 'public FB2 manifest has no reading memory section'
   ATHA_READING_MEMORY_GATE_ROOT=$library_root \
   ATHA_READING_MEMORY_GATE_EDITION=$public_id \
   ATHA_READING_MEMORY_GATE_SECTION=$memory_section \
-    mise exec -- cargo test --locked -p atha-backend --test message_reading \
-      seeds_reading_memory_gui_fixture -- --ignored --exact >&2
+    "$fixture_tools/message_reading" seeds_reading_memory_gui_fixture --ignored --exact >&2
 fi
 printf '%s\n' "$public_fixture" 'fb2-gate.fb2' >>"$privacy_file"
 printf '%s\n' \
@@ -1284,11 +1266,10 @@ printf '%s\n' \
 add_record_privacy_tokens "$public_record"
 
 expected_books=1
-if [[ -n $formula_epub ]]; then
-  say 'seeding the optional formula benchmark'
+if [[ $scenario == formula ]]; then
+  say 'seeding the formula benchmark'
   if ! ATHA_EPUB_GATE_LIBRARY_ROOT=$library_root ATHA_EPUB_GATE_SOURCE=$formula_epub \
-    mise exec -- cargo test --locked -p atha-backend --test epub_import \
-      seeds_private_formula_gui_benchmark -- --ignored --exact \
+    "$fixture_tools/epub_import" seeds_private_formula_gui_benchmark --ignored --exact \
       >"$run_root/formula-seed.log" 2>&1; then
     die 'private formula seed failed'
   fi
@@ -1310,7 +1291,7 @@ if [[ -n $formula_epub ]]; then
 fi
 
 session_application=$application
-if ((association_launch)); then
+if [[ $scenario == association ]]; then
   say 'preparing a cold-start file-association launch'
   rm -f -- "$public_record"
   if [[ -n $public_source_name ]]; then
@@ -1326,7 +1307,7 @@ if ((association_launch)); then
   printf '%s\n' \
     "$association_extra" "$association_extra_title" 'Public multi-file association content.' \
     "$association_invalid" 'association-invalid.md' >>"$privacy_file"
-  association_book_count=$((expected_books + 1))
+  association_book_count=2
   association_wrapper=$run_root/launch-associated.sh
   printf '#!/usr/bin/env bash\nexec %q %q %q %q\n' \
     "$application" "$public_fixture" "$association_extra" \
@@ -1335,278 +1316,121 @@ if ((association_launch)); then
   session_application=$association_wrapper
 fi
 
-say 'starting isolated tauri-driver session'
-driver_ready=0
-for ((launch_attempt = 1; launch_attempt <= 3; launch_attempt += 1)); do
-  driver_port=$(pick_free_port)
-  native_port=$(pick_free_port)
-  while [[ $native_port == "$driver_port" ]]; do native_port=$(pick_free_port); done
-  base_url=http://127.0.0.1:$driver_port
-  unit="atha-reader-linux-${BASHPID}-${RANDOM}-${launch_attempt}"
+say "starting isolated tauri-driver session: $scenario"
+start_reader_session
 
-  if systemd-run --user --quiet --collect --unit="$unit" --working-directory="$repo_root" \
-    --setenv="XDG_DATA_HOME=$data_home" --setenv="GDK_BACKEND=$gdk_backend" \
-    --setenv=ATHA_READER_GUI_GATE=1 \
-    "${graphics_environment[@]}" \
-    "$driver" --port "$driver_port" --native-port "$native_port"; then
-    unit_started=1
-    for ((attempt = 0; attempt < 100; attempt += 1)); do
-      if curl --silent --fail --max-time 1 "$base_url/status" >/dev/null; then
-        driver_ready=1
-        break
-      fi
-      sleep 0.1
+details='{}'
+case "$scenario" in
+  shelf)
+    verify_current_shelf
+    details='{"gate":"shelf","import":"pass","favoriteFilter":"pass","listSort":"pass","search":"pass","openFirstScreen":"pass","returnState":"pass","returnFocus":"pass"}'
+    ;;
+  library)
+    verify_library_entry
+    open_book public
+    open_library "$expected_books"
+    for width in 360 1000 1280; do
+      height=760
+      ((width != 1280)) || height=800
+      set_window_size "$width" "$height"
+      verify_library_layout "$width" "$height"
     done
-  fi
-  ((driver_ready)) && break
-  systemctl --user stop "$unit.service" >/dev/null 2>&1 || true
-  systemctl --user reset-failed "$unit.service" >/dev/null 2>&1 || true
-  unit_started=0
-done
-((driver_ready)) || die 'tauri-driver did not become ready'
+    verify_continuous_shelf
+    details=$(jq -cn --argjson entry "$library_entry_evidence" --argjson shelf "$continuous_shelf_evidence" \
+      '{libraryEntry:$entry,continuousShelf:$shelf}')
+    ;;
+  settings)
+    verify_initial_library_commands
+    for width in 360 1000; do
+      set_window_size "$width" 760
+      verify_library_settings
+    done
+    details='{"librarySettings":"pass","initialCommands":"pass"}'
+    ;;
+  workspace)
+    set_window_size 1280 800
+    open_book public
+    verify_workspace_origin
+    interface_navigation=$(verify_reader_interface_navigation)
+    verify_desktop_workspace
+    verify_reader_redesign
+    details=$(jq -cn --argjson navigation "$interface_navigation" --argjson workspace "$desktop_workspace_evidence" \
+      '{interfaceNavigation:$navigation,desktopWorkspace:$workspace,readerOriginRejection:true,readerChrome:true}')
+    ;;
+  memory)
+    for width in 360 1000; do
+      set_window_size "$width" 760
+      verify_reading_memory
+    done
+    details='{"readingMemory":"pass","history":"pass","returnToResults":"pass"}'
+    ;;
+  source-return)
+    verify_authoring_cycle
+    details=$(jq -cn --argjson authoring "$authoring_cycle_evidence" '{authoringCycle:$authoring}')
+    ;;
+  clipboard)
+    verify_native_clipboard
+    details='{"clipboard":{"trustedMouseSelection":true,"nativeTextMatched":true,"display":"isolated Xvfb"}}'
+    ;;
+  gestures)
+    set_window_size 600 760
+    open_book public
+    enable_diagnostics
+    open_gesture_section "$public_boundary_entry" >/dev/null
+    pending_formula_queue=$(pending_formula_queue_probe)
+    public_boundary=$(previous_boundary_probe)
+    open_gesture_section "$public_boundary_entry" >/dev/null
+    run_gesture_gate public
+    verify_reader_runtime_errors
+    verify_gesture_performance
+    details=$(jq -cn --argjson queue "$pending_formula_queue" --argjson boundary "$public_boundary" \
+      --argjson gestures "$(gesture_summary)" \
+      '{diagnosticsSurface:"standalone reader kernel",pendingFormulaQueue:$queue,publicBoundary:$boundary,gestures:$gestures}')
+    ;;
+  formula)
+    say 'running private formula verify, boundary, and gesture diagnostics'
+    set_window_size 600 760
+    open_book formula
+    enable_diagnostics
+    open_gesture_section "$formula_entry" false >/dev/null
+    scroll_resource=$(scroll_resource_probe)
+    formula_opened=$(open_gesture_section "$formula_entry")
+    jq -e --argjson formulas "$minimum_formulas" --argjson pages "$minimum_pages" '
+      .value.formulas >= $formulas and .value.settledFormulas >= $formulas and
+      .value.pages >= $pages and .value.nativePagedScroll == true
+    ' <<<"$formula_opened" >/dev/null ||
+      die "formula section did not meet count/pagination thresholds (state: $(jq -c '.value | {formulas, settledFormulas, pages, nativePagedScroll}' <<<"$formula_opened"))"
+    formula_shape=$(jq -c '.value | {formulas, settledFormulas, pages, nativePagedScroll}' <<<"$formula_opened")
+    formula_boundary=$(previous_boundary_probe)
+    open_gesture_section "$formula_entry" >/dev/null
+    run_gesture_gate private
+    verify_reader_runtime_errors
+    verify_gesture_performance
+    details=$(jq -cn --argjson shape "$formula_shape" --argjson boundary "$formula_boundary" \
+      --argjson scroll "$scroll_resource" --argjson gestures "$(gesture_summary)" \
+      '{diagnosticsSurface:"standalone reader kernel",formulaShape:$shape,formulaBoundary:$boundary,scrollResource:$scroll,gestures:$gestures}')
+    ;;
+  association)
+    verify_association
+    details=$(jq -cn --argjson association "$association_evidence" '{fileAssociation:$association}')
+    ;;
+esac
 
-session_payload=$(jq -cn --arg application "$session_application" '{
-  capabilities: {alwaysMatch: {"tauri:options": {application: $application}}}
-}')
-session_response=$(webdriver_request POST /session "$session_payload") ||
-  die 'tauri-driver could not create a session'
-session_id=$(jq -er '.value.sessionId' <<<"$session_response") ||
-  die 'tauri-driver returned no session'
-browser_version=$(jq -r '.value.capabilities.browserVersion // "unknown"' <<<"$session_response")
-
-webdriver_value POST "/session/$session_id/window/rect" '{"width":800,"height":600}' >/dev/null ||
-  die 'could not initialize the trusted-input window'
-wait_for_script \
-  'return { visibility: document.visibilityState, width: innerWidth, height: innerHeight };' \
-  '.visibility == "visible" and .width > 0 and .height > 0' \
-  'Linux GUI target did not expose a usable viewport' >/dev/null
-
-association_evidence=null
-if ((association_launch)); then
-  association_snapshot=
-  association_ids=
-  wait_for_script \
-    'const state = new URL(location.href).searchParams.get("state"); return { status: document.documentElement.dataset.status || null, error: document.documentElement.dataset.error || null, screenReady: document.querySelector(".reader-root")?.dataset.screenReady, reader: new URL(location.href).searchParams.has("manifest"), ready: document.documentElement.hasAttribute("data-reader-ready"), state };' \
-    ".reader == true and .ready == true and .screenReady == \"true\" and .state == \"$public_book_key\"" \
-    'associated cold start did not import and open the public book' >/dev/null
-  association_evidence=$(jq -n \
-    '{coldStart: true, validImported: 2, invalidSkipped: true, openedFirst: true}')
-  open_library "$association_book_count"
-  association_snapshot=$(association_library_snapshot) ||
-    die 'could not inspect the initial association library'
-  jq -e --argjson count "$association_book_count" '
-    .count == $count and .publicPresent == true and .extraMatches == 1
-  ' <<<"$association_snapshot" >/dev/null ||
-    die 'multi-file association launch did not import every valid book'
-  association_ids=$(jq -c '.ids' <<<"$association_snapshot")
-  repeat_association_launch "$association_ids"
-fi
-
-read -r -d '' initial_library_commands <<'JS' || true
-const done = arguments[arguments.length - 1];
-(async () => {
-  try {
-    const pending = await window.__TAURI_INTERNALS__.invoke("pending_local_data_restore");
-    const deletions = await window.__TAURI_INTERNALS__.invoke("pending_library_book_deletions");
-    const books = await window.__TAURI_INTERNALS__.invoke("list_library_books");
-    done({
-      pending: { ok: true, value: pending },
-      deletions: { ok: true, count: deletions.length },
-      books: { ok: true, count: books.length },
-    });
-  } catch (error) {
-    done({ pending: { ok: false, code: String(error) } });
-  }
-})();
-JS
-initial_commands=$(execute_async "$initial_library_commands") || die 'could not probe library commands'
-jq -e --argjson books "$expected_books" '
-  .pending.ok == true and .pending.value == null and
-  .deletions.ok == true and .deletions.count == 0 and
-  .books.ok == true and .books.count == $books
-' <<<"$initial_commands" >/dev/null ||
-  die "initial library commands failed (state: $(jq -c . <<<"$initial_commands"))"
-
-if ((shelf_only)); then
-  say 'verifying current native shelf and reader return'
-  verify_current_shelf
-  check_app_log_privacy
-  jq -n --arg browserVersion "$browser_version" --arg display "$gdk_backend" \
-    '{gate: "shelf", platform: "Linux", webDriverBrowserVersion: $browserVersion, displayBackend: $display,
-      import: "pass", favoriteFilter: "pass",
-      listSort: "pass", search: "pass", openFirstScreen: "pass", returnState: "pass", appLogPrivacy: "pass"}'
-  exit 0
-fi
-
-wait_for_script \
-  'return { ready: document.readyState, cards: document.querySelectorAll(".shelf-catalog [data-shelf-open]").length, href: location.href, status: document.querySelector(".toast-banner")?.textContent || null };' \
-  ".ready == \"complete\" and .cards == $expected_books" \
-  'initial library did not become ready' >/dev/null
-
-
-say 'verifying native drop entry and the shared library result set'
-library_entry_evidence=null
-verify_library_entry
-
-say 'running public verify, boundary, and trusted gesture diagnostics'
-set_window_size 600 760
-open_book public
-interface_navigation=$(verify_reader_interface_navigation)
-enable_diagnostics
-open_gesture_section "$public_boundary_entry" >/dev/null
-pending_formula_queue=$(pending_formula_queue_probe)
-public_boundary=$(previous_boundary_probe)
-open_gesture_section "$public_boundary_entry" >/dev/null
-set_window_size 600 760
-run_gesture_gate public
-verify_reader_runtime_errors
-
-formula_shape=null
-formula_boundary=null
-scroll_resource=null
-if [[ -n $formula_epub ]]; then
-  say 'running private formula verify, boundary, and gesture diagnostics'
-  open_library "$expected_books"
-  open_book formula
-  enable_diagnostics
-  open_gesture_section "$formula_entry" false >/dev/null
-  scroll_resource=$(scroll_resource_probe)
-  formula_opened=$(open_gesture_section "$formula_entry")
-  jq -e --argjson formulas "$minimum_formulas" --argjson pages "$minimum_pages" '
-    .value.formulas >= $formulas and .value.settledFormulas >= $formulas and
-    .value.pages >= $pages and .value.nativePagedScroll == true
-  ' <<<"$formula_opened" >/dev/null ||
-    die "private formula section did not meet the benchmark shape (state: $(jq -c '.value | {section, formulas, settledFormulas, pages, contentPages, scrollPages, nativePagedScroll}' <<<"$formula_opened"))"
-  formula_shape=$(jq -c '.value | {section, formulas, settledFormulas, pages, nativePagedScroll}' <<<"$formula_opened")
-  formula_boundary=$(previous_boundary_probe)
-  open_gesture_section "$formula_entry" >/dev/null
-  run_gesture_gate private
-  verify_reader_runtime_errors
-fi
-
-verify_gesture_performance
-gesture_evidence=$(gesture_summary)
-say "kernel gesture gate passed: $(jq -r .measurements <<<"$gesture_evidence") measured motion samples"
-open_library "$expected_books"
-
-for width in 360 1000 1280; do
-  height=760
-  ((width == 1280)) && height=800
-  set_window_size "$width" "$height"
-  verify_library_layout "$width" "$height"
-done
-
-say 'verifying native shelf organization, scoped search, and reader return'
-verify_continuous_shelf
-
-say 'verifying local-data management and reading memory at mobile and desktop widths'
-for width in 360 1000; do
-  set_window_size "$width" 760
-  verify_library_settings
-  verify_reading_memory
-done
-set_window_size 600 760
-
-say 'running public desktop workspace and responsive diagnostics'
-open_book public
-set_window_size 1280 800
-origin_rejection=$(execute_async '
-const done = arguments[arguments.length - 1];
-window.__TAURI_INTERNALS__.invoke("import_library_paths", { paths: ["/tmp/atha-origin.epub"] })
-  .then(() => done({ rejected: false }))
-  .catch((error) => done({ rejected: true, code: String(error) }));
-') || die 'could not probe reader-origin drop rejection'
-jq -e '.rejected == true and .code == "invalid-origin"' <<<"$origin_rejection" >/dev/null ||
-  die "reader page accepted a library path import (state: $(jq -c . <<<"$origin_rejection"))"
-desktop_workspace_evidence=null
-verify_desktop_workspace
-verify_reader_redesign
-
-# Author the original EPUB in a fresh message store, separate from seeded history.
-webdriver_request DELETE "/session/$session_id" >/dev/null || die 'could not close the baseline Tauri session'
-session_id=
-systemctl --user stop "$unit.service" >/dev/null || die 'could not stop the baseline tauri-driver'
-unit_started=0
-systemctl --user reset-failed "$unit.service" >/dev/null 2>&1 || true
-check_app_log_privacy "$library_root"
-
-baseline_library_root=$library_root
-run_root_real=$(realpath -- "$run_root") || die 'could not resolve the isolated run root'
-baseline_library_root_real=$(realpath -- "$baseline_library_root") || die 'could not resolve the baseline fixture root'
-[[ $baseline_library_root_real == "$run_root_real"/* ]] || die 'baseline fixture root escaped the isolated run root'
-data_home=$run_root/authoring-data
-library_root=$data_home/com.atha.reader
-mkdir -p -- "$library_root"
-authoring_library_root_real=$(realpath -- "$library_root") || die 'could not resolve the authoring fixture root'
-[[ $authoring_library_root_real == "$run_root_real"/* ]] || die 'authoring fixture root escaped the isolated run root'
-for fixture_dir in Library ImportedBooks SourceBooks; do
-  [[ -d $baseline_library_root/$fixture_dir ]] || {
-    [[ $fixture_dir == SourceBooks ]] || die "baseline fixture is missing $fixture_dir"
-    continue
-  }
-  [[ ! -e $library_root/$fixture_dir ]] || die 'authoring fixture destination is not empty'
-  if find "$baseline_library_root/$fixture_dir" -type l -print -quit | grep -q .; then
-    die 'baseline fixture contains a symlink that cannot be copied into authoring data'
-  fi
-  cp -a -- "$baseline_library_root/$fixture_dir" "$library_root/"
-done
-[[ ! -e $library_root/Messages ]] || die 'authoring fixture unexpectedly contains message data'
-session_application=$application
-current_book_kind=
-diagnostics_enabled=0
-gesture_active=0
-say 'starting isolated authoring session with a fresh message store'
-start_authoring_session
-baseline_book_count=$expected_books
-verify_authoring_cycle
-
-webdriver_request DELETE "/session/$session_id" >/dev/null || die 'could not close the Tauri session'
-session_id=
-if ((association_launch)); then
-  verify_ordinary_launch
+if [[ -n $session_id ]]; then
+  webdriver_request DELETE "/session/$session_id" >/dev/null || die 'could not close the Tauri session'
+  session_id=
 fi
 systemctl --user stop "$unit.service" >/dev/null || die 'could not stop tauri-driver'
 unit_started=0
-systemctl --user reset-failed "$unit.service" >/dev/null 2>&1 || true
-
 check_app_log_privacy
 
 jq -n \
-  --arg browserVersion "$browser_version" \
-  --arg backend "$gdk_backend" --arg compositing "$compositing_mode" \
-  --arg painting "$painting_mode" \
-  --argjson books "$baseline_book_count" \
-  --argjson libraryEntry "$library_entry_evidence" \
-  --argjson continuousShelf "$continuous_shelf_evidence" \
-  --argjson fileAssociation "$association_evidence" \
-  --argjson interfaceNavigation "$interface_navigation" \
-  --argjson pendingFormulaQueue "$pending_formula_queue" \
-  --argjson desktopWorkspace "$desktop_workspace_evidence" \
-  --argjson authoringCycle "$authoring_cycle_evidence" \
-  --argjson publicBoundary "$public_boundary" \
-  --argjson formulaShape "$formula_shape" \
-  --argjson formulaBoundary "$formula_boundary" \
-  --argjson scrollResource "$scroll_resource" \
-  --argjson gestures "$gesture_evidence" \
+  --arg scenario "$scenario" --arg candidate "$application" --arg browserVersion "$browser_version" \
+  --arg backend "$gdk_backend" --arg compositing "$compositing_mode" --arg painting "$painting_mode" \
+  --argjson details "$details" \
   '{
-    evidence: "Linux Tauri GUI",
-    webview: "WebKitGTK",
-    driverBrowserVersion: $browserVersion,
+    evidence: "Linux Tauri GUI", scenario: $scenario, candidate: $candidate,
+    webview: "WebKitGTK", driverBrowserVersion: $browserVersion,
     graphics: {backend: $backend, compositing: $compositing, painting: $painting},
-    books: $books,
-    libraryEntry: $libraryEntry,
-    continuousShelf: $continuousShelf,
-    fileAssociation: $fileAssociation,
-    interfaceNavigation: $interfaceNavigation,
-    verifyDiagnostics: true,
-    diagnosticsSurface: "standalone reader kernel in the candidate WebKitGTK view",
-    desktopWorkspace: $desktopWorkspace,
-    authoringCycle: $authoringCycle,
-    pendingFormulaQueue: $pendingFormulaQueue,
-    publicBoundary: $publicBoundary,
-    formulaShape: $formulaShape,
-    formulaBoundary: $formulaBoundary,
-    scrollResource: $scrollResource,
-    gestures: $gestures,
     appLogPrivacy: "pass"
-  }'
+  } + $details'
