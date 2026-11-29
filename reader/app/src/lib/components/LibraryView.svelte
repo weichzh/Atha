@@ -830,6 +830,9 @@
         style:--shelf-mobile-cols={uiPrefs.state.shelfMobileColumns}
       >
         {#each filteredEntries as entry, idx (entry.book.id)}
+          {@const percent = entry.fact?.percent ?? null}
+          {@const coverStatus = [entry.book.favorite && "已收藏", percent !== null && percent > 0 && `阅读进度 ${percent}%`].filter(Boolean).join("，")}
+          {@const coverStatusId = `shelf-cover-status-${entry.book.id}`}
           <article class="book-card">
             <div class="book-cover-hit">
               <button
@@ -841,6 +844,7 @@
                 data-shelf-open={entry.book.id}
                 data-book-id={entry.book.id}
                 aria-label={entry.book.title}
+                aria-describedby={coverStatus ? coverStatusId : undefined}
                 title={entry.book.title}
                 onclick={(e) => handleCatalogClick(entry, e)}
                 onpointerdown={(e) => startBookHold(entry.book, e)}
@@ -850,10 +854,11 @@
                 <BookCover
                   book={entry.book}
                   index={idx}
-                  percent={entry.fact?.percent ?? null}
+                  {percent}
                   showFavorite={!uiPrefs.state.shelfShowMeta}
                   coverRevision={coverRevision[entry.book.id] ?? 0}
                 />
+                {#if coverStatus}<span id={coverStatusId} hidden>{coverStatus}</span>{/if}
                 {#if selecting}
                   <span class="book-selection-mark" aria-hidden="true">
                     {#if selectedIds.has(entry.book.id)}<Check size={16} strokeWidth={2.5} />{/if}

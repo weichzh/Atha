@@ -81,7 +81,7 @@ done
 
 ## Review
 
-待 Astra 独立审查。
+Astra 独立审查 `467bda6d` 后准入原生验收。按审查建议保留网格开书按钮的收藏与进度描述，完整书名仍是按钮名称。Svelte 检查无诊断；只重跑受影响的 `artwork`（2.69 秒），实际绘制与状态描述通过。
 
 ## Evidence And Residual Risks
 

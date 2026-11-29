@@ -211,6 +211,9 @@ async function verifyShelfArtwork(browser, url) {
         assert.ok(await favorite.locator('[aria-label="已收藏"]').isVisible());
         if (layout === "grid") {
           assert.ok(await favorite.locator('[aria-label="阅读进度 37%"] .progress-fill').isVisible());
+          assert.equal(await books[1].evaluate(button =>
+            document.getElementById(button.getAttribute("aria-describedby"))?.textContent), "已收藏，阅读进度 37%");
+          assert.equal(await books[0].getAttribute("aria-describedby"), null);
         } else {
           assert.equal(await books[1].locator(".list-percent").innerText(), "37%");
         }
