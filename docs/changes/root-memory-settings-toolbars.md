@@ -53,10 +53,12 @@ Chromium 用生产 Vite 产物对比合成前后：320／360／1440 CSS px 的�
 
 ## Review
 
-交父任务安排独立审查。
+交 GitHub Codex 审查，PR 以 #47 的分支为基底。
 
 ## Evidence And Residual Risks
 
 独立候选通过 Svelte 检查、生产构建、`node reader/app/tests/reader-app.browser.mjs --root-toolbars` 与实际基底的工作流门。只读合成把 #39 `3a0f46a1`、#44 `44e22152`、#46 `108a2379`、#37 `43c0ae82` 的相关源码与测试导出到隔离目录，再叠加独立差异；生产构建、同一浏览器专项、#37 设置专项、书架排序及 Rust 记忆定向用例通过。
 
-合成时保留 #44 的详情和快照层、#47 的挑书及返回范围；#46 的原文投影和 #47 的 Edition 条件同在 SQL `LIMIT 200` 前执行，用空查询、LIKE 及 FTS 验证 200 条更新的他版原文不会截掉所选版本。合并器与 Linux 专项需按实际合成树更新选择器及断言，不能任选一个冲突侧。实图与本机日志在 `artifacts/local/root-memory-settings-toolbars/`。Linux WebKitGTK 由父任务复用同一候选执行 `memory` 和 `settings`；Chromium 的输入法桥检查不代替 Android 系统输入法验收。
+合成时保留 #44 的详情和快照层、#47 的挑书及返回范围；#46 的原文投影和 #47 的 Edition 条件同在 SQL `LIMIT 200` 前执行，用空查询、LIKE 及 FTS 验证 200 条更新的他版原文不会截掉所选版本。合并器与 Linux 专项需按实际合成树更新选择器及断言，不能任选一个冲突侧。
+
+本分支用同一 Linux WebKitGTK / Wayland 候选通过 `memory` 和 `settings`：同名异版范围、挑书、历史及返回，设置入口与 AppLog 隐私。首次记忆专项选中了缓存的导出目录夹具，未进入 GUI；只从当前根重编该种子程序，原应用未重编。实图与原生收据在 `artifacts/local/root-memory-settings-toolbars/`。Android 系统输入法留待合成候选真机验收。
