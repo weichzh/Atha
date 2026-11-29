@@ -112,6 +112,14 @@ export interface MessageSearchHit {
   section: string;
   selectedText: string;
   text: string;
+  target?: MessageSearchTarget;
+}
+
+export interface MessageSearchTarget {
+  kind: "source" | "message";
+  rootMessageId: string;
+  versionId: string;
+  updatedAt: number;
 }
 
 export type ReadingMemoryFilter = "all" | "annotation" | "conversation";
@@ -199,8 +207,8 @@ export const messageClient = Object.freeze({
     invoke<{ messageId: string; revisionId: string }>("message_reply", { draft }),
   remove: (messageId: string, expectedRevisionId: string) =>
     invoke<void>("message_delete", { messageId, expectedRevisionId }),
-  search: (editionId: string, text: string, section: string | null = null) =>
-    invoke<MessageSearchHit[]>("message_search", { search: { editionId, text, section } }),
+  search: (editionId: string, text: string, section: string | null = null, matchTargets?: true) =>
+    invoke<MessageSearchHit[]>("message_search", { search: { editionId, text, section }, matchTargets }),
   relationships: (messageId: string) =>
     invoke<{ references: string[]; referencedBy: string[] }>("message_relationships", {
       messageId,

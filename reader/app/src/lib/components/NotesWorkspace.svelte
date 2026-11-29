@@ -19,6 +19,8 @@
   import { cubicOut } from "svelte/easing";
   import type {
     ConversationView,
+    MessageSearchHit,
+    MessageSearchTarget,
     MessageView,
     RevisionView,
     SourceCaptureView,
@@ -42,6 +44,7 @@
     viewportWidth: number;
     viewportHeight: number;
     focusThread: boolean;
+    searchThread?: boolean;
     onSelectRoot: (rootId: string) => void;
     onBackToList: () => void;
     onClose: () => void;
@@ -58,6 +61,7 @@
     viewportWidth,
     viewportHeight,
     focusThread,
+    searchThread = $bindable(false),
     onSelectRoot,
     onBackToList,
     onClose,
@@ -66,8 +70,24 @@
     onCancelDraft,
   }: Props = $props();
 
+  type NotesHit = MessageSearchHit & { target: MessageSearchTarget };
+  type SearchResponse = { key: string; hits: NotesHit[] | null };
+  const allChapters = ":all";
+  let notesInput = $state("");
   let notesQuery = $state("");
-  let chapterFilter = $state("all");
+  let composing = false;
+  let chapterFilter = $state(allChapters);
+  const editionId = $derived(engine.firstScreenReady ? engine.getEditionId() : "");
+  const searchTerm = $derived(notesQuery.trim());
+  const searchKey = $derived(JSON.stringify([editionId, chapterFilter, searchTerm]));
+  let response = $state<SearchResponse>();
+  let retrySearch = $state(0);
+  let searchNotice = $state<{ key: string; text: string }>();
+  const result = $derived(response?.key === searchKey ? response : undefined);
+  const invalidQuery = $derived([...searchTerm].length > 256);
+  let openingHit = $state<string>();
+  let openRequest = 0;
+  let focusedHit = $state<NotesHit>();
   let threadScope = $state<"current" | "chapter" | "book">("current");
   let threadSort = $state<"time" | "position">("time");
 
@@ -75,6 +95,9 @@
   let threadScrollEl = $state<HTMLDivElement | null>(null);
   const reducedMotion = new MediaQuery("(prefers-reduced-motion: reduce)");
   let savedListScrollTop = 0;
+  let searchReturn: { queryKey: string; itemKey: string } | undefined;
+  let searchScroll: { queryKey: string; top: number } | undefined;
+  let searchInputEl = $state<HTMLInputElement>();
 
   // Thread interactive state
   let replyTarget = $state<{ id: string; preview: string; rootId: string } | null>(null);
@@ -159,41 +182,89 @@
     engine.setActiveRootHighlight(mode === "thread" ? selectedRootId : null);
   });
 
-  // Restore Pane B scroll position when returning B <- C on compact viewports
+  // Restore the result row and scroll offset when returning to the same search.
   $effect(() => {
-    if (showPaneB && paneBEl && savedListScrollTop > 0) {
-      const targetTop = savedListScrollTop;
-      void tick().then(() => {
-        if (paneBEl) paneBEl.scrollTop = targetTop;
-      });
-    }
+    const list = paneBEl;
+    const key = searchKey;
+    const saved = searchReturn?.queryKey === key ? searchReturn : undefined;
+    const top = searchTerm
+      ? (searchScroll?.queryKey === key ? searchScroll.top : 0)
+      : savedListScrollTop;
+    if (mode !== "list" || !list) return;
+    void tick().then(() => {
+      if (mode !== "list" || paneBEl !== list || key !== searchKey) return;
+      list.scrollTop = top;
+      if (saved && searchReturn === saved) {
+        searchReturn = undefined;
+        list.querySelector<HTMLButtonElement>(`[data-result-key="${CSS.escape(saved.itemKey)}"]`)
+          ?.focus({ preventScroll: true });
+      }
+    });
+  });
+
+  $effect(() => {
+    const key = searchKey;
+    const text = searchTerm;
+    const edition = editionId;
+    const section = chapterFilter === allChapters ? null : chapterFilter;
+    // A local edit, delete or source reselect refreshes this projection.
+    if (!edition || !text || invalidQuery) return;
+    void engine.conversations;
+    void retrySearch;
+    let current = true;
+    const timer = setTimeout(async () => {
+      let hits: NotesHit[] | null = null;
+      try {
+        hits = (await getMessageClient().search(edition, text, section, true))
+          .filter((hit): hit is NotesHit => Boolean(hit.target));
+      } catch {
+        // Leave the current thread alone when the search read fails.
+      }
+      if (current && key === searchKey) response = { key, hits };
+    }, 140);
+    return () => {
+      current = false;
+      clearTimeout(timer);
+    };
+  });
+
+  $effect(() => {
+    // Navigation, including native Back and a new draft, invalidates an in-flight open.
+    void mode;
+    void selectedRootId;
+    void pendingDraft;
+    void searchKey;
+    openingHit = undefined;
+    return () => { openRequest += 1; };
+  });
+
+  $effect(() => {
+    searchThread = mode === "thread" && focusedHit?.target.rootMessageId === selectedRootId;
+    if (mode === "list" || mode === "closed" ||
+        (mode === "thread" && !searchThread)) focusedHit = undefined;
   });
 
   const chapterOptions = $derived.by(() => {
-    const items: { value: string; label: string }[] = [{ value: "all", label: "全部章节" }];
+    const items: { value: string; label: string }[] = [{ value: allChapters, label: "全部章节" }];
     const seen = new Set<string>();
     for (const root of engine.roots) {
-      const sec = root.sourceAnchor.canonicalLocator
-        ? (() => {
-            try {
-              return JSON.parse(root.sourceAnchor.canonicalLocator).start.section as string;
-            } catch {
-              return "";
-            }
-          })()
-        : "";
+      const sec = rootSection(root);
       if (sec && !seen.has(sec)) {
         seen.add(sec);
-        const tocMatch = engine.toc.find((t) => t.href.startsWith(sec));
-        items.push({ value: sec, label: tocMatch?.label ?? sec });
+        items.push({ value: sec, label: engine.getSectionLabel(sec) });
       }
     }
     return items;
   });
 
   const selectedChapterLabel = $derived(
-    chapterOptions.find((o) => o.value === chapterFilter)?.label ?? "全部章节",
+    chapterFilter === allChapters ? "全部章节" : chapterLabel(chapterFilter),
   );
+
+  function chapterLabel(section: string): string {
+    return chapterOptions.find((o) => o.value === section)?.label ??
+      engine.getSectionLabel(section);
+  }
 
   function rootSection(root: RootNoteItem): string {
     try {
@@ -203,36 +274,22 @@
     }
   }
 
-  const filteredRoots = $derived.by(() => {
-    const q = notesQuery.trim().toLocaleLowerCase();
-    return engine.roots
-      .filter((r) => chapterFilter === "all" || rootSection(r) === chapterFilter)
-      .filter((r) => {
-        if (!q) return true;
-        return (
-          r.sourceAnchor.selectedText.toLocaleLowerCase().includes(q) ||
-          r.note.toLocaleLowerCase().includes(q) ||
-          r.latestText.toLocaleLowerCase().includes(q)
-        );
-      })
-      .sort((a, b) => b.updatedAt - a.updatedAt);
-  });
+  const filteredRoots = $derived(engine.roots
+    .filter((r) => chapterFilter === allChapters || rootSection(r) === chapterFilter)
+    .sort((a, b) => b.updatedAt - a.updatedAt));
 
-  const activeRoot = $derived(
-    selectedRootId
-      ? engine.roots.find((r) => r.id === selectedRootId) ?? null
-      : filteredRoots[0] ?? null,
-  );
-  const activeConversation = $derived(
-    engine.conversations.find((c) => c.id === activeRoot?.conversationId &&
-      c.messages[0]?.id === activeRoot?.id && !c.messages[0]?.deleted) ?? null,
-  );
+  // A search can find a live conversation outside the bounded root list.
+  const activeRootId = $derived(selectedRootId ?? filteredRoots[0]?.id ?? null);
+  const activeConversation = $derived(activeRootId ? engine.conversations.find((c) => {
+    const root = c.messages[0];
+    return c.editionId === editionId && root?.id === activeRootId && !root.deleted && Boolean(root.source);
+  }) ?? null : null);
   const missingSelectedThread = $derived(selectedRootId !== null && !activeConversation);
   const editingMessage = $derived(
-    !pendingDraft && editingTarget?.rootId === activeRoot?.id ? editingTarget?.message ?? null : null,
+    !pendingDraft && editingTarget?.rootId === activeRootId ? editingTarget?.message ?? null : null,
   );
   const activeReply = $derived(
-    !pendingDraft && replyTarget?.rootId === activeRoot?.id ? replyTarget : null,
+    !pendingDraft && replyTarget?.rootId === activeRootId ? replyTarget : null,
   );
   let refreshingThread = $state(false);
 
@@ -256,7 +313,7 @@
       const root = conv.messages[0];
       if (!root || root.deleted || !root.source) return false;
       if (threadScope === "chapter") {
-        return root.source.section === (activeRoot ? rootSection(activeRoot) : engine.currentSectionId);
+        return root.source.section === (activeConversation?.messages[0]?.source?.section ?? engine.currentSectionId);
       }
       return true;
     });
@@ -276,14 +333,150 @@
   });
 
   function openRootFromList(rootId: string) {
-    if (paneBEl) savedListScrollTop = paneBEl.scrollTop;
+    openRequest += 1;
+    openingHit = undefined;
+    if (!searchTerm && paneBEl) savedListScrollTop = paneBEl.scrollTop;
+    focusedHit = undefined;
     threadScope = "current";
     replyTarget = null;
     editingTarget = null;
     onSelectRoot(rootId);
   }
 
+  function setSearchQuery(text: string) {
+    if (notesQuery === text) return;
+    if (searchTerm === "" && paneBEl) savedListScrollTop = paneBEl.scrollTop;
+    else if (paneBEl) paneBEl.scrollTop = 0;
+    notesQuery = text;
+    searchNotice = undefined;
+    searchReturn = undefined;
+    searchScroll = undefined;
+    if (!text.trim() && paneBEl) {
+      const list = paneBEl;
+      void tick().then(() => {
+        if (list === paneBEl && !searchTerm) list.scrollTop = savedListScrollTop;
+      });
+    }
+  }
+
+  function clearSearch() {
+    notesInput = "";
+    setSearchQuery("");
+    searchInputEl?.focus({ preventScroll: true });
+  }
+
+  function handleSearchKeys(event: KeyboardEvent) {
+    if (event.key !== "Enter" && event.key !== "Escape") return;
+    if (composing || event.isComposing || event.keyCode === 229) {
+      event.stopPropagation();
+      return;
+    }
+    if (event.key === "Enter") event.preventDefault();
+    if (event.key === "Escape" && notesInput) {
+      event.preventDefault();
+      clearSearch();
+    }
+  }
+
+  function hitKey(hit: NotesHit) {
+    return `${hit.target.kind}:${hit.messageId}`;
+  }
+
+  function matchesTarget(conv: ConversationView | undefined, hit: NotesHit, edition: string): boolean {
+    const root = conv?.messages[0];
+    if (conv?.id !== hit.conversationId || conv.editionId !== edition ||
+        root?.id !== hit.target.rootMessageId || root.deleted || root.source?.section !== hit.section) return false;
+    if (hit.target.kind === "source") {
+      return hit.messageId === root.id && root.source.id === hit.target.versionId;
+    }
+    const message = conv.messages.find((m) => m.id === hit.messageId);
+    return message?.kind === "text" && !message.deleted && message.revisionId === hit.target.versionId;
+  }
+
+  async function openSearchHit(hit: NotesHit) {
+    const request = ++openRequest;
+    const key = searchKey;
+    const edition = editionId;
+    const oldMode = mode;
+    const oldRoot = selectedRootId;
+    const oldDraft = pendingDraft;
+    const itemKey = hitKey(hit);
+    const isCurrent = () => request === openRequest && mode === oldMode && selectedRootId === oldRoot &&
+      pendingDraft === oldDraft && key === searchKey;
+    const projected = () =>
+      matchesTarget(engine.conversations.find((c) => c.id === hit.conversationId), hit, edition);
+    openingHit = itemKey;
+    searchNotice = undefined;
+    try {
+      const live = await getMessageClient().conversation(hit.conversationId);
+      if (!isCurrent()) return;
+      if (!matchesTarget(live, hit, edition)) {
+        // Remove this version immediately; the fresh query may find its replacement.
+        if (document.activeElement?.getAttribute("data-result-key") === itemKey) {
+          searchInputEl?.focus({ preventScroll: true });
+        }
+        response = { key, hits: result?.hits?.filter((item) => hitKey(item) !== itemKey) ?? [] };
+        searchNotice = { key, text: "这条结果已变更，请查看更新后的结果。" };
+        retrySearch += 1;
+        return;
+      }
+      if (!projected()) await engine.refreshMessages();
+      if (!isCurrent()) return;
+      if (!projected()) {
+        searchNotice = { key, text: "暂时无法定位这条结果，请重试。" };
+        return;
+      }
+      if (paneBEl) {
+        searchReturn = { queryKey: key, itemKey };
+        searchScroll = { queryKey: key, top: paneBEl.scrollTop };
+      }
+      if (hit.target.rootMessageId !== oldRoot || oldDraft) {
+        editingTarget = null;
+        replyTarget = null;
+      }
+      threadScope = "current";
+      focusedHit = hit;
+      onSelectRoot(hit.target.rootMessageId);
+      await tick();
+      if (mode !== "thread" || !threadScrollEl || focusedHit !== hit) return;
+      const target = threadScrollEl.querySelector<HTMLElement>("[data-notes-match]");
+      if (!target) return;
+      const frame = threadScrollEl.getBoundingClientRect();
+      const box = target.getBoundingClientRect();
+      const offset = Math.max(6, (frame.height - box.height) / 2);
+      threadScrollEl.scrollTop += box.top - frame.top - offset;
+      target.focus({ preventScroll: true });
+    } catch {
+      if (isCurrent()) searchNotice = { key, text: "暂时无法读取这条结果，请重试。" };
+    } finally {
+      if (isCurrent()) openingHit = undefined;
+    }
+  }
+
+  function isFocusedTarget(kind: MessageSearchTarget["kind"], messageId: string, versionId: string) {
+    return threadScope === "current" && focusedHit?.target.kind === kind &&
+      focusedHit.messageId === messageId && focusedHit.target.versionId === versionId;
+  }
+
+  function matchExcerpt(hit: NotesHit, term: string) {
+    const body = hit.target.kind === "source" ? hit.selectedText : hit.text;
+    const literal = term.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const match = new RegExp(literal, "iu").exec(body);
+    const simplify = (text: string) => text.replace(/\s+/gu, " ");
+    const before = [...simplify(body.slice(0, match?.index ?? 0))];
+    const marked = [...simplify(match?.[0] ?? "")];
+    const after = [...simplify(body.slice((match?.index ?? 0) + (match?.[0].length ?? 0)))];
+    const lead = 8;
+    const tail = Math.max(18, 72 - marked.length - Math.min(lead, before.length));
+    return {
+      before: (before.length > lead ? "…" : "") + before.slice(-lead).join(""),
+      match: marked.slice(0, 48).join("") + (marked.length > 48 ? "…" : ""),
+      after: marked.length > 48 ? "" : after.slice(0, tail).join("") + (after.length > tail ? "…" : ""),
+    };
+  }
+
   function handleBackToB() {
+    openRequest += 1;
     editingTarget = null;
     replyTarget = null;
     onBackToList();
@@ -305,9 +498,10 @@
       return true;
     }
     const edit = editingMessage;
-    const targetRoot = activeRoot;
+    const targetRootId = activeRootId;
+    const conversation = activeConversation;
     const scrollAtSubmit = threadScrollEl;
-    if (!targetRoot || !activeConversation) return false;
+    if (!targetRootId || !conversation) return false;
     if (edit) {
       await client.revise(edit.id, edit.revisionId, payload.text, payload.richText);
       if (editingMessage === edit) editingTarget = null;
@@ -315,8 +509,8 @@
       const reply = activeReply;
       const references = referenceItems;
       await client.reply({
-        conversationId: targetRoot.conversationId,
-        replyToMessageId: reply?.id ?? targetRoot.id,
+        conversationId: conversation.id,
+        replyToMessageId: reply?.id ?? targetRootId,
         text: payload.text,
         richText: payload.richText,
         referenceIds: references.map((ref) => ref.id),
@@ -329,7 +523,7 @@
       if (!edit) {
         await tick();
         if (mode === "thread" && !pendingDraft && threadScope === "current" &&
-          activeRoot?.id === targetRoot.id && scrollAtSubmit && threadScrollEl === scrollAtSubmit) {
+          activeRootId === targetRootId && scrollAtSubmit && threadScrollEl === scrollAtSubmit) {
           threadScrollEl.scrollTop = threadScrollEl.scrollHeight;
         }
       }
@@ -342,7 +536,7 @@
 
   // Reset on navigation, not when a refresh replaces the same projected messages.
   const threadViewKey = $derived(JSON.stringify([
-    pendingDraft?.anchor.canonicalLocator ?? activeRoot?.id,
+    pendingDraft?.anchor.canonicalLocator ?? activeRootId,
     threadScope,
     threadScope === "current" ? null : threadSort,
   ]));
@@ -351,7 +545,7 @@
   });
 
   function activateMessageThread(rootId: string) {
-    if (rootId !== activeRoot?.id || threadScope !== "current") openRootFromList(rootId);
+    if (rootId !== activeRootId || threadScope !== "current") openRootFromList(rootId);
   }
 
   async function openSnapshotForRoot(rootMessageId: string) {
@@ -438,7 +632,9 @@
         <div class="pane-head">
           <div class="pane-title-group">
             <h2>笔记</h2>
-            <span class="pane-count tabular">{filteredRoots.length}</span>
+            {#if !searchTerm}
+              <span class="pane-count tabular">{filteredRoots.length}</span>
+            {/if}
           </div>
           <div class="pane-actions">
             <Popover.Root>
@@ -451,11 +647,11 @@
                     <Download size={14} />
                     <span>导出全书笔记</span>
                   </button>
-                  {#if activeRoot}
+                  {#if activeConversation}
                     <button
                       type="button"
                       class="menu-item"
-                      onclick={() => handleExport(activeRoot.conversationId)}
+                      onclick={() => handleExport(activeConversation.id)}
                     >
                       <MessageSquare size={14} />
                       <span>导出当前对话</span>
@@ -475,16 +671,41 @@
             <Search size={14} class="search-icon" />
             <input
               type="search"
-              aria-label="筛选笔记"
-              placeholder="搜索摘录与对话…"
-              bind:value={notesQuery}
+              aria-label="搜索笔记"
+              placeholder="搜笔记、回复和原文"
+              bind:this={searchInputEl}
+              value={notesInput}
+              oninput={(event) => {
+                notesInput = event.currentTarget.value;
+                if (!composing && !(event instanceof InputEvent && event.isComposing)) setSearchQuery(notesInput);
+              }}
+              oncompositionstart={() => { composing = true; }}
+              oncompositionend={(event) => {
+                composing = false;
+                notesInput = event.currentTarget.value;
+                setSearchQuery(notesInput);
+              }}
+              onkeydown={handleSearchKeys}
             />
+            {#if notesInput}
+              <button type="button" class="clear-search" aria-label="清空搜索" onclick={clearSearch}>
+                <X size={15} aria-hidden="true" />
+              </button>
+            {/if}
           </div>
 
           <Select.Root
             type="single"
             value={chapterFilter}
-            onValueChange={(v) => v && (chapterFilter = v)}
+            onValueChange={(v) => {
+              if (!v || v === chapterFilter) return;
+              if (paneBEl) paneBEl.scrollTop = 0;
+              if (!searchTerm) savedListScrollTop = 0;
+              chapterFilter = v;
+              searchReturn = undefined;
+              searchScroll = undefined;
+              searchNotice = undefined;
+            }}
             items={chapterOptions}
           >
             <Select.Trigger class="pill-btn chapter-select-trigger" aria-label="按章节筛选">
@@ -492,7 +713,7 @@
               <ChevronDown size={14} />
             </Select.Trigger>
             <Select.Portal>
-              <Select.Content sideOffset={6} class="glass-popover select-popover">
+              <Select.Content sideOffset={6} class="glass-popover notes-chapter-menu">
                 <Select.Viewport>
                   {#each chapterOptions as opt (opt.value)}
                     <Select.Item value={opt.value} label={opt.label} class="select-item">
@@ -510,15 +731,75 @@
           </Select.Root>
         </div>
 
-        <div class="pane-b-list" bind:this={paneBEl}>
-          {#if filteredRoots.length === 0}
+        <div
+          class="pane-b-list"
+          class:search-list={Boolean(searchTerm)}
+          bind:this={paneBEl}
+          onscroll={(event) => {
+            if (searchTerm) searchScroll = { queryKey: searchKey, top: event.currentTarget.scrollTop };
+          }}
+        >
+          {#if searchTerm}
+            {#if searchNotice?.key === searchKey}
+              <p class="search-notice" role="status">{searchNotice.text}</p>
+            {/if}
+            {#if invalidQuery}
+              <p class="pane-empty" role="status">请输入不超过 256 个字符。</p>
+            {:else if !result}
+              <p class="pane-empty" role="status">正在搜索…</p>
+            {:else if !result.hits}
+              <div class="pane-empty">
+                <p role="status">暂时无法搜索笔记。</p>
+                <button class="pill-btn" type="button" onclick={() => { response = undefined; retrySearch += 1; }}>
+                  重试
+                </button>
+              </div>
+            {:else if result.hits.length === 0}
+              <div class="pane-empty" role="status">
+                <p>没有找到「{searchTerm}」</p>
+                <span>{chapterFilter === allChapters ? "试试其他关键词。" : "试试其他关键词，或选择全部章节。"}</span>
+              </div>
+            {:else}
+              <p class="search-summary" role="status">
+                {result.hits.length === 200 ? "显示前 200 条结果" : `${result.hits.length} 条结果`}
+              </p>
+              {#each result.hits as hit (hitKey(hit))}
+                {@const excerpt = matchExcerpt(hit, searchTerm)}
+                {@const label = chapterLabel(hit.section)}
+                <button
+                  type="button"
+                  class="search-result"
+                  data-result-key={hitKey(hit)}
+                  aria-current={mode === "thread" && focusedHit && hitKey(focusedHit) === hitKey(hit) &&
+                    focusedHit.target.versionId === hit.target.versionId ? "true" : undefined}
+                  aria-busy={openingHit === hitKey(hit)}
+                  onclick={() => void openSearchHit(hit)}
+                >
+                  <span class="result-meta">
+                    <span>{hit.target.kind === "source" ? "原文" : hit.messageId === hit.target.rootMessageId ? "笔记" : "回复"}</span>
+                    <span class="result-chapter" title={label}>{label}</span>
+                    {#if openingHit === hitKey(hit)}
+                      <span class="result-state">正在定位…</span>
+                    {:else}
+                      <time class="tabular" datetime={new Date(hit.target.updatedAt).toISOString()}>
+                        {formatTime(hit.target.updatedAt)}
+                      </time>
+                    {/if}
+                  </span>
+                  <span class="result-excerpt">
+                    {excerpt.before}{#if excerpt.match}<mark>{excerpt.match}</mark>{/if}{excerpt.after}
+                  </span>
+                </button>
+              {/each}
+            {/if}
+          {:else if filteredRoots.length === 0}
             <div class="pane-empty">
               <p>还没有笔记或标注。</p>
               <span>选中正文任意句子即可开始标注与对话。</span>
             </div>
           {:else}
             {#each filteredRoots as root (root.id)}
-              {@const active = mode === "thread" && activeRoot?.id === root.id}
+              {@const active = mode === "thread" && activeRootId === root.id}
               <button
                 type="button"
                 class="note-index-row"
@@ -646,7 +927,11 @@
               {#if rootMsg?.source}
                 {@const source = rootMsg.source}
                 <div class="conversation-block">
-                  <div class="editorial-quote-box saved-quote">
+                  <div
+                    class="editorial-quote-box saved-quote"
+                    data-notes-match={isFocusedTarget("source", rootMsg.id, source.id) || undefined}
+                    tabindex="-1"
+                  >
                     <span class="quote-badge">原文</span>
                     <blockquote class="source-quote">
                       <span class="quote-accent-bar" aria-hidden="true"></span>
@@ -703,7 +988,12 @@
                       {#each activeMessages as msg (msg.id)}
                         {#if msg.kind !== "source-only"}
                           {@const parentSnippet = findParentSnippet(conv, msg.replyToMessageId)}
-                          <article class="message-node">
+                          {@const match = isFocusedTarget("message", msg.id, msg.revisionId)}
+                          <article
+                            class="message-node"
+                            data-notes-match={match || undefined}
+                            tabindex="-1"
+                          >
                             <div class="message-bubble">
                               {#if parentSnippet}
                                 <div class="provenance-chip">回复：{parentSnippet}</div>
@@ -750,7 +1040,7 @@
         {#if pendingDraft || activeConversation}
           <div class="composer-dock">
             <MessageComposer
-              draftKey={pendingDraft?.anchor.canonicalLocator ?? editingMessage?.id ?? activeRoot?.id ?? ""}
+              draftKey={pendingDraft?.anchor.canonicalLocator ?? editingMessage?.id ?? activeRootId ?? ""}
               sealDraftOnSubmit={Boolean(pendingDraft || editingMessage)}
               initialText={editingMessage?.text ?? ""}
               initialContentJson={editingMessage?.contentJson ?? ""}
@@ -1053,8 +1343,8 @@
   }
 
   .pane-search {
-    height: 38px;
-    padding: 0 12px;
+    min-height: 42px;
+    padding: 0 8px 0 12px;
     display: flex;
     align-items: center;
     gap: 8px;
@@ -1066,13 +1356,66 @@
   }
 
   .pane-search input {
-    width: 100%;
-    font-size: 13.5px;
+    flex: 1;
+    min-inline-size: 0;
+    font-size: 14px;
+  }
+
+  .pane-search input::-webkit-search-cancel-button {
+    display: none;
+  }
+
+  .clear-search {
+    flex: none;
+    display: grid;
+    place-items: center;
+    inline-size: 32px;
+    block-size: 32px;
+    border-radius: var(--radius-pill);
+    color: var(--ink-secondary);
+  }
+
+  .clear-search:hover,
+  .clear-search:focus-visible,
+  .search-result:focus-visible {
+    background: var(--focus-fill);
+  }
+
+  @media (pointer: coarse) {
+    .clear-search {
+      inline-size: 44px;
+      block-size: 44px;
+    }
   }
 
   :global(.chapter-select-trigger) {
     width: 100%;
     justify-content: space-between !important;
+  }
+
+  :global(.notes-chapter-menu) {
+    z-index: 72;
+    inline-size: var(--bits-select-anchor-width);
+    max-block-size: var(--bits-select-content-available-height);
+    overflow: auto;
+    padding: 4px;
+    border-radius: var(--radius-md);
+  }
+
+  :global(.notes-chapter-menu .select-item) {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    min-block-size: 40px;
+    padding: 6px 8px;
+    border-radius: var(--radius-xs);
+    font-size: 13px;
+    cursor: pointer;
+  }
+
+  :global(.notes-chapter-menu .select-item[data-highlighted]) {
+    background: var(--focus-fill);
   }
 
   .pane-b-list {
@@ -1090,6 +1433,95 @@
     color: var(--ink-muted);
     font-size: 13px;
     line-height: 1.6;
+    overflow-wrap: anywhere;
+  }
+
+  .search-list {
+    gap: 0;
+    overscroll-behavior: contain;
+  }
+
+  .search-summary,
+  .search-notice {
+    margin: 0;
+    padding: 0 10px 8px;
+    font-size: 12px;
+    color: var(--ink-secondary);
+  }
+
+  .search-notice {
+    font-size: 13px;
+  }
+
+  .search-result {
+    flex: none;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 5px;
+    padding: 10px;
+    border-block-end: 1px solid color-mix(in srgb, var(--ink-muted) 20%, transparent);
+    border-radius: var(--radius-xs);
+    text-align: start;
+  }
+
+  .search-result:hover {
+    background: var(--bg-well-hover);
+  }
+
+  .search-result[aria-current="true"] {
+    background: var(--accent-soft);
+  }
+
+  .result-meta {
+    display: flex;
+    align-items: baseline;
+    gap: 6px;
+    color: var(--ink-secondary);
+    font-size: 12px;
+  }
+
+  .result-chapter {
+    flex: 1;
+    min-inline-size: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .result-meta > :first-child,
+  .result-meta time,
+  .result-state {
+    flex: none;
+    white-space: nowrap;
+  }
+
+  .result-excerpt {
+    color: var(--ink-primary);
+    font-size: 14px;
+    line-height: 1.55;
+    overflow-wrap: anywhere;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    overflow: hidden;
+  }
+
+  .result-excerpt mark {
+    background: var(--accent-soft-hover);
+    color: var(--ink-primary);
+    font-weight: 650;
+  }
+
+  .message-node[data-notes-match] .message-bubble,
+  .editorial-quote-box[data-notes-match] {
+    outline: 2px solid var(--accent);
+    outline-offset: -2px;
+  }
+
+  .message-node[data-notes-match]:focus,
+  .editorial-quote-box[data-notes-match]:focus {
+    outline: none;
   }
 
   .note-index-row {
