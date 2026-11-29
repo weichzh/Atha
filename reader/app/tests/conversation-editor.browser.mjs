@@ -219,6 +219,30 @@ export async function verifyConversationEditor(browser, previewUrl, screenshotDi
     await desktop.evaluate(() => { delete globalThis.__TAURI_INTERNALS__; });
     await send.click();
     await thread.locator(".msg-content").getByText(retry, { exact: true }).waitFor();
+
+    const revised = thread.locator(".message-node").filter({
+      has: desktop.locator(".msg-content").getByText("同一条回复的新修订", { exact: true }),
+    });
+    const more = revised.getByRole("button", { name: "消息操作" });
+    await more.click();
+    await desktop.getByRole("menuitem", { name: "修订历史" }).click();
+    const history = desktop.getByRole("dialog", { name: "消息修订历史" });
+    await history.getByText("回复只进入所选对话", { exact: true }).waitFor();
+    await history.getByText("同一条回复的新修订", { exact: true }).waitFor();
+    await history.getByRole("button", { name: "关闭" }).click();
+    await history.waitFor({ state: "hidden" });
+
+    await more.click();
+    await desktop.getByRole("menuitem", { name: "引用此消息" }).click();
+    await visual.fill("带引用的回应");
+    await send.click();
+    const reference = thread.locator(".message-node", { hasText: "带引用的回应" }).locator(".provenance-chip");
+    await reference.getByText("引用：同一条回复的新修订", { exact: true }).waitFor();
+    await more.click();
+    await desktop.getByRole("menuitem", { name: "删除", exact: true }).click();
+    await desktop.getByRole("button", { name: "确认删除" }).click();
+    await revised.waitFor({ state: "hidden" });
+    await reference.getByText("引用：已删除消息", { exact: true }).waitFor();
   } finally {
     await desktop.close();
   }
