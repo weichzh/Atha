@@ -115,7 +115,8 @@ async function importBook(page, knownBooks, pick) {
 
 export async function exerciseShelf(page, target, control, { native = false } = {}) {
   const ascending = await stage("title order", async () => {
-    await button(sort(page), "书名 A–Z").click();
+    const title = button(sort(page), "书名");
+    assert.equal(await title.getAttribute("title"), "A–Z");
     const books = await readBooks(page);
     assert.equal(books.length, 2);
     assert.notEqual(target.title, control.title, "distinct titles are required for ordering");
@@ -123,23 +124,15 @@ export async function exerciseShelf(page, target, control, { native = false } = 
     // The browser fixture has fixed titles; the Windows input may be any
     // authored EPUB, so compare the two identities before and after reversing.
     if (!native) assert.deepEqual(asc, [target.id, control.id]);
-    assert.equal(await button(sort(page), "书名 A–Z").getAttribute("aria-pressed"), "true");
-    await button(sort(page), "书名 Z–A").click();
+    assert.equal(await title.getAttribute("aria-pressed"), "true");
+    await title.click();
     await waitForOrder(page, [...asc].reverse());
-    assert.equal(await button(sort(page), "书名 Z–A").getAttribute("aria-pressed"), "true");
+    assert.equal(await title.getAttribute("title"), "Z–A");
     await button(shelf(page), "清单列表").click();
     await shelf(page).locator(".book-list.shelf-catalog").waitFor();
     await waitForOrder(page, [...asc].reverse());
     return asc;
   });
-
-  const filterPanel = page.locator(".filter-popover");
-  const openFilters = () => button(shelf(page), "筛选藏书").click();
-  const closeFilters = async () => {
-    await page.keyboard.press("Escape");
-    await filterPanel.waitFor({ state: "hidden" });
-  };
-  const filterChip = (label) => button(shelf(page).locator(".active-conditions"), label);
 
   await stage("author and latest-added order", async () => {
     if (native) {
@@ -149,11 +142,15 @@ export async function exerciseShelf(page, target, control, { native = false } = 
     }
     await button(sort(page), "最近添加").click();
     await waitForOrder(page, [control.id, target.id]);
-    await button(sort(page), "书名 Z–A").click();
+    await button(sort(page), "最近添加").click();
+    await waitForOrder(page, [target.id, control.id]);
+    await button(sort(page), "书名").click();
+    await waitForOrder(page, ascending);
+    await button(sort(page), "书名").click();
     await waitForOrder(page, [...ascending].reverse());
   });
 
-  await stage("title/author search and reading-state filter", async () => {
+  await stage("title and author search", async () => {
     assert.ok(target.author, "an authored EPUB is required");
     const fold = (value) => value.normalize("NFKC").toLocaleLowerCase();
     for (const query of [target.title, target.author.split(" / ")[0]]) {
@@ -169,20 +166,6 @@ export async function exerciseShelf(page, target, control, { native = false } = 
     }
     await button(shelf(page), "清空搜索").click();
     await waitForOrder(page, [...ascending].reverse());
-
-    await openFilters();
-    await filterPanel.getByRole("button", { name: /^未读\s*2$/ }).click();
-    await closeFilters();
-    await filterChip("阅读状态：未读").waitFor();
-    await waitForOrder(page, [...ascending].reverse());
-    await filterChip("阅读状态：未读").click();
-    await openFilters();
-    await filterPanel.getByRole("switch", { name: "仅看收藏书籍" }).click();
-    await closeFilters();
-    await expectNoMatches(page);
-    await waitForOrder(page, []);
-    await filterChip("仅看收藏").click();
-    await waitForOrder(page, [...ascending].reverse());
   });
 
   await stage("selection and favorite", async () => {
@@ -196,19 +179,21 @@ export async function exerciseShelf(page, target, control, { native = false } = 
     assert.equal(await card(page, target.id).getAttribute("aria-pressed"), null);
     await waitForOrder(page, [...ascending].reverse());
 
-    // The keyboard context action replaces the old book menu on this surface.
     await card(page, target.id).press("Shift+F10");
+    if (native) await page.getByRole("menuitem", { name: "选中此书" }).click();
     await selectionHeader(page).getByText("已选 1 册", { exact: true }).waitFor();
     assert.equal(await card(page, target.id).getAttribute("aria-pressed"), "true");
     await button(select(page), "收藏").click();
     await page.getByText("已收藏 1 册", { exact: true }).waitFor();
     await select(page).waitFor({ state: "hidden" });
 
-    await button(sort(page), "收藏").click();
-    await waitForOrder(page, [target.id]);
-    await openFilters();
-    assert.equal(await filterPanel.getByRole("switch", { name: "仅看收藏书籍" }).getAttribute("aria-checked"), "true");
-    await closeFilters();
+    const favorite = button(sort(page), "收藏");
+    await favorite.click();
+    await waitForOrder(page, [target.id, control.id]);
+    assert.equal(await favorite.getAttribute("title"), "收藏在前");
+    await favorite.click();
+    await waitForOrder(page, [control.id, target.id]);
+    assert.equal(await favorite.getAttribute("title"), "未收藏在前");
   });
 
   await stage("open book and return to shelf", async () => {
@@ -234,8 +219,8 @@ export async function exerciseShelf(page, target, control, { native = false } = 
     await waitForOrder(page, [target.id]);
     await page.waitForFunction((id) => document.activeElement?.dataset.shelfOpen === id, target.id, { timeout });
     assert.equal(await search(page).inputValue(), target.title);
-    assert.equal(await button(sort(page), "书名 Z–A").getAttribute("aria-pressed"), "true");
     assert.equal(await button(sort(page), "收藏").getAttribute("aria-pressed"), "true");
+    assert.equal(await button(sort(page), "收藏").getAttribute("title"), "未收藏在前");
     if (native) assert.equal(page.url(), "https://tauri.localhost/");
   });
 
@@ -276,7 +261,7 @@ export async function runNative(cdp, processId, bookPath, controlPath, powershel
       await page.waitForURL("https://tauri.localhost/", { waitUntil: "domcontentloaded", timeout });
       assert.equal(await page.evaluate(() => typeof window.__TAURI_INTERNALS__?.invoke), "function");
       await waitForCount(page, 0);
-      await expectNoMatches(page);
+      await shelf(page).getByText("书架还没有藏书。", { exact: true }).waitFor();
       const target = await importBook(page, [], () => runPicker(page, processId, bookPath, powershell));
       const control = await importBook(page, [target], () => runPicker(page, processId, controlPath, powershell));
       assert.equal(control.title, path.parse(controlPath).name);
@@ -296,7 +281,7 @@ async function verifyResponsive(page, screenshots) {
   const openGeometry = () => page.evaluate(() => {
     const grid = document.querySelector(".book-grid.shelf-catalog");
     const controls = [...document.querySelectorAll(
-      ".search-pill, .filter-trigger, .shelf-layout-toggle, .select-trigger, .import-btn",
+      ".search-pill, .shelf-layout-toggle, .select-trigger, .import-btn, .sort-option",
     )];
     const sizes = controls.map((element) => {
       const rect = element.getBoundingClientRect();
@@ -304,7 +289,7 @@ async function verifyResponsive(page, screenshots) {
     });
     return {
       withinViewport: document.documentElement.scrollWidth <= innerWidth + 1,
-      controlsValid: sizes.length === 5 && sizes.every(Boolean),
+      controlsValid: sizes.length === 9 && sizes.every(Boolean),
       columns: getComputedStyle(grid).gridTemplateColumns.split(" ").length,
       books: grid.querySelectorAll("[data-shelf-open]").length,
     };

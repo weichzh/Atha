@@ -10,6 +10,11 @@
 - `change`：阅读正文的有序列表裁切与括号编号 → `docs/changes/reader-list-marker-clipping.md`
 - `change`：阅读正文标注可见性 → `docs/changes/reader-annotation-rendering.md`
 - `change`：首开书页与封面预览一致 → `docs/changes/reader-first-open.md`
+- `change`：书架五项双向排序 → `docs/changes/shelf-bidirectional-sort.md`
+- `change`：书架完整封面与单行书名 → `docs/changes/shelf-cover-artwork.md`
+- `change`：书架选择工具栏保持原位 → `docs/changes/shelf-selection-toolbar.md`
+- `change`：最近在读浮动按钮与底部抽屉 → `docs/changes/recent-reading-fab.md`
+- `change`：窄屏悬浮导航与 Android 键盘避让 → `docs/changes/floating-nav-ime.md`
 
 后续验收在以下 Issue 跟进：
 

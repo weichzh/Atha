@@ -25,9 +25,9 @@ return true;' "$(jq -cn --arg selector "$selector" --arg value "$value" '[$selec
 }
 
 choose_shelf_sort() {
-  click_label '[aria-label="书架排序"] .sort-chip' "$1"
+  click_label '[aria-label="书架排序"] .sort-option' "$1"
   [[ $(execute_sync '
-return [...document.querySelectorAll("[aria-label=书架排序] .sort-chip[aria-pressed=true]")]
+return [...document.querySelectorAll("[aria-label=书架排序] .sort-option[aria-pressed=true]")]
   .some(button => button.textContent.trim() === arguments[0]);' "$(jq -cn --arg label "$1" '[$label]')") == true ]] ||
     die 'requested shelf sort did not activate'
 }
@@ -50,7 +50,7 @@ const valid = rows.every(row => {
     title.right <= outer.right + 1 && author.right <= outer.right + 1 &&
     title.top <= author.top && thumb.bottom <= outer.bottom + 1;
 });
-const controls = [...document.querySelectorAll(".search-bar input, .bar-controls button, [aria-label=书架排序] button")];
+const controls = [...document.querySelectorAll(".search-pill input, .bar-controls button, .import-btn, [aria-label=书架排序] button")];
 return { width: innerWidth, count: rows.length, valid, controls: controls.length,
   clipped: controls.some(el => el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 1),
   overflow: document.documentElement.scrollWidth > innerWidth };' \
@@ -111,6 +111,7 @@ const event = arguments[1] === "keyboard" ?
 button.focus();
 return !button.dispatchEvent(event);' "$(jq -cn --arg selector "$selector" --arg key "$key" '[$selector,$key]')") == true ]] ||
     die 'book selection did not handle the context action'
+  click_label '.desktop-context-menu [role=menuitem]' '选中此书'
   wait_shelf_selection
 }
 
@@ -165,7 +166,7 @@ reader_back() {
 }
 
 verify_continuous_shelf() {
-  local fixture=$run_root/ShelfGateRoundTrip.txt fixture_id fixture_source card state
+  local fixture=$run_root/ShelfGateRoundTrip.txt fixture_id fixture_source card state term
   printf '%s\n' 'Atha native shelf fixture body marker.' >"$fixture"
   printf '%s\n' "$fixture" 'ShelfGateRoundTrip' 'Atha native shelf fixture body marker.' \
     '原生验收标签' '原生验收主题' '原生验收系列' >>"$privacy_file"
@@ -199,34 +200,35 @@ return {favorite: Boolean(document.querySelector(".book-card:has([title=ShelfGat
   wait_for_script '
 return {favorite: Boolean(document.querySelector(".book-card:has([title=ShelfGateRoundTrip]) [aria-label=已收藏]"))};' \
     '.favorite' 'favorite did not survive reload' >/dev/null
-  webdriver_click_element 'button[aria-label="筛选藏书"]' || die 'could not open filters'
+  choose_shelf_sort '收藏'
   wait_for_script '
-return {tags: [...document.querySelectorAll(".filter-popover .facet-pill span:first-child")].map(el => el.textContent.trim())};' \
-    '(.tags | index("原生验收标签") != null)' 'saved tag is missing from the filter' >/dev/null
-  webdriver_click_element '#shelf-fav-switch' || die 'could not enable favorite filter'
-  click_label '.filter-popover .facet-pill span:first-child' '原生验收标签'
-  webdriver_click_element 'button[aria-label="筛选藏书"]' || die 'could not dismiss filters'
+const cards = [...document.querySelectorAll(".shelf-catalog [data-shelf-open]")];
+return {count: cards.length, first: cards[0]?.title};' \
+    ".count == $((expected_books + 1)) and .first == \"ShelfGateRoundTrip\"" 'favorite order excluded or misplaced a book' >/dev/null
+  choose_shelf_sort '收藏'
+  wait_for_script '
+const cards = [...document.querySelectorAll(".shelf-catalog [data-shelf-open]")];
+return {count: cards.length, last: cards.at(-1)?.title};' \
+    ".count == $((expected_books + 1)) and .last == \"ShelfGateRoundTrip\"" 'reversed favorite order excluded or misplaced a book' >/dev/null
+  for term in 原生验收标签 原生验收主题 原生验收系列; do
+    set_shelf_query "$term"
+    wait_for_script '
+return {titles: [...document.querySelectorAll(".shelf-catalog [data-shelf-open]")].map(el => el.title)};' \
+      '.titles == ["ShelfGateRoundTrip"]' 'saved metadata was not searchable after reload' >/dev/null
+  done
   set_shelf_query 'Atha FB2 Gate'
   wait_for_script '
-return {count: document.querySelectorAll(".shelf-catalog [data-shelf-open]").length,
-  conditions: document.querySelectorAll(".condition-chip").length};' \
-    '.count == 0 and .conditions == 3' 'query did not honor favorite and tag' >/dev/null
-  click_label '.condition-chip' '仅看收藏'
-  click_label '.condition-chip' '标签：原生验收标签'
-  wait_for_script '
 return {titles: [...document.querySelectorAll(".shelf-catalog [data-shelf-open]")].map(el => el.title),
-  query: document.querySelector("main[aria-label=书架] input[type=search]")?.value,
-  conditions: document.querySelectorAll(".condition-chip").length};' \
-    '.titles == ["Atha FB2 Gate"] and .query == .titles[0] and .conditions == 1' \
-    'removing facet chips did not preserve the query and expand the results' >/dev/null
+  conditions: document.querySelectorAll(".search-chip").length};' \
+    '.titles == ["Atha FB2 Gate"] and .conditions == 1' 'favorite sort must not hide other search results' >/dev/null
   set_shelf_query '原生验收系列'
-  click_label '.quick-pill' '原生验收标签'
-  choose_shelf_sort '书名 Z–A'
-  webdriver_click_element 'button[aria-label="清单列表"]' || die 'could not switch the filtered list'
+  choose_shelf_sort '书名'
+  choose_shelf_sort '书名'
+  webdriver_click_element 'button[aria-label="清单列表"]' || die 'could not switch to the searched list'
   wait_for_script '
 return {titles: [...document.querySelectorAll(".book-list [data-shelf-open]")].map(el => el.title)};' \
     '.titles == ["ShelfGateRoundTrip"]' 'series search did not isolate the fixture' >/dev/null
-  webdriver_click_element "$card" || die 'could not open filtered fixture'
+  webdriver_click_element "$card" || die 'could not open the searched fixture'
   reader_ready
   reader_chrome
   webdriver_click_element 'button[aria-label="目录与全书搜索"]' || die 'could not open reader directory'
@@ -242,16 +244,24 @@ return {exact: [...document.querySelectorAll(".directory-dialog button")].some(e
   reader_back
   wait_for_script '
 const button = document.querySelector(".book-list [data-shelf-open][title=ShelfGateRoundTrip]");
+const order = document.querySelector("[aria-label=书架排序] .sort-option[aria-pressed=true]");
 return {query: document.querySelector("main[aria-label=书架] input[type=search]")?.value,
-  tag: [...document.querySelectorAll(".condition-chip")].some(el => el.textContent.trim() === "标签：原生验收标签"),
-  sort: document.querySelector("[aria-label=书架排序] .sort-chip[aria-pressed=true]")?.textContent.trim(),
+  sort: order?.textContent.trim(), direction: order?.title,
   focused: Boolean(button && document.activeElement === button),
   cards: document.querySelectorAll(".book-list [data-shelf-open]").length};' \
-    '.query == "原生验收系列" and .tag and .sort == "书名 Z–A" and .focused and .cards == 1' \
-    'return did not preserve query, tag, list, sort and focus' >/dev/null
+    '.query == "原生验收系列" and .sort == "书名" and .direction == "Z–A" and .focused and .cards == 1' \
+    'return did not preserve query, list, sort direction and focus' >/dev/null
 
-  local recent='button[aria-label="展开最近在读"]'
+  local recent='button[data-shelf-recent-return][aria-haspopup=dialog]'
+  wait_for_script '
+const fab = document.querySelector("[data-shelf-recent-return]")?.getBoundingClientRect();
+return {standard: fab?.width === 56 && fab.height === 56};' \
+    '.standard' 'recent reading did not show a 56px FAB' >/dev/null
   webdriver_click_element "$recent" || die 'could not open the recent reading drawer'
+  wait_for_script '
+const drawer = document.querySelector(".recent-drawer[open]");
+return {ready: Boolean(drawer && drawer.getAnimations().every(animation => animation.playState !== "running"))};' \
+    '.ready' 'the recent reading drawer did not finish appearing' >/dev/null
   webdriver_click_element '.recent-drawer[open] .recent-book[title="ShelfGateRoundTrip"]' || die 'could not resume fixture from Recent Reading'
   reader_ready
   reader_back
@@ -260,7 +270,8 @@ const button = document.querySelector("[data-shelf-recent-return]");
 return {focused: Boolean(button && document.activeElement === button), closed: !document.querySelector(".recent-drawer[open]")};' \
     '.focused and .closed' 'return from recent reading did not restore the drawer trigger' >/dev/null
 
-  webdriver_click_element '.clear-all-link' || die 'could not reset all shelf conditions'
+  webdriver_click_element 'button[aria-label="清空搜索"]' || die 'could not clear the shelf search'
+  # The active title sort is reversed; clicking it again restores A–Z.
   choose_shelf_sort '书名'
   webdriver_click_element 'button[aria-label="封面网格"]' || die 'could not restore the grid'
   long_press_shelf_book "$card"
@@ -274,13 +285,13 @@ return {confirmedScope: Boolean(dialog?.textContent.includes("对话和历史快
   wait_for_script '
 return {count: document.querySelectorAll(".shelf-catalog [data-shelf-open]").length,
   fixture: Boolean(document.querySelector(".shelf-catalog [title=ShelfGateRoundTrip]")),
-  conditions: document.querySelectorAll(".condition-chip").length,
+  conditions: document.querySelectorAll(".search-chip").length,
   deleted: document.querySelector(".toast-banner")?.textContent === "已删除 1 册"};' \
     ".count == $expected_books and (.fixture | not) and .conditions == 0 and .deleted" \
     'local deletion did not restore the original shelf' >/dev/null
   [[ ! -e $library_root/Library/$fixture_id.json && ! -e $library_root/ImportedBooks/$fixture_id &&
     ! -e $library_root/SourceBooks/$fixture_source ]] || die 'fixture files survived local deletion'
-  continuous_shelf_evidence='{"savedOrganization":true,"organizationAfterReload":true,"scopedSearch":true,"expandedSearch":true,"realReaderContent":true,"returnedQueryFilterSortViewFocus":true,"recentReadingDrawerResume":true,"contextSelection":true,"keyboardSelection":true,"syntheticTouchLongPressSelection":true,"fixtureDeleted":true}'
+  continuous_shelf_evidence='{"savedOrganization":true,"organizationAfterReload":true,"scopedSearch":true,"expandedSearch":true,"realReaderContent":true,"returnedQuerySortDirectionViewFocus":true,"recentReadingDrawerResume":true,"contextSelection":true,"keyboardSelection":true,"syntheticTouchLongPressSelection":true,"fixtureDeleted":true}'
 }
 
 nav_tab() {

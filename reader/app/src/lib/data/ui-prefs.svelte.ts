@@ -7,7 +7,6 @@ export interface UiPreferences {
   shelfMobileColumns: ShelfMobileColumns;
   shelfDesktopDensity: ShelfDesktopDensity;
   shelfShowMeta: boolean;
-  shelfDockCollapsed: boolean;
   pageTurnStyle: PageTurnStyle;
   readerChromeStyle: ReaderChromeStyle;
   gesturePullBookmark: boolean;
@@ -20,7 +19,6 @@ const DEFAULTS: UiPreferences = {
   shelfMobileColumns: 3,
   shelfDesktopDensity: "standard",
   shelfShowMeta: true,
-  shelfDockCollapsed: false,
   pageTurnStyle: "slide",
   readerChromeStyle: "classic",
   gesturePullBookmark: true,
@@ -38,8 +36,6 @@ function sanitize(raw: unknown): UiPreferences {
       ? (String(obj.shelfDesktopDensity) as ShelfDesktopDensity)
       : DEFAULTS.shelfDesktopDensity,
     shelfShowMeta: typeof obj.shelfShowMeta === "boolean" ? obj.shelfShowMeta : DEFAULTS.shelfShowMeta,
-    shelfDockCollapsed:
-      typeof obj.shelfDockCollapsed === "boolean" ? obj.shelfDockCollapsed : DEFAULTS.shelfDockCollapsed,
     pageTurnStyle: ["slide", "cover", "curl", "scroll"].includes(String(obj.pageTurnStyle))
       ? (String(obj.pageTurnStyle) as PageTurnStyle)
       : DEFAULTS.pageTurnStyle,

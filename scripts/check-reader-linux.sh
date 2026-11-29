@@ -677,7 +677,7 @@ window.__TAURI_INTERNALS__.invoke('delete_library_book_data', { id: '$public_id'
       die 'isolated library did not become empty'
     execute_sync 'location.reload(); return true;' >/dev/null || die 'could not reload the empty library'
     wait_for_script \
-      'return { ready: document.readyState, empty: document.querySelector(".empty-shelf p")?.textContent === "没有符合当前条件的书籍。", cards: document.querySelectorAll(".shelf-catalog [data-shelf-open]").length };' \
+      'return { ready: document.readyState, empty: document.querySelector(".empty-shelf p")?.textContent === "书架还没有藏书。", cards: document.querySelectorAll(".shelf-catalog [data-shelf-open]").length };' \
       '.ready == "complete" and .empty == true and .cards == 0' \
       'empty library did not become ready' >/dev/null
 
@@ -698,7 +698,7 @@ window.__TAURI_INTERNALS__.invoke('delete_library_book_data', { id: '$public_id'
     fire_tauri_drag_event 'tauri://drag-drop' "$public_fixture" >/dev/null ||
       die 'could not drop into the empty library'
     wait_for_script \
-      'const image = document.querySelector(".shelf-catalog .cover-art img"); const bounds = image?.getBoundingClientRect(); const cover = image?.parentElement.getBoundingClientRect(); return { cards: document.querySelectorAll(".shelf-catalog [data-shelf-open]").length, cover: Boolean(image?.complete && image.naturalWidth > 0), framed: Boolean(image?.classList.contains("loaded") && getComputedStyle(image).objectFit === "cover" && bounds.width > 0 && bounds.height > 0 && bounds.width <= cover.width && bounds.height <= cover.height), overlay: Boolean(document.querySelector(".drop-scrim")), working: Boolean(document.querySelector(".library-shell[aria-busy=true]")), status: document.querySelector(".toast-banner")?.textContent || "" };' \
+      'const image = document.querySelector(".shelf-catalog .cover-art img"); const bounds = image?.getBoundingClientRect(); const cover = image?.parentElement.getBoundingClientRect(); return { cards: document.querySelectorAll(".shelf-catalog [data-shelf-open]").length, cover: Boolean(image?.complete && image.naturalWidth > 0), framed: Boolean(image?.classList.contains("loaded") && bounds.width > 0 && bounds.height > 0 && Math.abs(bounds.width - cover.width) < 1 && Math.abs(bounds.height - cover.height) < 1 && Math.abs(bounds.height - bounds.width * image.naturalHeight / image.naturalWidth) < 1), overlay: Boolean(document.querySelector(".drop-scrim")), working: Boolean(document.querySelector(".library-shell[aria-busy=true]")), status: document.querySelector(".toast-banner")?.textContent || "" };' \
       '.cards == 1 and .cover == true and .framed == true and .overlay == false and .working == false and .status == "已导入拖放的书籍"' \
       'drop did not add a prepared book with its cover to the empty library' >/dev/null
     execute_sync 'document.querySelector(".shelf-catalog .cover-art img")?.dispatchEvent(new Event("error")); return true;' >/dev/null ||
@@ -743,20 +743,24 @@ return { cards: document.querySelectorAll(".shelf-catalog [data-shelf-open]").le
 return { titles: [...document.querySelectorAll(".shelf-catalog [data-shelf-open]")].map(book => book.title).sort() };
 ' '.titles == ["Atha FB2 Gate","ShelfCheckSecond"]' 'current shelf did not display the imported book' >/dev/null
 
-  webdriver_click_element 'button[aria-label="筛选藏书"]' || die 'could not open shelf filters'
-  webdriver_click_element '#shelf-fav-switch' || die 'could not enable the favorite filter'
+  local control='.shelf-catalog [data-shelf-open][title="ShelfCheckSecond"]'
+  webdriver_click_element '.bar-controls .select-trigger' || die 'could not enter selection'
+  webdriver_click_element "$control" || die 'could not select the imported book'
+  click_label '.selection-options button' '收藏'
   wait_for_script '
-return { count: document.querySelectorAll(".shelf-catalog [data-shelf-open]").length,
-  empty: Boolean(document.querySelector(".empty-shelf")) };' \
-    '.count == 0 and .empty == true' 'favorite filter did not exclude both unstarred books' >/dev/null
-  webdriver_click_element '.filter-popover .filter-footer button' || die 'could not clear shelf filters'
-  webdriver_click_element 'button[aria-label="筛选藏书"]' || die 'could not close shelf filters'
+return {saved: document.querySelector(".toast-banner")?.textContent === "已收藏 1 册"};' \
+    '.saved' 'the favorite did not save' >/dev/null
+  choose_shelf_sort '收藏'
+  wait_for_script '
+return {titles: [...document.querySelectorAll(".shelf-catalog [data-shelf-open]")].map(book => book.title)};' \
+    '.titles == ["ShelfCheckSecond","Atha FB2 Gate"]' 'favorite sort did not retain both books' >/dev/null
+  choose_shelf_sort '收藏'
+  wait_for_script '
+return {titles: [...document.querySelectorAll(".shelf-catalog [data-shelf-open]")].map(book => book.title)};' \
+    '.titles == ["Atha FB2 Gate","ShelfCheckSecond"]' 'reverse favorite sort did not retain both books' >/dev/null
   webdriver_click_element 'button[aria-label="清单列表"]' || die 'could not switch to the shelf list'
-  [[ $(execute_sync '
-const sort = [...document.querySelectorAll("[aria-label=书架排序] .sort-chip")]
-  .find(button => button.textContent.trim() === "书名 Z–A");
-sort?.click();
-return Boolean(sort);') == true ]] || die 'could not select descending title order'
+  choose_shelf_sort '书名'
+  choose_shelf_sort '书名'
   wait_for_script '
 return { titles: [...document.querySelectorAll(".book-list [data-shelf-open]")].map(book => book.title),
   overflow: document.documentElement.scrollWidth > document.documentElement.clientWidth };' \
@@ -766,6 +770,42 @@ return { titles: [...document.querySelectorAll(".book-list [data-shelf-open]")].
   wait_for_script '
 return { titles: [...document.querySelectorAll(".book-list [data-shelf-open]")].map(book => book.title) };
 ' '.titles == ["Atha FB2 Gate"]' 'shelf search did not isolate the public book' >/dev/null
+  execute_sync '
+window.shelfToolbarGeometry = () => {
+  const header = document.querySelector(".shelf-header").getBoundingClientRect();
+  return [header.top, header.height, document.querySelector(".sort-strip").getBoundingClientRect().top,
+    document.querySelector(".book-list-row").getBoundingClientRect().top, scrollY];
+};
+window.shelfToolbarBefore = shelfToolbarGeometry();
+return true;' >/dev/null
+  webdriver_click_element 'button[aria-label="选择"]' || die 'could not enter selection on a searched list'
+  wait_for_script '
+const input = document.querySelector(".search-field");
+return { unchanged: shelfToolbarGeometry().every((value, index) => value === shelfToolbarBefore[index]),
+  query: input.querySelector("input").value,
+  collapsed: input.inert && Math.abs(document.querySelector(".search-pill").getBoundingClientRect().width - 44) < 1,
+  importHidden: !document.querySelector(".import-btn"),
+  listIcon: Boolean(document.querySelector(".shelf-layout-toggle .lucide-list")) };' \
+    '.unchanged and .query == "Atha FB2 Gate" and .collapsed and .importHidden and .listIcon' \
+    'selection changed the searched list layout, query or view icon' >/dev/null
+  webdriver_click_element 'button[aria-label="展开搜索"]' || die 'could not expand search during selection'
+  wait_for_script '
+const input = document.querySelector(".search-field input");
+const opening = input.closest(".search-pill").getAnimations().some(animation => animation.playState === "running");
+return { editable: !input.closest("[inert]") && input === document.activeElement, query: input.value, opening };' \
+    '.editable and .query == "Atha FB2 Gate" and (.opening | not)' 'selection search did not restore the query or focus' >/dev/null
+  click_label '.selection-scope button' '全选'
+  wait_for_script '
+return { count: document.querySelector(".selection-count")?.textContent.trim(),
+  selected: Array.from(document.querySelectorAll(".shelf-catalog [aria-pressed=true]"), el => el.title) };' \
+    '.count == "已选 1 册" and .selected == ["Atha FB2 Gate"]' 'select all exceeded the search results' >/dev/null
+  webdriver_click_element 'button[aria-label="退出选择"]' || die 'could not leave selection from a searched list'
+  wait_for_script '
+return { unchanged: shelfToolbarGeometry().every((value, index) => value === shelfToolbarBefore[index]),
+  query: document.querySelector(".search-field input").value,
+  cleared: !document.querySelector(".shelf-catalog [aria-pressed]") && Boolean(document.querySelector(".import-btn")) };' \
+    '.unchanged and .query == "Atha FB2 Gate" and .cleared' 'leaving selection did not preserve layout and query' >/dev/null
+
   webdriver_click_element "$book" || die 'could not open the search result'
   wait_for_script '
 return { ready: document.querySelector(".reader-root")?.dataset.screenReady === "true",
@@ -784,11 +824,12 @@ return { visible: Boolean(document.querySelector("#reader-back")?.getClientRects
   webdriver_click_element '#reader-back' || die 'could not return using the reader control'
   wait_for_script '
 const result = document.querySelector(".book-list [data-shelf-open]");
+const order = document.querySelector("[aria-label=书架排序] .sort-option[aria-pressed=true]");
 return { visible: Boolean(result?.getClientRects().length), title: result?.title,
   query: document.querySelector("main[aria-label=书架] input[type=search]")?.value,
-  sort: document.querySelector("[aria-label=书架排序] .sort-chip[aria-pressed=true]")?.textContent.trim(),
+  sort: order?.textContent.trim(), direction: order?.title,
   focus: document.activeElement === result };' \
-    '.visible == true and .title == "Atha FB2 Gate" and .query == .title and .sort == "书名 Z–A" and .focus == true' \
+    '.visible == true and .title == "Atha FB2 Gate" and .query == .title and .sort == "书名" and .direction == "Z–A" and .focus == true' \
     'return did not restore search, sort, list, and focus' >/dev/null
 }
 
@@ -1433,7 +1474,7 @@ if ((shelf_only)); then
   check_app_log_privacy
   jq -n --arg browserVersion "$browser_version" --arg display "$gdk_backend" \
     '{gate: "shelf", platform: "Linux", webDriverBrowserVersion: $browserVersion, displayBackend: $display,
-      import: "pass", favoriteFilter: "pass",
+      import: "pass", favoriteSortBothWays: "pass",
       listSort: "pass", search: "pass", openFirstScreen: "pass", returnState: "pass", appLogPrivacy: "pass"}'
   exit 0
 fi

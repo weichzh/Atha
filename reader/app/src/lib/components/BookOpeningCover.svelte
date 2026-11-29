@@ -81,12 +81,14 @@
     backface-visibility: hidden;
   }
 
+  /* The clone's containing block is already the measured artwork, not its shelf slot. */
+  .cover-front :global(.cover-stage),
   .cover-front :global(.cover-art) {
-    border-radius: calc(7px / var(--book-scale));
+    width: 100%;
+    height: 100%;
   }
 
   .cover-back {
-    border-radius: 8px 1px 1px 8px;
     transform: rotateY(180deg);
     background:
       linear-gradient(to left, var(--bg-scrim), transparent 16%),
@@ -112,7 +114,7 @@
   }
 
   @keyframes lift-book {
-    from { transform: translate(var(--from-x), var(--from-y)) scale(0.97); }
+    from { transform: translate(var(--from-x), var(--from-y)) scale(1); }
     to { transform: scale(var(--book-scale)); }
   }
 

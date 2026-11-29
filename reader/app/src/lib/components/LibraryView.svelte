@@ -1,9 +1,10 @@
 <script lang="ts">
   import { getCurrentWebview } from "@tauri-apps/api/webview";
   import {
+    ArrowDown,
+    ArrowUp,
     Check,
-    CheckSquare,
-    Filter,
+    ChevronLeft,
     Heart,
     Image,
     LayoutGrid,
@@ -11,11 +12,12 @@
     Plus,
     RotateCcw,
     Search,
+    SquareCheckBig,
     Tag,
     Trash2,
     X,
   } from "@lucide/svelte";
-  import { Dialog, Popover, Switch } from "bits-ui";
+  import { Dialog, Switch } from "bits-ui";
   import { onMount, tick } from "svelte";
   import { fade, scale } from "svelte/transition";
   import { cubicOut } from "svelte/easing";
@@ -39,22 +41,14 @@
   import { isTauriRuntime } from "../data/runtime.ts";
   import {
     browseShelf,
-    emptyFilters,
-    facetKeys,
-    facetLabel,
-    filterCount,
+    chooseShelfSort,
     indexShelf,
     parseOrganizationField,
-    quickShelfFacets,
     recentShelf,
-    shelfFacetOptions,
-    shelfFacets,
-    toggleFacet,
-    type Facet,
+    shelfSorts,
     type ShelfEntry,
-    type ShelfFilters,
     type ShelfLayout,
-    type ShelfSort,
+    type ShelfOrder,
   } from "../../shelf-browse.ts";
   import { readShelfReading } from "../../shelf-reading.ts";
   import {
@@ -72,7 +66,7 @@
     updateLibraryBookOrganization,
   } from "../data/library-adapter.ts";
   import { uiPrefs } from "../data/ui-prefs.svelte.ts";
-  import ContinueReadingDock from "./ContinueReadingDock.svelte";
+  import RecentReadingDrawer from "./RecentReadingDrawer.svelte";
   import BookCover from "./BookCover.svelte";
   import ConfirmDialog from "./ConfirmDialog.svelte";
 
@@ -94,18 +88,18 @@
   let sessionReady = $state(false);
   let shelfLoadGeneration = 0;
   let searchQuery = $state("");
-  let filters = $state<ShelfFilters>(emptyFilters());
-  let sort = $state<ShelfSort>("title");
-  const primarySorts = [
-    ["recent", "最近阅读", "最近阅读"],
-    ["title", "书名", "书名 A–Z"],
-    ["author", "作者", "作者"],
-    ["progress", "进度", "阅读进度"],
-    ["added", "最近添加", "最近添加"],
-  ] as const;
+  let sort = $state<ShelfOrder>({ field: "title", reversed: false });
   let layout = $state<ShelfLayout>("grid");
-  let filterPopoverOpen = $state(false);
+  const componentId = $props.id();
+  const sortDirectionId = `${componentId}-sort`;
+  const sortDirection = $derived.by(() => {
+    const [, label, forward, reverse] = shelfSorts.find(([field]) => field === sort.field)!;
+    return `${label}：${sort.reversed ? reverse : forward}`;
+  });
+  const searchFieldId = `${componentId}-search`;
   let searchInput = $state<HTMLInputElement>();
+  let searchToggle = $state<HTMLButtonElement>();
+  let selectionSearchOpen = $state(false);
   let coverRevision = $state<Record<string, number>>({});
   let statusMessage = $state<string | null>(null);
 
@@ -114,8 +108,10 @@
   let sortStripEl = $state<HTMLElement>();
   let recentScroll = $state(0);
   let recentDrawerOpen = $state(false);
+  let recentDrawer = $state<RecentReadingDrawer>();
 
   let selecting = $state(false);
+  const searchOpen = $derived(!selecting || selectionSearchOpen);
   let selectedIds = $state<ReadonlySet<string>>(new Set());
   let batchBusy = $state(false);
   let selectionToggle = $state<HTMLButtonElement>();
@@ -145,16 +141,13 @@
   const readingMap = $derived(readShelfReading(books));
   const entries = $derived(indexShelf(books, readingMap));
   const recentEntries = $derived(recentShelf(entries));
-  const quickFacets = $derived(quickShelfFacets(books));
-  const filteredEntries = $derived(browseShelf(entries, searchQuery, filters, sort));
+  const filteredEntries = $derived(browseShelf(entries, searchQuery, sort));
   const selectedBooks = $derived(
     filteredEntries.filter(({ book }) => selectedIds.has(book.id)).map(({ book }) => book),
   );
   const allFilteredSelected = $derived(filteredEntries.length > 0 && selectedBooks.length === filteredEntries.length);
   const singleBook = $derived(selectedBooks.length === 1 ? selectedBooks[0] : undefined);
   const favoriteLabel = $derived(selectedBooks.every((book) => book.favorite) ? "取消收藏" : "收藏");
-  const facetSummary = $derived(shelfFacetOptions(entries, searchQuery, filters));
-  const activeFilterCount = $derived(filterCount(filters));
 
   let statusTimer: ReturnType<typeof setTimeout> | null = null;
   function notify(msg: string) {
@@ -176,7 +169,6 @@
     }
     writeShelfSession({
       query: searchQuery,
-      filters,
       sort,
       layout,
       position: pos,
@@ -190,7 +182,6 @@
   async function restoreSessionAndFocus() {
     const saved = readShelfSession();
     searchQuery = saved.query;
-    filters = saved.filters;
     sort = saved.sort;
     layout = saved.layout;
     await tick();
@@ -291,16 +282,16 @@
     window.addEventListener("pageshow", onPageShow);
     const unregisterBack = registerBackHandler((source) => {
       if (!active) return false;
-      if (recentDrawerOpen && source === "back") {
-        recentDrawerOpen = false;
+      if (recentDrawerOpen) {
+        if (source === "escape") return false; // The modal receives the native cancel event.
+        recentDrawer?.dismiss();
         return true;
       }
       if (batchBusy) return true;
-      if (confirmState.open || editDialogOpen || filterPopoverOpen) {
+      if (confirmState.open || editDialogOpen) {
         if (source === "escape") return false; // Let Bits UI dismiss its own top layer.
         if (confirmState.open) confirmState.open = false;
-        else if (editDialogOpen) editDialogOpen = false;
-        else filterPopoverOpen = false;
+        else editDialogOpen = false;
         return true;
       }
       if (!selecting) {
@@ -311,7 +302,11 @@
         }
         return false;
       }
-      exitSelection(true);
+      if (selectionSearchOpen && (source === "back" || document.activeElement?.closest(".search-pill"))) {
+        closeSelectionSearch();
+      } else {
+        exitSelection(true);
+      }
       return true;
     });
 
@@ -417,6 +412,26 @@
     selectedIds = new Set(selectedBooks.map((book) => book.id));
   });
 
+  function closeSelectionSearch() {
+    searchToggle?.focus({ preventScroll: true });
+    selectionSearchOpen = false;
+  }
+
+  async function toggleSelectionSearch() {
+    if (selectionSearchOpen) {
+      closeSelectionSearch();
+    } else {
+      selectionSearchOpen = true;
+      await tick();
+      if (selecting && selectionSearchOpen) searchInput?.focus({ preventScroll: true });
+    }
+  }
+
+  function clearSearchFromInput() {
+    searchQuery = "";
+    searchInput?.focus({ preventScroll: true });
+  }
+
   function enterSelection(book?: LibraryBook, trigger?: HTMLElement) {
     if (!selecting) {
       selectionOrigin = trigger;
@@ -428,6 +443,7 @@
 
   function exitSelection(restoreFocus = false) {
     selecting = false;
+    selectionSearchOpen = false;
     onSelectingChange(false);
     selectedIds = new Set();
     const origin = selectionOrigin;
@@ -638,15 +654,6 @@
     }
   }
 
-  function toggleFilterFacet(key: Facet, value: string) {
-    filters = toggleFacet(filters, key, value);
-  }
-
-  function clearAllFilters() {
-    searchQuery = "";
-    filters = emptyFilters();
-  }
-
   function formatDateBadge(dateStr: string | null | undefined): string {
     if (!dateStr) return "";
     return dateStr.slice(5).replace("-", "/");
@@ -664,7 +671,7 @@
 <main
   class="library-shell"
   class:selecting
-  class:has-resume={!selecting && recentEntries.length > 0}
+  class:has-recent={recentEntries.length > 0}
   bind:this={pageEl}
   aria-label="书架"
   aria-busy={loading || batchBusy}
@@ -673,164 +680,108 @@
     <div class="drop-scrim glass-popover" role="status">松开鼠标，立即导入书籍至书架</div>
   {/if}
   <header class="shelf-header">
-    {#if selecting}
-      <div class="selection-header" role="toolbar" aria-label="批量选择">
-        <button type="button" class="pill-btn select-trigger" disabled={loading || batchBusy || filteredEntries.length === 0}
-          onclick={toggleSelectAll}>
-          <CheckSquare size={15} />{allFilteredSelected ? "取消全选" : "全选"}
-        </button>
-        <span class="selection-count tabular" aria-live="polite">已选 {selectedBooks.length} 册</span>
-        <button type="button" class="accent-btn select-trigger" aria-label="退出选择" disabled={batchBusy}
-          onclick={() => exitSelection(true)}>完成</button>
-      </div>
-    {:else}
+    <div class="shelf-tools" role={selecting ? "toolbar" : undefined} aria-label={selecting ? "批量选择" : undefined}>
       <div class="header-titles">
         <div class="shelf-title-group"><h1>书架</h1><span class="shelf-count tabular">{entries.length} 册</span></div>
-        <button type="button" class="accent-btn import-btn" onclick={handleImport}>
-          <Plus size={16} />
-          <span>导入</span>
-        </button>
-      </div>
-    {/if}
-
-    <div class="find-bar">
-      <div class="well-input search-pill">
-        <Search size={16} strokeWidth={1.8} class="search-icon" />
-        <input
-          type="search"
-          aria-label="搜索书名、作者、标签或系列"
-          placeholder="搜索藏书…"
-          bind:value={searchQuery}
-          bind:this={searchInput}
-        />
-        {#if searchQuery}
+        <div class="bar-controls">
           <button
             type="button"
-            class="clear-search"
-            aria-label="清空搜索"
-            onclick={() => (searchQuery = "")}
+            class="icon-btn shelf-layout-toggle"
+            aria-label={layout === "grid" ? "清单列表" : "封面网格"}
+            title={layout === "grid" ? "切换清单列表" : "切换封面网格"}
+            onclick={() => (layout = layout === "grid" ? "list" : "grid")}
           >
-            <X size={14} />
+            {#if layout === "grid"}<LayoutGrid size={17} />{:else}<List size={17} />{/if}
+          </button>
+
+          <button
+            type="button"
+            class="select-trigger"
+            class:icon-btn={!selecting}
+            class:accent-btn={selecting}
+            aria-label={selecting ? "退出选择" : "选择"}
+            title={selecting ? "完成选择" : "选择书籍"}
+            disabled={loading || batchBusy}
+            bind:this={selectionToggle}
+            onclick={() => selecting ? exitSelection(true) : enterSelection()}
+          >
+            {#if selecting}完成{:else}<SquareCheckBig size={18} />{/if}
+          </button>
+        </div>
+      </div>
+
+      <div class="find-bar">
+        <div class="well-input search-pill" class:search-open={searchOpen} class:has-query={Boolean(searchQuery.trim())}>
+          {#if selecting}
+            <button
+              type="button"
+              class="icon-btn search-toggle"
+              aria-label={searchOpen ? "收起搜索" : "展开搜索"}
+              aria-expanded={searchOpen}
+              aria-controls={searchFieldId}
+              title={searchOpen ? "收起搜索" : "展开搜索"}
+              bind:this={searchToggle}
+              onclick={toggleSelectionSearch}
+            >
+              {#if searchOpen}<ChevronLeft size={18} />{:else}<Search size={17} />{/if}
+            </button>
+          {:else}
+            <span class="search-mark" aria-hidden="true"><Search size={16} strokeWidth={1.8} /></span>
+          {/if}
+          <div class="search-field" id={searchFieldId} inert={!searchOpen}>
+            <input
+              type="search"
+              aria-label="搜索书名、作者、标签或系列"
+              placeholder="搜索藏书…"
+              bind:value={searchQuery}
+              bind:this={searchInput}
+            />
+            {#if searchQuery}
+              <button type="button" class="icon-btn clear-search" aria-label="清空搜索" onclick={clearSearchFromInput}>
+                <X size={14} />
+              </button>
+            {/if}
+          </div>
+        </div>
+
+        {#if selecting}
+          <div class="selection-scope">
+            <button type="button" class="pill-btn select-all"
+              disabled={loading || batchBusy || filteredEntries.length === 0}
+              onclick={toggleSelectAll}
+            >{allFilteredSelected ? "取消全选" : "全选"}</button>
+            <span class="selection-count tabular" role="status">已选 {selectedBooks.length} 册</span>
+          </div>
+        {:else}
+          <button type="button" class="accent-btn import-btn" onclick={handleImport}>
+            <Plus size={16} />
+            <span>导入</span>
           </button>
         {/if}
       </div>
-
-      <div class="bar-controls">
-        <button
-          type="button"
-          class="icon-btn shelf-layout-toggle"
-          aria-label={layout === "grid" ? "清单列表" : "封面网格"}
-          title={layout === "grid" ? "切换清单列表" : "切换封面网格"}
-          onclick={() => (layout = layout === "grid" ? "list" : "grid")}
-        >
-          {#if layout === "grid"}<List size={17} />{:else}<LayoutGrid size={17} />{/if}
-        </button>
-
-        <button
-          type="button"
-          class="pill-btn select-trigger"
-          class:active-accent={selecting}
-          aria-pressed={selecting}
-          disabled={loading || batchBusy}
-          bind:this={selectionToggle}
-          onclick={() => selecting ? exitSelection(true) : enterSelection()}
-        >
-          <span>{selecting ? "取消" : "选择"}</span>
-        </button>
-
-      </div>
     </div>
 
-    <div class="shelf-sort-row">
-      <div class="sort-strip" role="group" aria-label="书架排序" bind:this={sortStripEl}>
-        {#each primarySorts as [value, label, name] (value)}
-          <button
-            type="button"
-            class="sort-chip"
-            aria-label={name}
-            aria-pressed={sort === value}
-            onclick={() => (sort = value)}
-          >{label}</button>
-        {/each}
+    <div class="sort-strip" role="group" aria-label="书架排序" bind:this={sortStripEl}>
+      {#each shelfSorts as [field, label, forward, reverse] (field)}
+        {@const current = sort.field === field}
+        {@const descending = (field !== "title" && field !== "author") !== sort.reversed}
         <button
           type="button"
-          class="sort-chip favorite-toggle"
-          aria-pressed={filters.favorite}
-          onclick={() => (filters = { ...filters, favorite: !filters.favorite })}
-        >收藏</button>
-        <button type="button" class="sort-chip" aria-pressed={sort === "title-desc"} onclick={() => (sort = "title-desc")}>书名 Z–A</button>
-        {#if quickFacets.length > 0}
-          <div class="quick-facets" role="group" aria-label="常用分类">
-            {#each quickFacets as item (`${item.key}:${item.value}`)}
-              {@const active = filters[item.key].includes(item.value)}
-              <button type="button" class="quick-pill" aria-pressed={active}
-                onclick={() => toggleFilterFacet(item.key, item.value)}>{item.value}</button>
-            {/each}
-          </div>
-        {/if}
-      </div>
-      <Popover.Root bind:open={filterPopoverOpen}>
-        <Popover.Trigger class="icon-btn filter-trigger {activeFilterCount > 0 ? 'active-accent' : ''}" aria-label="筛选藏书">
-          <Filter size={15} />
-          <span class="filter-label" aria-hidden="true">筛选</span>
-          {#if activeFilterCount > 0}
-            <span class="count-badge tabular">{activeFilterCount}</span>
-          {/if}
-        </Popover.Trigger>
-        <Popover.Portal>
-          <Popover.Content sideOffset={10} align="end" class="glass-popover filter-popover">
-            <div class="filter-head">
-              <span class="filter-title">筛选藏书</span>
-              <span class="filter-matches tabular">匹配 {facetSummary.matches} 册</span>
-            </div>
-
-            <div class="filter-favorite-row">
-              <label class="switch-label" for="shelf-fav-switch">
-                <Heart size={15} />
-                <span>仅看收藏书籍</span>
-              </label>
-              <Switch.Root
-                id="shelf-fav-switch"
-                checked={filters.favorite}
-                onCheckedChange={(checked) => (filters = { ...filters, favorite: checked })}
-                class="atha-switch"
-              >
-                <Switch.Thumb class="atha-switch-thumb" />
-              </Switch.Root>
-            </div>
-
-            {#each facetSummary.groups as group (group.key)}
-              {#if group.options.length > 0}
-                <div class="facet-group">
-                  <div class="facet-label">{shelfFacets[group.key]}</div>
-                  <div class="facet-pills">
-                    {#each group.options as option (option.value)}
-                      {@const selected = filters[group.key].includes(option.value)}
-                      <button
-                        type="button"
-                        class="facet-pill"
-                        class:selected
-                        onclick={() => toggleFilterFacet(group.key, option.value)}
-                      >
-                        <span>{facetLabel(group.key, option.value)}</span>
-                        <span class="facet-count tabular">{option.count}</span>
-                      </button>
-                    {/each}
-                  </div>
-                </div>
-              {/if}
-            {/each}
-
-            {#if activeFilterCount > 0}
-              <div class="filter-footer">
-                <button type="button" class="pill-btn" onclick={clearAllFilters}>
-                  清除全部条件
-                </button>
-              </div>
-            {/if}
-          </Popover.Content>
-        </Popover.Portal>
-      </Popover.Root>
+          class="sort-option"
+          aria-pressed={current}
+          aria-describedby={current ? sortDirectionId : undefined}
+          title={current ? (sort.reversed ? reverse : forward) : undefined}
+          onclick={() => (sort = chooseShelfSort(sort, field))}
+        >
+          {label}
+          <span class="sort-arrow" aria-hidden="true">
+            {#if descending}<ArrowDown size={13} strokeWidth={2} />{:else}<ArrowUp size={13} strokeWidth={2} />{/if}
+          </span>
+        </button>
+      {/each}
+      <span id={sortDirectionId} class="sort-direction" role="status">
+        {sortDirection}
+      </span>
     </div>
   </header>
 
@@ -867,37 +818,12 @@
     </div>
   {/if}
 
-  {#if activeFilterCount > 0 || searchQuery.trim()}
-    <div class="active-conditions" aria-label="已选条件">
-      {#if searchQuery.trim()}
-        <button type="button" class="condition-chip" onclick={() => (searchQuery = "")}>
-          <span>搜索：{searchQuery.trim()}</span>
-          <X size={13} />
-        </button>
-      {/if}
-      {#if filters.favorite}
-        <button
-          type="button"
-          class="condition-chip"
-          onclick={() => (filters = { ...filters, favorite: false })}
-        >
-          <span>仅看收藏</span>
-          <X size={13} />
-        </button>
-      {/if}
-      {#each facetKeys as key (key)}
-        {#each filters[key] as val (val)}
-          <button
-            type="button"
-            class="condition-chip"
-            onclick={() => toggleFilterFacet(key, val)}
-          >
-            <span>{shelfFacets[key]}：{facetLabel(key, val)}</span>
-            <X size={13} />
-          </button>
-        {/each}
-      {/each}
-      <button type="button" class="clear-all-link" onclick={clearAllFilters}>重置全部</button>
+  {#if searchQuery.trim()}
+    <div class="search-feedback">
+      <button type="button" class="search-chip" onclick={() => (searchQuery = "")}>
+        <span>搜索：{searchQuery.trim()}</span>
+        <X size={13} />
+      </button>
     </div>
   {/if}
 
@@ -906,23 +832,21 @@
   {/if}
 
   {#if !selecting && recentEntries.length}
-    <ContinueReadingDock
+    <RecentReadingDrawer
+      bind:this={recentDrawer}
       entries={recentEntries}
-      collapsed={uiPrefs.state.shelfDockCollapsed}
-      compact={Boolean(searchQuery.trim()) || activeFilterCount > 0}
       bind:open={recentDrawerOpen}
       bind:scrollX={recentScroll}
       {coverRevision}
       {pendingCoverSource}
       onRead={(entry, trigger) => void handleOpenBook(entry, "recent", trigger)}
-      onCollapse={(collapsed) => uiPrefs.update({ shelfDockCollapsed: collapsed })}
     />
   {/if}
 
   <section class="shelf-section" aria-label="全部藏书">
-    {#if searchQuery.trim() || activeFilterCount > 0}
+    {#if searchQuery.trim()}
       <div class="section-head">
-        <h2>{searchQuery.trim() ? "搜索结果" : filters.favorite && activeFilterCount === 1 ? "我的收藏" : "筛选结果"}</h2>
+        <h2>搜索结果</h2>
         <span class="section-hint tabular">{filteredEntries.length} / {entries.length} 册</span>
       </div>
     {/if}
@@ -936,8 +860,12 @@
       </div>
     {:else if filteredEntries.length === 0}
       <div class="empty-shelf">
-        <p>没有符合当前条件的书籍。</p>
-        <button type="button" class="pill-btn" onclick={clearAllFilters}>显示全部藏书</button>
+        {#if searchQuery.trim()}
+          <p>没有符合当前条件的书籍。</p>
+          <button type="button" class="pill-btn" onclick={() => (searchQuery = "")}>显示全部藏书</button>
+        {:else}
+          <p>书架还没有藏书。</p>
+        {/if}
       </div>
     {:else if layout === "grid"}
       <div
@@ -946,6 +874,9 @@
         style:--shelf-mobile-cols={uiPrefs.state.shelfMobileColumns}
       >
         {#each filteredEntries as entry, idx (entry.book.id)}
+          {@const percent = entry.fact?.percent ?? null}
+          {@const coverStatus = [entry.book.favorite && "已收藏", percent !== null && percent > 0 && `阅读进度 ${percent}%`].filter(Boolean).join("，")}
+          {@const coverStatusId = `shelf-cover-status-${entry.book.id}`}
           <article class="book-card">
             <div class="book-cover-hit">
               <button
@@ -956,6 +887,8 @@
                 data-shelf-area="catalog"
                 data-shelf-open={entry.book.id}
                 data-book-id={entry.book.id}
+                aria-label={entry.book.title}
+                aria-describedby={coverStatus ? coverStatusId : undefined}
                 title={entry.book.title}
                 onclick={(e) => handleCatalogClick(entry, e)}
                 onpointerdown={(e) => startBookHold(entry.book, e)}
@@ -965,10 +898,11 @@
                 <BookCover
                   book={entry.book}
                   index={idx}
-                  percent={entry.fact?.percent ?? null}
+                  {percent}
                   showFavorite={!uiPrefs.state.shelfShowMeta}
                   coverRevision={coverRevision[entry.book.id] ?? 0}
                 />
+                {#if coverStatus}<span id={coverStatusId} hidden>{coverStatus}</span>{/if}
                 {#if selecting}
                   <span class="book-selection-mark" aria-hidden="true">
                     {#if selectedIds.has(entry.book.id)}<Check size={16} strokeWidth={2.5} />{/if}
@@ -1063,7 +997,7 @@
           >
             <Dialog.Title class="dialog-heading">编辑分类 · {editBook.title}</Dialog.Title>
             <Dialog.Description class="dialog-sub">
-              每行填写一个条目，保存后即可在书架筛选条件中使用。
+              每行填写一个条目。书架搜索可以找到这些信息。
             </Dialog.Description>
             <form class="edit-form" onsubmit={saveEditDialog}>
               <div class="edit-switch-row">
@@ -1136,18 +1070,19 @@
     pointer-events: none;
   }
 
-  .shelf-header {
+  .shelf-header,
+  .shelf-tools {
     display: flex;
     flex-direction: column;
     gap: 12px;
-    margin-bottom: 18px;
   }
+
+  .shelf-header { margin-bottom: 18px; }
 
   .library-shell.selecting .shelf-header {
     position: sticky;
     top: var(--safe-area-top);
     z-index: 30;
-    padding-block: 6px;
     background: var(--bg-canvas);
   }
 
@@ -1174,71 +1109,108 @@
   }
 
   .search-pill {
-    flex: 1;
+    /* Animate only the free space on this row; the following rows never reflow vertically. */
+    flex: 0 0 44px;
     min-width: 0;
     display: flex;
     align-items: center;
-    gap: 10px;
     height: 44px;
-    padding: 0 12px;
   }
+
+  .search-pill.search-open { flex-grow: 1; }
 
   .search-pill:focus-within {
     background: var(--bg-well-hover);
     box-shadow: none;
   }
 
-  .search-pill input:focus-visible {
-    outline-offset: 2px;
-  }
-
-  .search-pill :global(.search-icon) {
-    color: var(--ink-muted);
-    flex: none;
-  }
-
-  .search-pill input {
-    width: 100%;
-    min-width: 0;
-    font-size: 14px;
-  }
-
-  .search-pill input::placeholder {
-    color: var(--ink-muted);
-  }
-
+  .search-mark,
+  .search-toggle,
   .clear-search {
-    width: 24px;
-    height: 24px;
-    border-radius: 999px;
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    color: var(--ink-muted);
+    flex: 0 0 44px;
+    height: 44px;
+    color: var(--ink-secondary);
   }
 
-  .clear-search:hover {
-    background: var(--bg-well-hover);
-    color: var(--ink-primary);
+  .search-toggle:focus-visible,
+  .clear-search:focus-visible {
+    outline-offset: -3px;
   }
 
-  .bar-controls {
+  .search-pill:has(input:focus-visible) :is(.search-mark, .search-toggle),
+  .search-pill.has-query:not(.search-open) .search-toggle {
+    border-radius: var(--radius-pill);
+    background: var(--accent-soft);
+    color: var(--accent);
+  }
+
+  .search-field {
+    display: flex;
+    align-items: center;
+    flex: 1;
+    min-width: 0;
+    opacity: 0;
+    overflow: hidden;
+  }
+
+  .search-open .search-field { opacity: 1; }
+
+  .search-field input {
+    flex: 1;
+    min-width: 0;
+    height: 44px;
+    padding: 0 8px 0 0;
+    font-size: 14px;
+  }
+
+  .search-field input::placeholder { color: var(--ink-muted); }
+  .search-field input::-webkit-search-cancel-button { appearance: none; }
+  .search-field input:focus-visible { outline: none; }
+
+  @media (forced-colors: active) {
+    .search-field input:focus-visible { outline: 2px solid Highlight; outline-offset: -3px; }
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .search-pill {
+      transition: flex-grow 180ms var(--ease-smooth), background-color 180ms var(--ease-smooth);
+    }
+    .search-field { transition: opacity 150ms var(--ease-smooth); }
+  }
+
+  .bar-controls,
+  .selection-scope {
     display: flex;
     flex: none;
     align-items: center;
-    gap: 6px;
+    gap: 8px;
   }
+
+  .selection-scope { white-space: nowrap; }
 
   .shelf-layout-toggle,
   .select-trigger,
+  .select-all,
   .import-btn {
     min-width: 44px;
     min-height: 44px;
   }
 
-  .shelf-layout-toggle {
+  .shelf-layout-toggle,
+  .select-trigger.icon-btn {
     background: var(--bg-well);
   }
+
+  .shelf-layout-toggle:hover:not(:disabled),
+  .select-trigger.icon-btn:hover:not(:disabled) {
+    background: var(--bg-well-hover);
+  }
+
+  .select-trigger { padding-inline: 8px; }
+  .select-all { padding-inline: 10px; }
 
   .shelf-title-group {
     display: flex;
@@ -1251,126 +1223,69 @@
     color: var(--ink-secondary);
   }
 
-  .selection-header {
-    display: grid;
-    grid-template-columns: 1fr auto 1fr;
-    align-items: center;
-    gap: 8px;
-  }
-
-  .selection-header button:first-child { justify-self: start; }
-  .selection-header button:last-child { justify-self: end; }
-
-  .shelf-sort-row {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-  }
-
   .sort-strip {
-    flex: 1;
     display: flex;
     align-items: center;
-    gap: 12px;
+    gap: 4px;
     min-width: 0;
     overflow-x: auto;
-    padding: 2px 2px 4px;
-    scroll-snap-type: x proximity;
+    padding: 1px 2px 2px;
+    scroll-padding-inline: 2px;
     scrollbar-width: none;
+    border-bottom: 1px solid var(--bg-well-active);
   }
 
-  .sort-chip {
+  .sort-option {
+    position: relative;
     display: inline-flex;
+    justify-content: center;
     align-items: center;
-    gap: 5px;
+    gap: 4px;
     flex: none;
-    min-height: 44px;
-    padding: 0 4px;
-    border-radius: var(--radius-pill);
-    color: var(--ink-secondary);
-    font-size: 14px;
-    white-space: nowrap;
-    scroll-snap-align: start;
-  }
-
-  .sort-chip:hover { color: var(--ink-primary); }
-  .sort-chip[aria-pressed="true"] {
-    color: var(--accent);
-    font-weight: 600;
-    text-decoration: underline;
-    text-underline-offset: 7px;
-  }
-
-  .shelf-sort-row :global(.filter-trigger) {
-    display: inline-flex;
-    align-items: center;
-    flex: none;
-    gap: 5px;
     min-width: 44px;
     min-height: 44px;
-    width: auto;
-    padding-inline: 10px;
-    border-radius: var(--radius-pill);
-    background: var(--bg-well);
-    font-size: 14px;
-    white-space: nowrap;
-  }
-
-  .shelf-sort-row :global(.filter-trigger.active-accent) {
-    background: var(--accent-soft);
-    color: var(--accent);
-  }
-
-  .quick-facets {
-    display: flex;
-    flex: none;
-    gap: 6px;
-    padding-inline-start: 12px;
-    border-inline-start: 1px solid var(--bg-well-active);
-  }
-
-  .quick-pill {
-    min-height: 44px;
-    padding-inline: 12px;
-    border-radius: var(--radius-pill);
-    background: var(--bg-well);
+    padding-inline: 8px;
+    border-radius: var(--radius-xs);
     color: var(--ink-secondary);
-    font-size: 13px;
+    font-size: 14px;
+    font-weight: 550;
     white-space: nowrap;
-    scroll-snap-align: start;
   }
 
-  .quick-pill[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); }
+  .sort-option:hover { color: var(--ink-primary); }
+  .sort-option:focus-visible { outline-offset: -2px; }
+  .sort-option[aria-pressed="true"] { color: var(--accent); }
 
-  :global(.pill-btn.active-accent) {
-    background: var(--accent-soft);
-    color: var(--accent);
+  .sort-option[aria-pressed="true"]::after {
+    content: "";
+    position: absolute;
+    inset: auto 8px 1px;
+    height: 2px;
+    border-radius: var(--radius-pill);
+    background: currentColor;
   }
 
-  .count-badge {
+  .sort-arrow {
     display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    min-width: 18px;
-    height: 18px;
-    padding: 0 5px;
-    border-radius: 999px;
-    background: var(--accent);
-    color: var(--accent-ink);
-    font-size: 11px;
-    font-weight: 600;
+    visibility: hidden;
   }
 
+  .sort-option[aria-pressed="true"] .sort-arrow { visibility: visible; }
 
-  .active-conditions {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 8px;
+  .sort-direction {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .search-feedback {
     margin-bottom: 20px;
   }
 
-  .condition-chip {
+  .search-chip {
     display: inline-flex;
     align-items: center;
     gap: 6px;
@@ -1381,17 +1296,6 @@
     color: var(--accent);
     font-size: 12.5px;
     font-weight: 500;
-  }
-
-  .clear-all-link {
-    font-size: 12.5px;
-    color: var(--ink-secondary);
-    padding: 4px 8px;
-    border-radius: var(--radius-pill);
-  }
-
-  .clear-all-link:hover {
-    background: var(--bg-well);
   }
 
   .shelf-section {
@@ -1446,10 +1350,11 @@
   }
 
   .book-open-trigger {
-    display: block;
+    display: grid;
+    align-content: start;
     width: 100%;
+    min-height: 44px;
     text-align: left;
-    border-radius: 10px;
     transition: transform 240ms var(--ease-spring);
   }
 
@@ -1496,14 +1401,12 @@
   }
 
   .book-title {
-    font-size: 13.5px;
+    font-size: 13px;
     font-weight: 600;
     line-height: 1.38;
-    display: -webkit-box;
-    line-clamp: 2;
-    -webkit-line-clamp: 2;
-    -webkit-box-orient: vertical;
+    white-space: nowrap;
     overflow: hidden;
+    text-overflow: ellipsis;
   }
 
   .book-author {
@@ -1546,6 +1449,7 @@
     min-width: 0;
     display: flex;
     align-items: center;
+    min-height: 44px;
     gap: 16px;
     text-align: left;
   }
@@ -1629,7 +1533,11 @@
     background: var(--bg-glass-strong);
   }
 
-  .selection-count { font-weight: 600; white-space: nowrap; }
+  .selection-count {
+    color: var(--ink-secondary);
+    font-size: 13px;
+    font-weight: 600;
+  }
 
   .selection-hint {
     padding: 0 8px;
@@ -1666,52 +1574,6 @@
     color: var(--danger);
   }
 
-  /* Filter & Select Popovers (portal-rendered) */
-  :global(.filter-popover) {
-    z-index: 65;
-    width: min(calc(100vw - 32px), 380px);
-    max-height: 70vh;
-    overflow-y: auto;
-    padding: 18px;
-    border-radius: var(--radius-lg);
-    display: flex;
-    flex-direction: column;
-    gap: 16px;
-  }
-
-  .filter-head {
-    display: flex;
-    justify-content: space-between;
-    align-items: baseline;
-  }
-
-  .filter-title {
-    font-size: 15px;
-    font-weight: 600;
-  }
-
-  .filter-matches {
-    font-size: 12px;
-    color: var(--ink-muted);
-  }
-
-  .filter-favorite-row {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    padding: 10px 14px;
-    border-radius: var(--radius-md);
-    background: var(--bg-well);
-  }
-
-  .switch-label {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    font-size: 13.5px;
-    font-weight: 500;
-  }
-
   :global(.atha-switch) {
     position: relative;
     width: 42px;
@@ -1738,55 +1600,6 @@
 
   :global(.atha-switch[data-state="checked"] .atha-switch-thumb) {
     transform: translateX(18px);
-  }
-
-  .facet-group {
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-  }
-
-  .facet-label {
-    font-size: 12px;
-    font-weight: 600;
-    color: var(--ink-muted);
-  }
-
-  .facet-pills {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 6px;
-  }
-
-  .facet-pill {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    height: 30px;
-    padding: 0 11px;
-    border-radius: var(--radius-pill);
-    background: var(--bg-well);
-    color: var(--ink-secondary);
-    font-size: 12.5px;
-  }
-
-  .facet-pill:hover {
-    background: var(--bg-well-hover);
-  }
-
-  .facet-pill.selected {
-    background: var(--accent);
-    color: var(--accent-ink);
-  }
-
-  .facet-count {
-    font-size: 11px;
-    opacity: 0.72;
-  }
-
-  .filter-footer {
-    display: flex;
-    justify-content: flex-end;
   }
 
   .edit-dialog {
@@ -1858,35 +1671,20 @@
 
   @media (max-width: 899px) {
     .library-shell {
-      padding: 14px 16px 104px;
+      padding: 14px 16px var(--shell-mobile-content-tail);
     }
 
     .shelf-section { margin-top: 14px; }
-    .sort-strip { gap: 8px; }
-    .filter-label { display: none; }
-    .shelf-sort-row :global(.filter-trigger) { position: relative; }
-    .shelf-sort-row .count-badge {
-      position: absolute;
-      inset: 2px 2px auto auto;
-      height: 15px;
-      min-width: 15px;
-      padding: 0 2px;
-      font-size: 10px;
-    }
+    .sort-strip { gap: 3px; }
+    .sort-option { gap: 3px; padding-inline: 6px; }
 
     .header-titles h1 {
       font-size: 26px;
     }
 
-    .select-trigger { padding: 0 10px; }
-
     .book-grid {
       grid-template-columns: repeat(var(--shelf-mobile-cols), minmax(0, 1fr));
       gap: 18px 12px;
-    }
-
-    .library-shell.selecting {
-      padding-bottom: calc(96px + var(--safe-area-bottom));
     }
 
     .shelf-actions {
@@ -1911,8 +1709,8 @@
       background: var(--bg-well);
     }
 
-    .library-shell.has-resume {
-      padding-bottom: 164px;
+    .library-shell.has-recent {
+      padding-bottom: calc(var(--shell-mobile-content-tail) + var(--shelf-recent-fab-offset));
     }
   }
 </style>

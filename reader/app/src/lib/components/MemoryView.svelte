@@ -597,7 +597,7 @@
 
   @media (max-width: 899px) {
     .memory-shell {
-      padding: 22px 16px 104px;
+      padding: 22px 16px var(--shell-mobile-content-tail);
     }
 
     .memory-header h1 {

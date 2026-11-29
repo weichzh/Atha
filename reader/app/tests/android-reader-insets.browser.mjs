@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
-import { readFile } from "node:fs/promises";
+import { mkdir, readFile } from "node:fs/promises";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const require = createRequire(import.meta.url);
@@ -25,7 +26,7 @@ async function run() {
   page = await browser.newPage({
     viewport: { width: 390, height: 844 },
     deviceScaleFactor: 2,
-    hasTouch: selectionCopyOnly,
+    hasTouch: true,
     userAgent: selectionCopyOnly ? "Atha Android browser test" : undefined,
     reducedMotion: "reduce",
   });
@@ -57,7 +58,14 @@ async function run() {
       <aside id="note-text">不换页的脚注正文</aside>`),
   }));
 
-  const safe = { top: 96, right: 36, bottom: 48, left: 24, imeVisible: false };
+  const portrait = { width: 390, height: 844 };
+  const landscape = { width: 740, height: 328 };
+  const hostBounds = ({ width, height }) => ({ hostWidth: width * 2, hostHeight: height * 2 });
+  const safe = { top: 96, right: 36, bottom: 48, left: 24, imeVisible: false, ...hostBounds(portrait) };
+  const resize = async (viewport) => {
+    await page.setViewportSize(viewport);
+    await page.evaluate(() => new Promise(requestAnimationFrame));
+  };
   const send = (payload) => page.evaluate((data) => {
     window.AthaSystemBars.onmessage({ data });
   }, JSON.stringify(payload));
@@ -70,8 +78,40 @@ async function run() {
   const withinSafeArea = async (selector) => {
     await page.locator(selector).waitFor();
     const box = await page.locator(selector).boundingBox();
+    const { width, height } = page.viewportSize();
     assert.ok(box && box.y >= 48 && box.x >= 12 &&
-      box.x + box.width <= 390 - 18 && box.y + box.height <= 844 - 24, `${selector}: ${JSON.stringify(box)}`);
+      box.x + box.width <= width - 18 && box.y + box.height <= height - 24, `${selector}: ${JSON.stringify(box)}`);
+  };
+  const navShell = page.locator(".nav-shell");
+  const nav = page.getByRole("navigation", { name: "主导航" });
+  const fab = page.getByRole("button", { name: "展开最近在读" });
+  const checkMobileDock = async () => {
+    await withinSafeArea(".nav-shell");
+    for (const n of [1, 2, 3]) await withinSafeArea(`.nav-shell .nav-item:nth-child(${n})`);
+    const box = await navShell.boundingBox();
+    assert.equal(page.viewportSize().height - 24 - box.y - box.height, 10, "safe bottom gap");
+    assert.ok(box.x > 12 && box.x + box.width < page.viewportSize().width - 18, "the island also floats clear of both side insets");
+    const targets = await nav.getByRole("tab").evaluateAll(items => items.map(item => {
+      const { x, y, width, height } = item.getBoundingClientRect();
+      const hit = document.elementFromPoint(x + width / 2, y + height / 2);
+      return width >= 44 && height >= 44 && item.contains(hit);
+    }));
+    assert.deepEqual(targets, [true, true, true], "each tab must present a reachable touch target");
+    await withinSafeArea("[data-shelf-recent-return]");
+    const fabBox = await fab.boundingBox();
+    assert.deepEqual([fabBox.width, fabBox.height, box.y - fabBox.y - fabBox.height], [56, 56, 12]);
+    return { nav: box, fab: fabBox };
+  };
+  const checkHiddenDock = async () => {
+    assert.equal(await nav.count(), 0, "hidden navigation must leave the accessibility tree");
+    assert.equal(await fab.count(), 0, "recent FAB must not move over compact search results");
+    assert.equal(await page.locator(".library-shell").evaluate(el => getComputedStyle(el).paddingBottom), "20px");
+  };
+  const capture = async (name) => {
+    const dir = process.env.ATHA_NAV_SCREENSHOT_DIR;
+    if (!dir) return;
+    await mkdir(dir, { recursive: true });
+    await page.screenshot({ path: join(dir, name + ".png"), animations: "disabled", scale: "css" });
   };
   const openBook = async () => {
     const book = page.locator('[data-shelf-area="catalog"]').first();
@@ -198,29 +238,103 @@ async function run() {
   }
   await send({ ...safe, left: -2 });
   await withinSafeArea(".search-pill");
-  await withinSafeArea(".nav-shell");
-  await withinSafeArea(".resume-dock");
-  const dock = await page.locator(".resume-dock").boundingBox();
-  const nav = await page.locator(".nav-shell").boundingBox();
-  assert.ok(dock.y + dock.height <= nav.y, "recent reading must stay above navigation");
-  await page.getByRole("button", { name: "展开最近在读" }).click();
+  const initialDock = await checkMobileDock();
+  await capture("shelf-390");
+  await fab.click();
   await withinSafeArea(".recent-drawer .drawer-head");
   assert.equal(await page.evaluate(() => window.__athaHandleBack()), true);
   await page.getByRole("dialog", { name: "最近在读" }).waitFor({ state: "hidden" });
   await page.getByRole("button", { name: "选择", exact: true }).click();
-  await withinSafeArea(".shelf-actions");
+  await withinSafeArea(".shelf-actions .selection-hint");
+  assert.equal(await page.locator("[data-shelf-recent-return]").count(), 0);
   assert.equal(await page.evaluate(() => window.__athaHandleBack()), true);
   await page.locator(".shelf-actions").waitFor({ state: "hidden" });
   const shelfSearch = page.getByRole("searchbox");
   await shelfSearch.fill("阅读");
+  assert.equal(await nav.isVisible(), true, "focus alone (e.g. hardware keyboard) must not hide navigation");
+  // Native margin and bridge delivery can reach the page in either order.
+  await page.setViewportSize({ width: 390, height: 488 });
+  await page.evaluate(() => new Promise(requestAnimationFrame));
+  const resizedNav = await navShell.boundingBox();
+  assert.equal(resizedNav, null, `navigation must not jump above the keyboard before the bridge message: ${JSON.stringify(resizedNav)}`);
+  await checkHiddenDock();
   await send({ ...safe, bottom: 0, imeVisible: true });
+  assert.equal(await shelfSearch.evaluate(el => el.getBoundingClientRect().bottom < window.innerHeight &&
+    document.elementFromPoint(el.getBoundingClientRect().left + 4, el.getBoundingClientRect().top + 4) === el), true);
   assert.equal(await shelfSearch.evaluate((el) => el.matches(":focus")), true);
+  await capture("shelf-390-ime");
   await send(safe);
   assert.equal(await shelfSearch.evaluate((el) => el.matches(":focus")), false);
+  assert.equal(await navShell.boundingBox(), null, "IME false before resize must not expose the nav on the keyboard edge");
+  await page.setViewportSize({ width: 390, height: 844 });
+  assert.deepEqual(await checkMobileDock(), initialDock);
   assert.equal(await shelfSearch.inputValue(), "阅读");
   await shelfSearch.fill("");
   await send(safe);
   assert.equal(await shelfSearch.evaluate((el) => el.matches(":focus")), true, "stable IME state must not blur");
+
+  const dockRegressions = [];
+  const expectDock = async (phase, visible) => {
+    const observed = [await nav.isVisible(), await fab.isVisible()];
+    if (observed.some(value => value !== visible)) dockRegressions.push({ phase, visible, observed });
+  };
+  for (const phases of [
+    ["short", "dismiss", "host", "full"],
+    ["host", "short", "full", "dismiss"],
+    ["short", "full", "dismiss", "host"],
+  ]) {
+    let host = portrait;
+    let imeVisible = true;
+    const publish = () => send({ ...safe, ...hostBounds(host), imeVisible, bottom: imeVisible ? 0 : safe.bottom });
+    await shelfSearch.fill("阅读");
+    await resize({ ...portrait, height: 488 });
+    await publish();
+    for (const phase of phases) {
+      if (phase === "short") await resize({ ...landscape, height: 202 });
+      if (phase === "full") await resize(landscape);
+      if (phase === "host" || phase === "dismiss") {
+        if (phase === "host") host = landscape;
+        else imeVisible = false;
+        await publish();
+      }
+      await expectDock(`${phases.join(" → ")}: ${phase}`, phase === phases.at(-1));
+    }
+    assert.equal(await shelfSearch.evaluate(el => el.matches(":focus")), false, "native dismissal still blurs search");
+    assert.equal(await shelfSearch.inputValue(), "阅读");
+    await resize(portrait);
+    await send(safe);
+  }
+
+  for (const falseEcho of [false, true]) {
+    const shortenedWindow = { ...portrait, height: 750 };
+    const shortHost = { ...safe, ...hostBounds(shortenedWindow) };
+    await shelfSearch.fill("阅读");
+    await resize(shortenedWindow);
+    await expectDock(`unconfirmed resize, false echo ${falseEcho}: pending`, false);
+    if (falseEcho) await send(safe); // stale host bounds, no true/false edge
+    assert.equal(await shelfSearch.evaluate(el => el.matches(":focus")), true, "an idle false does not blur search");
+    await shelfSearch.blur();
+    await expectDock(`unconfirmed resize, false echo ${falseEcho}: blur`, true);
+    assert.equal(await shelfSearch.inputValue(), "阅读");
+    await shelfSearch.focus();
+    await expectDock(`unconfirmed resize, false echo ${falseEcho}: refocus at new height`, true);
+    await send(shortHost);
+    await resize({ ...portrait, height: 749 });
+    await expectDock(`unconfirmed resize, false echo ${falseEcho}: next keyboard before its true`, false);
+    await resize({ ...portrait, height: 475 });
+    await send({ ...shortHost, bottom: 0, imeVisible: true });
+    await send(shortHost);
+    await expectDock(`unconfirmed resize, false echo ${falseEcho}: next keyboard before layout recovery`, false);
+    await resize({ ...portrait, height: 749 });
+    await expectDock(`unconfirmed resize, false echo ${falseEcho}: layout is still one pixel short`, false);
+    await resize(shortenedWindow);
+    await expectDock(`unconfirmed resize, false echo ${falseEcho}: next keyboard restored to 750`, true);
+    await resize(portrait);
+    await send(safe);
+  }
+  assert.deepEqual(dockRegressions, [], "rotation and hardware resize must not misidentify a full viewport");
+  assert.equal(await page.evaluate(() => window.__athaHandleBack()), true);
+  assert.equal(await shelfSearch.inputValue(), "", "a subsequent app Back clears the preserved query");
 
   const book = await openBook();
   const frame = await page.locator(".reader-frame").boundingBox();
@@ -302,8 +416,91 @@ async function run() {
   await book.waitFor();
   await page.waitForFunction(() => document.activeElement?.matches('[data-shelf-area="catalog"]'));
   await waitForMode("bars:visible");
+  for (const viewport of [{ width: 320, height: 640 }, landscape]) {
+    await page.setViewportSize(viewport);
+    const fullHost = { ...safe, ...hostBounds(viewport) };
+    await send(fullHost);
+    const fullDock = await checkMobileDock();
+    await capture(`shelf-${viewport.width}x${viewport.height}`);
+    if (viewport.width === 320) {
+      await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+      const lastBook = await page.locator(".book-card").last().boundingBox();
+      assert.ok(lastBook.y + lastBook.height < fullDock.fab.y, "the last row can scroll clear of both floating controls");
+      await page.evaluate(() => window.scrollTo(0, 0));
+    }
+    await shelfSearch.fill("阅读");
+    // The opposite ordering: visibility arrives before the first resize, and
+    // the viewport is restored before the bridge confirms dismissal.
+    await send({ ...fullHost, bottom: 0, imeVisible: true });
+    await checkHiddenDock();
+    await page.setViewportSize({ ...viewport, height: viewport.height - 128 });
+    await checkHiddenDock();
+    assert.equal(await shelfSearch.evaluate(el =>
+      el.matches(":focus") && el.getBoundingClientRect().bottom < window.innerHeight), true);
+    await page.setViewportSize(viewport);
+    await checkHiddenDock();
+    await send(fullHost);
+    assert.deepEqual(await checkMobileDock(), fullDock);
+    assert.equal(await shelfSearch.inputValue(), "阅读");
+    await shelfSearch.fill("");
+  }
+  await nav.getByRole("tab", { name: "书架" }).focus();
+  await page.keyboard.press("Tab");
+  const memory = nav.getByRole("tab", { name: "阅读记忆" });
+  assert.equal(await memory.evaluate(el => el.matches(":focus-visible") &&
+    getComputedStyle(el).outlineStyle === "solid"), true);
+  await page.keyboard.press("Enter");
+  assert.equal(await memory.getAttribute("aria-selected"), "true");
+  const settings = nav.getByRole("tab", { name: "设置" });
+  await settings.tap();
+  assert.equal(await settings.getAttribute("aria-selected"), "true");
+  assert.equal(await page.evaluate(() => window.__athaHandleBack()), true);
+  assert.equal(await nav.getByRole("tab", { name: "书架" }).getAttribute("aria-selected"), "true");
+
+  await page.setViewportSize({ width: 1280, height: 820 });
+  const rail = await navShell.boundingBox();
+  assert.ok(rail.x === 32 && rail.y === 72 && rail.width === 196 && rail.height > rail.width, "wide sidebar geometry stays unchanged");
+  if (process.env.ATHA_NAV_SCREENSHOT_DIR) {
+    await send({ ...safe, ...hostBounds(page.viewportSize()), top: 0, right: 0, bottom: 0, left: 0 });
+    await capture("shelf-1280");
+    await send(safe);
+  }
+  await settings.click();
+  assert.equal(await settings.getAttribute("aria-selected"), "true");
+  assert.equal(await page.evaluate(() => window.__athaHandleBack()), true);
+  assert.equal(await nav.getByRole("tab", { name: "书架" }).getAttribute("aria-selected"), "true");
+  if (process.env.ATHA_NAV_SCREENSHOT_DIR) {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.evaluate(() => { document.documentElement.dataset.appTheme = "dark"; });
+    await capture("shelf-390-dark");
+  }
+
+  const fallback = await browser.newPage({
+    viewport: { width: 360, height: 760 },
+    userAgent: "Atha Android browser test",
+  });
+  await fallback.goto(url);
+  const fallbackNav = fallback.getByRole("navigation", { name: "主导航" });
+  const fallbackSearch = fallback.getByRole("searchbox");
+  await fallbackSearch.fill("阅读");
+  await fallbackNav.waitFor();
+  await fallback.setViewportSize({ width: 360, height: 440 });
+  await fallbackNav.waitFor({ state: "hidden" });
+  await fallback.setViewportSize({ width: 360, height: 760 });
+  await fallbackNav.waitFor();
+  assert.equal(await fallbackSearch.evaluate(el => el.matches(":focus")), true, "without a bridge, the dock guard must not synthesize a blur");
+  await fallback.setViewportSize({ width: 360, height: 690 });
+  await fallbackNav.waitFor({ state: "hidden" });
+  await fallbackSearch.blur();
+  await fallbackNav.waitFor();
+  await fallbackSearch.focus();
+  await fallback.setViewportSize({ width: 360, height: 420 });
+  await fallbackNav.waitFor({ state: "hidden" });
+  await fallback.setViewportSize({ width: 360, height: 690 });
+  await fallbackNav.waitFor();
+  await fallback.close();
   assert.deepEqual(errors, []);
-  console.log("Android system bars bridge, IME, selection, footnote and same-document return passed (Chromium mock).");
+  console.log("Android insets, floating nav/FAB, IME ordering and bridge-free resize fallback, selection, footnote and same-document return passed (Chromium mock).");
 }
 
 try {

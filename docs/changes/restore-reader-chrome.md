@@ -66,4 +66,4 @@ V2 布局候选在 GNOME Wayland／WebKitGTK 跑通书架整理、阅读控件�
 
 进度条修正在 Chromium 上验证：填充量变化时轨道和填充层的布局宽度不变，完成时填满轨道；开启减少动态时直接显示目标比例。
 
-主线既有的「进度」排序仍使用添加时间排序；本轮保留入口，不修改排序算法。Android 真机与 Windows WebView2 未在本轮操作。
+恢复 V2 的候选未修改原来的排序算法；进度与添加时间混用和旧筛选由[书架五项双向排序](shelf-bidirectional-sort.md)单独处理。Android 真机与 Windows WebView2 未在本轮操作。
