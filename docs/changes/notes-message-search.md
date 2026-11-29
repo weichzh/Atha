@@ -66,6 +66,8 @@ bash scripts/check-workflow.sh --base origin/main
 
 ## Evidence And Residual Risks
 
-本机证据见 `artifacts/local/notes-message-search/`，包括基底红测、窄宽截图、搜索专项和 SQLite 日志。浏览器覆盖演示 Adapter，并用只读 IPC 夹具控制迟到响应；实际 SQLite 查询另由 Rust 覆盖。Linux 真壳的宿主输入／IPC 由父任务接手；本轮不操作设备。
+本机证据见 `artifacts/local/notes-message-search/`，包括基底红测、窄宽截图、搜索专项和 SQLite 日志。浏览器覆盖演示 Adapter，并用只读 IPC 夹具控制迟到响应。
+
+Linux WebKitGTK 用产品代码 `9979584b` 在公开 EPUB 的 `source-return` 场景通过原有回跳，并在 1000 CSS px 复验笔记搜索：用实际消息 IPC 保存早先的「朱砂边注」和后续回复，搜索只返回该消息，打开后焦点与可视区域都落在对应气泡；Escape 返回保留查询和结果焦点。收据见 `artifacts/local/notes-message-search/native/source-return.json`；PCT-AL10 留到统一试装。
 
 对当前分支逐项试合：#46 `108a2379` 与 #47 `d2b93181` 各自无冲突；#43 `9f7af4a1` 有两处实际交叉。保留 #43 的 `saved-quote`、引文点击、快照菜单与 `reading-source`，在已保存引文外层加本次 source 命中的属性和 `tabindex="-1"`；返回分支保留 #43 的 `notesVisible`，线程关闭条件用 `isCompact || notesSearchThread` 回列表。组合后复跑按关键词命中的根引文、回原文、重新打开笔记及草稿恢复。

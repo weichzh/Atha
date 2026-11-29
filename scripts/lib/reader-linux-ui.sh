@@ -966,13 +966,14 @@ return {memory: Boolean(document.querySelector(".memory-shell")), results: docum
     '{fixture:"original EPUB", imagePreview:true, trustedMouseSelection:true, noteSaved:true, replySent:true, reopened:true,
       freshMemoryEmpty:true, selectedPage:$selectedPage, wrongPageRejected:$wrongPageRejected,
       searchHits:2, jumpToSource:true, sameEdition:true, sameSection:true, viewports:$viewports,
-      mediumSingleParagraphReply:true, followUpSent:true}')
+      mediumSingleParagraphReply:true, followUpSent:true, nativeNoteSearchHit:true}')
 }
 
 verify_single_paragraph_reply() {
-  local marker=$1 stress followup
+  local marker=$1 stress followup old_reply
   stress="$marker-单段 $(printf '长内容片段。长内容片段。长内容片段。长内容片段。%.0s' {1..67})"
   followup="$marker-继续发送"
+  old_reply="$marker-朱砂边注"
   open_library "$expected_books"
   set_window_size 1000 760
   nav_tab '记忆'
@@ -998,6 +999,14 @@ return {width: innerWidth, threadWidth: box?.width, threadRight: box?.right,
     "$(jq -cn --arg stress "$stress" '[$stress]')" >/dev/null
   capture_public_ui authoring-single-reply
   open_markdown_editor
+  set_text_input '.pane-c .markdown-textarea' "$old_reply"
+  click_label_or_aria_send '发送'
+  wait_for_script '
+return {saved:[...document.querySelectorAll(".pane-c .msg-content")].some(el => el.textContent === arguments[0]),
+  ready:document.querySelector(".pane-c .composer-card")?.getAttribute("aria-busy") === "false"};' \
+    '.saved and .ready' 'could not save the earlier native reply' \
+    "$(jq -cn --arg text "$old_reply" '[$text]')" >/dev/null
+  open_markdown_editor
   set_text_input '.pane-c .markdown-textarea' "$followup"
   click_label_or_aria_send '发送'
   wait_for_script '
@@ -1005,6 +1014,37 @@ return {sent: [...document.querySelectorAll(".pane-c .msg-content")].some(el => 
     '.sent' 'the user could not send another reply after the long paragraph' \
     "$(jq -cn --arg followup "$followup" '[$followup]')" >/dev/null
   say 'a single long native reply fit the medium conversation and a follow-up was sent'
+  verify_native_notes_search "$old_reply"
+}
+
+verify_native_notes_search() {
+  local old_reply=$1 search='.pane-b input[aria-label="搜索笔记"]'
+  webdriver_click_element '.pane-c button[aria-label="收起对话线程"]' || die 'could not return to notes'
+  wait_for_script 'return {ready:Boolean(document.querySelector(".pane-b input[aria-label=搜索笔记]"))};' \
+    '.ready' 'native notes search did not initialize' >/dev/null
+  set_text_input "$search" '朱砂边注'
+  wait_for_script '
+const rows = [...document.querySelectorAll(".pane-b .search-result")];
+return {matches:rows.map(row => row.querySelector("mark")?.textContent)};' \
+    '.matches == ["朱砂边注"]' 'native search did not find exactly one earlier reply' >/dev/null
+  webdriver_click_element '.pane-b .search-result' || die 'could not open the matched reply'
+  wait_for_script '
+const match = document.querySelector(".pane-c .message-node[data-notes-match]");
+const rect = match?.getBoundingClientRect();
+const frame = match?.closest(".thread-scroll").getBoundingClientRect();
+return {text: match?.querySelector(".msg-content")?.textContent,
+  focus: document.activeElement === match,
+  visible:Boolean(rect && frame && rect.top >= frame.top - 1 && rect.bottom <= frame.bottom + 1)};' \
+    ".text == $(jq -cn --arg text "$old_reply" '$text') and .focus and .visible" \
+    'native search opened a thread without revealing and focusing the specified message' >/dev/null
+  capture_public_ui authoring-note-search-hit
+  webdriver_key $'\uE00C' || die 'could not return to the native note search'
+  wait_for_script '
+return {query:document.querySelector(".pane-b input[aria-label=搜索笔记]")?.value,
+  focused:document.activeElement?.querySelector("mark")?.textContent === "朱砂边注",
+  closed:!document.querySelector(".pane-c")};' \
+    '.query == "朱砂边注" and .focused and .closed' 'native note search lost the query or result focus on return' >/dev/null
+  say 'native notes search landed on the exact earlier reply and restored the result focus'
 }
 
 open_markdown_editor() {
