@@ -39,6 +39,7 @@ present
 在工作树根目录，使用锁文件对应的前端依赖：
 
 ```sh
+python3 scripts/tests/test_tauri_command_permissions.py
 cargo test --locked -p atha-backend --test local_data shelf_groups
 cargo test --locked -p atha-backend --lib local_data::tests::reopened_prepared_restore
 cargo test --locked -p atha-backend --test local_data prepared_recovery_and_committed_rollback
@@ -86,6 +87,11 @@ bash scripts/check-workflow.sh --base 7f8591eb03686cd5c03026e50616a0d7f0d38a8d
 - Remaining delta: 修订后的独立复核、Linux 隔离库成功／中断实测及 PCT 分组实测。
 - Evidence level: Linux Rust／Chromium，本次未编原生包。
 - Stop reason: 达到修订的本地交付边界。
+
+### 原生入口修订
+
+- Linux WebKitGTK 与 PCT-AL10 的首次候选打开后均无法加载书架。隔离 WebKitGTK 调用显示 `list_library_shelf not allowed. Command not found`，而旧 `list_library_books` 仍读到公开书。两个新命令已注册却未加入资料库主窗能力表。
+- 将两条命令补入既有 `allow-library-commands`，不变更窗口、来源或原生锁。新增注册表／权限表的毫秒级一致性检查：旧候选报告两项缺失，修订后通过。此后先跑该检查再编原生候选。
 
 ## Review
 
