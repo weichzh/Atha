@@ -638,7 +638,6 @@ async function verifyCompactShelfToolbar(browser, previewUrl) {
   const phone = await browser.newPage({ viewport: { width: 360, height: 760 }, hasTouch: true });
   const order = phone.getByRole("group", { name: "书架排序" });
   const search = phone.getByRole("searchbox");
-  const filters = phone.getByRole("button", { name: "筛选藏书" });
   try {
     await phone.goto(previewUrl);
     await phone.locator(".book-grid .cover-art img.loaded").first().waitFor();
@@ -647,29 +646,26 @@ async function verifyCompactShelfToolbar(browser, previewUrl) {
     const selectBox = await phone.getByRole("button", { name: "选择", exact: true }).boundingBox();
     assert.ok(Math.abs(searchBox.y + searchBox.height / 2 - selectBox.y - selectBox.height / 2) < 2);
     await phone.getByRole("button", { name: "导入", exact: true }).waitFor();
-    assert.ok(await order.evaluate((el) => el.scrollWidth > el.clientWidth));
-    assert.ok(await order.evaluate(row => row.scrollLeft <= 2), "only the initial snap inset may be scrolled");
-    assert.ok(await filters.evaluate(button => {
-      const box = button.getBoundingClientRect();
-      return box.width >= 44 && box.left >= 0 && box.right <= innerWidth &&
-        button.contains(document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2));
-    }), "filter must be discoverable and tappable before scrolling the sort strip");
+    assert.equal(await order.getByRole("button").count(), 5);
+    assert.equal(await order.getByRole("tab").count(), 0);
     await phone.screenshot({ path: path.join(screenshotDir, "shelf-toolbar-360.png"), animations: "disabled" });
 
     const cards = phone.locator(".shelf-catalog [data-shelf-open]");
     const first = await cards.first().getAttribute("title");
-    assert.equal(await order.getByRole("button", { name: "书名 A–Z" }).getAttribute("aria-pressed"), "true");
-    await order.getByRole("button", { name: "书名 Z–A" }).press("Enter");
-    assert.equal(await order.getByRole("button", { name: "书名 Z–A" }).getAttribute("aria-pressed"), "true");
+    const title = order.getByRole("button", { name: "书名", exact: true });
+    assert.equal(await title.getAttribute("title"), "A–Z");
+    await title.press("Enter");
+    assert.equal(await title.getAttribute("title"), "Z–A");
     assert.notEqual(await cards.first().getAttribute("title"), first);
-    await order.getByRole("button", { name: "书名 A–Z" }).click();
+    await title.click();
     assert.equal(await cards.first().getAttribute("title"), first);
-    await order.getByRole("button", { name: "收藏", exact: true }).tap();
-    await filters.click();
-    assert.equal(await phone.getByRole("switch").getAttribute("aria-checked"), "true");
-    assert.equal(await phone.evaluate(() => window.__athaHandleBack()), true);
-    await phone.locator(".filter-popover").waitFor({ state: "hidden" });
-    await order.getByRole("button", { name: "收藏", exact: true }).tap();
+    const count = await cards.count();
+    const favorite = order.getByRole("button", { name: "收藏", exact: true });
+    await favorite.tap();
+    assert.equal(await favorite.getAttribute("title"), "收藏在前");
+    await favorite.tap();
+    assert.equal(await favorite.getAttribute("title"), "未收藏在前");
+    assert.equal(await cards.count(), count);
     await search.fill("潮汐");
     assert.equal(await cards.count(), 1);
     assert.equal(await phone.evaluate(() => window.__athaHandleBack()), true);
@@ -680,19 +676,11 @@ async function verifyCompactShelfToolbar(browser, previewUrl) {
     await phone.getByRole("button", { name: "封面网格" }).click();
     await phone.locator(".book-grid").waitFor();
 
-    const quick = order.getByRole("group", { name: "常用分类" }).getByRole("button").first();
-    await quick.tap();
-    assert.equal(await quick.getAttribute("aria-pressed"), "true");
-    assert.ok(await cards.count() > 0);
-    const scrollX = await order.evaluate((row) => row.scrollLeft);
-    assert.ok(scrollX > 0);
     await cards.first().tap();
     await waitForReaderEntry(phone);
     assert.equal(await phone.evaluate(() => window.__athaHandleBack()), true);
-    await quick.waitFor();
-    await phone.waitForFunction((x) =>
-      Math.abs(document.querySelector(".sort-strip")?.scrollLeft - x) < 2, scrollX);
-    assert.equal(await quick.getAttribute("aria-pressed"), "true");
+    await favorite.waitFor();
+    assert.equal(await favorite.getAttribute("title"), "未收藏在前");
   } finally {
     await phone.close();
   }
