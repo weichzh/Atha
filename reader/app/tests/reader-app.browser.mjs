@@ -465,32 +465,28 @@ async function verifyShelfSelection(browser, previewUrl) {
   }
 }
 
-async function verifyShelfResumeAndLayout(browser, previewUrl) {
+async function verifyRecentAndShelfLayout(browser, previewUrl) {
   const phone = await browser.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true });
   const columns = () => phone.locator(".book-grid").evaluate(grid =>
     getComputedStyle(grid).gridTemplateColumns.trim().split(/\s+/).length);
-  const dock = phone.getByRole("complementary", { name: "继续阅读" });
-  const history = dock.getByRole("button", { name: "展开最近在读" });
+  const history = phone.getByRole("button", { name: "展开最近在读" });
   const drawer = phone.getByRole("dialog", { name: "最近在读" });
-  const bar = dock.locator(".resume-bar");
+  const handle = drawer.getByRole("button", { name: "收起最近在读" });
   const nav = phone.getByRole("navigation", { name: "主导航" });
   try {
     await phone.goto(previewUrl);
-    await bar.waitFor();
+    await history.waitFor();
     const mobileBar = await nav.boundingBox();
     assert.equal(mobileBar.x, 0);
     assert.equal(mobileBar.width, 390);
     assert.equal(mobileBar.y + mobileBar.height, 844);
     assert.equal(await columns(), 3);
-    assert.ok((await bar.boundingBox()).y + (await bar.boundingBox()).height <= (await nav.boundingBox()).y);
+    const fab = await history.boundingBox();
+    assert.deepEqual([fab.width, fab.height], [56, 56]);
+    assert.ok(fab.y + fab.height <= mobileBar.y);
     await phone.locator(".book-grid .cover-art img.loaded").first().waitFor();
-    await phone.screenshot({ path: path.join(screenshotDir, "17-shelf-resume-mobile-390.png"), animations: "disabled" });
+    await phone.screenshot({ path: path.join(screenshotDir, "17-shelf-fab-mobile-390.png"), animations: "disabled" });
 
-    await dock.getByRole("button", { name: "收起继续阅读" }).click();
-    await bar.waitFor({ state: "hidden" });
-    await phone.reload();
-    await history.waitFor();
-    assert.equal(await bar.count(), 0);
     await history.tap();
     await drawer.waitFor();
     await drawer.locator(".cover-art img.loaded").first().waitFor();
@@ -503,20 +499,24 @@ async function verifyShelfResumeAndLayout(browser, previewUrl) {
     assert.equal(await phone.evaluate(() => window.__athaHandleBack()), true);
     await drawer.waitFor({ state: "hidden" });
     await history.tap();
-    await drawer.getByRole("button", { name: "恢复阅读条" }).click();
-    await bar.waitFor();
+    await handle.tap();
+    await drawer.waitFor({ state: "hidden" });
+    assert.ok(await history.evaluate(button => document.activeElement === button));
 
     const search = phone.getByRole("searchbox");
-    await search.fill("潮汐");
-    await bar.waitFor({ state: "hidden" });
-    await history.waitFor();
+    await search.fill("不匹配的书名");
+    await phone.getByText("没有符合当前条件的书籍。").waitFor();
+    await history.tap();
+    await drawer.getByRole("button", { name: /潮汐与纸页/ }).waitFor();
+    await handle.tap();
+    await drawer.waitFor({ state: "hidden" });
+    assert.equal(await search.inputValue(), "不匹配的书名");
     await search.fill("");
-    await bar.waitFor();
 
     await phone.getByRole("button", { name: "选择", exact: true }).click();
-    await dock.waitFor({ state: "hidden" });
+    await history.waitFor({ state: "detached" });
     await phone.getByRole("button", { name: "退出选择" }).click();
-    await bar.waitFor();
+    await history.waitFor();
     await nav.getByRole("tab", { name: "设置" }).click();
     await phone.getByRole("button", { name: /书架布局/ }).click();
     await phone.getByRole("group", { name: "手机封面列数" }).getByRole("button", { name: "2 列" }).click();
@@ -527,7 +527,7 @@ async function verifyShelfResumeAndLayout(browser, previewUrl) {
     await phone.getByRole("group", { name: "手机封面列数" }).getByRole("button", { name: "4 列" }).click();
     await phone.getByRole("group", { name: "桌面封面密度" }).getByRole("button", { name: "紧凑" }).click();
     await phone.getByLabel("封面下显示书名和作者").uncheck();
-    await phone.getByLabel("继续阅读默认收起").check();
+    assert.equal(await phone.getByLabel("继续阅读默认收起").count(), 0);
     await nav.getByRole("tab", { name: "书架" }).click();
     assert.equal(await columns(), 4);
     assert.equal(await phone.locator(".book-info").count(), 0);
@@ -1004,8 +1004,9 @@ async function run() {
     if (shelfEntryOnly) {
       await verifyDemoShelfEntry(page);
       await verifyShelfSelection(browser, previewUrl);
+      await verifyRecentAndShelfLayout(browser, previewUrl);
       assert.deepEqual(pageErrors, []);
-      console.log("Demo shelf layout, selection toolbar, bidirectional favorites and reader entry passed.");
+      console.log("Demo shelf layout, selection toolbar, bidirectional favorites and recent reading entry passed.");
       return;
     }
     await page.waitForTimeout(450);
@@ -1530,7 +1531,7 @@ async function run() {
 
     await verifyFootnotePreview(browser, previewUrl);
     await verifyShelfSelection(browser, previewUrl);
-    await verifyShelfResumeAndLayout(browser, previewUrl);
+    await verifyRecentAndShelfLayout(browser, previewUrl);
     await verifySettingsSections(browser, previewUrl);
     await verifyGraphiteShell(browser, previewUrl);
     await verifySettingsRemovalDuringBack(browser, previewUrl);

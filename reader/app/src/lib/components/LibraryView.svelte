@@ -66,7 +66,7 @@
     updateLibraryBookOrganization,
   } from "../data/library-adapter.ts";
   import { uiPrefs } from "../data/ui-prefs.svelte.ts";
-  import ContinueReadingDock from "./ContinueReadingDock.svelte";
+  import RecentReadingDrawer from "./RecentReadingDrawer.svelte";
   import BookCover from "./BookCover.svelte";
   import ConfirmDialog from "./ConfirmDialog.svelte";
 
@@ -108,6 +108,7 @@
   let sortStripEl = $state<HTMLElement>();
   let recentScroll = $state(0);
   let recentDrawerOpen = $state(false);
+  let recentDrawer = $state<RecentReadingDrawer>();
 
   let selecting = $state(false);
   const searchOpen = $derived(!selecting || selectionSearchOpen);
@@ -281,8 +282,9 @@
     window.addEventListener("pageshow", onPageShow);
     const unregisterBack = registerBackHandler((source) => {
       if (!active) return false;
-      if (recentDrawerOpen && source === "back") {
-        recentDrawerOpen = false;
+      if (recentDrawerOpen) {
+        if (source === "escape") return false; // The modal receives the native cancel event.
+        recentDrawer?.dismiss();
         return true;
       }
       if (batchBusy) return true;
@@ -669,7 +671,7 @@
 <main
   class="library-shell"
   class:selecting
-  class:has-resume={recentEntries.length > 0}
+  class:has-recent={recentEntries.length > 0}
   bind:this={pageEl}
   aria-label="书架"
   aria-busy={loading || batchBusy}
@@ -830,16 +832,14 @@
   {/if}
 
   {#if !selecting && recentEntries.length}
-    <ContinueReadingDock
+    <RecentReadingDrawer
+      bind:this={recentDrawer}
       entries={recentEntries}
-      collapsed={uiPrefs.state.shelfDockCollapsed}
-      compact={Boolean(searchQuery.trim())}
       bind:open={recentDrawerOpen}
       bind:scrollX={recentScroll}
       {coverRevision}
       {pendingCoverSource}
       onRead={(entry, trigger) => void handleOpenBook(entry, "recent", trigger)}
-      onCollapse={(collapsed) => uiPrefs.update({ shelfDockCollapsed: collapsed })}
     />
   {/if}
 
@@ -1709,7 +1709,7 @@
       background: var(--bg-well);
     }
 
-    .library-shell.has-resume {
+    .library-shell.has-recent {
       padding-bottom: max(164px, calc(96px + var(--safe-area-bottom)));
     }
   }

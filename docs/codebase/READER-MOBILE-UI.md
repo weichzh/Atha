@@ -13,7 +13,8 @@ description: 现代极简书房无框线前端的代码位置、结构、尺寸�
 | `reader/app/src/main.ts`、`App.svelte`、`lib/data/back-stack.ts`                                            | 阅读入口、首屏外观预置、Android/Web 同文档开书、键盘与原生返回分发                                      |
 | `reader/app/src/lib/components/BookOpeningCover.svelte`、`lib/data/open-transition.ts`                      | 同文档开书：克隆封面解码后接替原图，测得真实纸幅才沿书脊翻开，等比放大正文及页眉页脚                    |
 | `reader/app/src/lib/components/NavRail.svelte`                                                              | 悬浮玻璃左侧导航轨（>= 900 px）与贴底的图标加标签导航（< 900 px）                                       |
-| `reader/app/src/lib/components/LibraryView.svelte`、`BookCover.svelte`                                      | 无框线极简书架、继续阅读条带、横向双向排序与搜索、网格/列表视图、崩溃恢复、拖放导入与桌面悬浮单书菜单   |
+| `reader/app/src/lib/components/LibraryView.svelte`、`BookCover.svelte`                                      | 无框线书架、双向排序与搜索、网格/清单、崩溃恢复、拖放导入与桌面单书菜单                                 |
+| `reader/app/src/lib/components/RecentReadingDrawer.svelte`                                                  | 最近在读浮动按钮、原生模态抽屉、把手手势与开书时原位保留封面                                            |
 | `reader/app/src/lib/components/MemoryView.svelte`、`SnapshotPreview.svelte`                                 | 跨书阅读记忆中心：全文检索、最近阅读投影、安全跳回原书与历史快照预览                                    |
 | `reader/app/src/lib/components/AppSettingsView.svelte`、`ConfirmDialog.svelte`                              | 分组设置、应用外观、全书阅读默认重置、离线词典与完整 `.atha-data` 备份/恢复/存储分类统计                |
 | `reader/app/src/lib/components/ReaderView.svelte`                                                           | 经典与极简阅读控件、独立进度浮层、`directory` 目录/书签/搜索工作区与快捷键响应                          |
@@ -70,7 +71,8 @@ tauri://localhost/index.html?manifest=...&state=...（或打开书籍后切换�
 - 书架整理：从「选择」、长按进入多选，桌面右键或 Shift+F10 后选「选中此书」。滚动时顶栏仍可全选当前结果或完成；底栏随册数显示操作，窄屏暂替底部导航。退出恢复原焦点。批量移出和删除逐册执行，确认时锁定目标，遇错停止后续写入。
 - 书架工具栏：搜索、视图与多选同排。下面的排序条只重排当前结果，书名／作者默认 A–Z、进度默认由高到低、最近添加默认由新到旧、收藏默认收藏在前；再点当前项反向，换项使用该项默认方向。按钮组用底线和方向箭头标记当前项，窄屏可横滑。旧筛选不再参与显示；书名、作者、标签、主题和系列仍可搜索。
 - 书架排序：`shelf-browse.ts` 保留拼音与数字自然序，同值以书名及 Edition ID 定序。进度只用 `shelf-reading.ts` 投影的当前 Edition 与保存 Locator 对应百分比，未知进度两向都在末尾；收藏只按布尔值。会话保留查询、排序方向、视图、位置和开书来源；旧书名 Z–A 映射书名反向，旧最近阅读回默认书名。
-- 继续阅读：`ContinueReadingDock.svelte` 在底部续读最近一本或展开书单。搜索临时收起，多选让出底栏；关闭抽屉或读完返回保持书架状态。同文档从抽屉开书且封面待解码时，抽屉退出原生顶层，仅留画面直到新封面接手或等待结束；操作焦点交给开书返回。设置中的列数、密度和封面文字仅作用于当前设备。
+- 最近在读：`RecentReadingDrawer.svelte` 在有真实阅读记录且不在多选时显示 56 CSS px 浮动按钮。窄屏与底部导航共用高度 token，宽屏的抽屉沿右侧对齐。原生模态背景静态模糊；胶囊只在自身区域捕捉下滑，书带自行横向滚动。关闭后恢复按钮焦点与书带位置。打开书且克隆图未就绪时，抽屉退出顶层，仅保留不可交互的原位画面，焦点交给开书返回。
+- 书架布局偏好：列数、密度和封面文字仅作用于当前设备。
 - 设置：桌面同时显示可搜索分组与当前设置，窄屏在列表与子页间切换；返回保留查询、位置和进入按钮的焦点。数据操作仍以原确认和备份适配器为准。
 - 阅读控件：经典底栏是目录、笔记、进度、日夜和样式；进度入口打开翻页、进度滑杆和阅读统计。极简顶栏是返回、章节与三点菜单，底栏是切章与进度。沉浸栏显示章节、时间、页码和可读到的 Android 电量。分页下拉可预览书签，极简分页可上滑打开笔记。
 - 应用设置：分组卡片显示当前值，按需展开搜索。窄屏进入独立子页，返回恢复搜索与入口焦点；桌面并列展示。全局控件样式和分页动效不改变某本书的连续滚动。

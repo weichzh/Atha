@@ -198,17 +198,20 @@ async function run() {
   }
   await send({ ...safe, left: -2 });
   await withinSafeArea(".search-pill");
-  await withinSafeArea(".nav-shell");
-  await withinSafeArea(".resume-dock");
-  const dock = await page.locator(".resume-dock").boundingBox();
+  // The bottom shell intentionally paints edge-to-edge; its controls stay inside the insets.
+  for (const n of [1, 2, 3]) await withinSafeArea(`.nav-shell .nav-item:nth-child(${n})`);
+  await withinSafeArea("[data-shelf-recent-return]");
+  const fab = await page.locator("[data-shelf-recent-return]").boundingBox();
   const nav = await page.locator(".nav-shell").boundingBox();
-  assert.ok(dock.y + dock.height <= nav.y, "recent reading must stay above navigation");
+  assert.deepEqual([fab.width, fab.height], [56, 56]);
+  assert.ok(fab.y + fab.height <= nav.y, "recent reading must stay above navigation");
   await page.getByRole("button", { name: "展开最近在读" }).click();
   await withinSafeArea(".recent-drawer .drawer-head");
   assert.equal(await page.evaluate(() => window.__athaHandleBack()), true);
   await page.getByRole("dialog", { name: "最近在读" }).waitFor({ state: "hidden" });
   await page.getByRole("button", { name: "选择", exact: true }).click();
-  await withinSafeArea(".shelf-actions");
+  await withinSafeArea(".shelf-actions .selection-hint");
+  assert.equal(await page.locator("[data-shelf-recent-return]").count(), 0);
   assert.equal(await page.evaluate(() => window.__athaHandleBack()), true);
   await page.locator(".shelf-actions").waitFor({ state: "hidden" });
   const shelfSearch = page.getByRole("searchbox");

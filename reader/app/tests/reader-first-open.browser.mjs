@@ -23,7 +23,7 @@ const leaf = (page, id = primaryId) => page.locator('[data-shelf-area="catalog"]
 const artworkReply = (shape) => (route) => route.fulfill({ contentType: "image/svg+xml", body: shape ? edgeCover(shape) : coverSvg });
 const coverReply = artworkReply();
 
-async function fixture(browser, url, { width = 390, height = 844, android = true, cover = "image", shape, gallery = false, ...options } = {}) {
+async function fixture(browser, url, { width = 390, height = 844, android = true, cover = "image", shape, gallery = false, recentGallery = false, ...options } = {}) {
   const page = await browser.newPage({
     viewport: { width, height },
     ...(android ? { hasTouch: true, userAgent: "Atha Android browser test" } : {}),
@@ -38,7 +38,7 @@ async function fixture(browser, url, { width = 390, height = 844, android = true
     ...(name === "portrait" ? { percent: 37 } : {}),
     path: `/opening-${name}.svg`,
   }));
-  await page.addInitScript(({ primaryId, secondId, cover, primaryTitle, galleryBooks, gallery }) => {
+  await page.addInitScript(({ primaryId, secondId, cover, primaryTitle, galleryBooks, gallery, recentGallery }) => {
     const book = {
       id: primaryId, title: primaryTitle, authors: ["Atha fixture"],
       importedAt: 0, prepared: true,
@@ -54,12 +54,15 @@ async function fixture(browser, url, { width = 390, height = 844, android = true
       ...Object.fromEntries(galleryBooks.map(({ id, path }) => [id, path])),
     }));
     if (gallery) localStorage.setItem("atha.ui.prefs.v1", JSON.stringify({ shelfMobileColumns: 4 }));
-    for (const { id, percent } of galleryBooks) {
+    const readings = recentGallery
+      ? [{ id: primaryId, percent: 42 }, ...galleryBooks.map(book => ({ ...book, percent: 37 })), { id: secondId, percent: 12 }]
+      : galleryBooks;
+    for (const [index, { id, percent }] of readings.entries()) {
       if (!percent) continue;
       const locator = JSON.stringify({ schema: 1, contentVersion: id, start: { section: "ch1", offset: 0 } });
       localStorage.setItem(`atha.reader.progress.${id.slice(0, 16)}.v1`, JSON.stringify({ schema: 1, contentVersion: id, locator }));
       localStorage.setItem(`atha.reader.reading.${id}.v1`, JSON.stringify({
-        schema: 1, locator, percent, completed: false, lastReadDate: "2026-01-08", lastReadAt: Date.parse("2026-01-08T12:00:00Z"),
+        schema: 1, locator, percent, completed: false, lastReadDate: `2026-01-0${8 - index}`, lastReadAt: Date.UTC(2026, 0, 8 - index, 12),
       }));
     }
     // Only the new image gets a cold load; the already painted shelf keeps its own image.
@@ -72,7 +75,7 @@ async function fixture(browser, url, { width = 390, height = 844, android = true
       }
       return clone;
     };
-  }, { primaryId, secondId, cover, primaryTitle, galleryBooks, gallery });
+  }, { primaryId, secondId, cover, primaryTitle, galleryBooks, gallery, recentGallery });
   await page.route("**/opening-source.svg", cover === "bad" ? route => route.abort() : artworkReply(shape));
   for (const name of galleryArt) {
     await page.route(`**/opening-${name}.svg`, name === "bad" ? route => route.abort() : artworkReply(name));
@@ -434,12 +437,22 @@ async function verifyReaderFailure(browser, url) {
 
 async function verifyRecent(browser, url, outcome) {
   const shape = outcome === "lift" ? "landscape" : undefined;
-  const page = await fixture(browser, url, { reducedMotion: "reduce", shape });
+  const cover = outcome === "no-cover" ? "none" : "image";
+  const page = await fixture(browser, url, { reducedMotion: "reduce", shape, cover });
   let release;
   try {
+    assert.equal(await page.locator("[data-shelf-recent-return]").count(), 0, "unread shelf should not show the FAB");
     await leaf(page).click();
     await atRest(page);
     await page.locator("html[data-reader-ready]").waitFor();
+    const firstFolio = await currentFolio(page);
+    const firstLocator = await savedLocator(page);
+    await page.keyboard.press("ArrowRight");
+    await page.waitForFunction(({ firstFolio, firstLocator, primaryId }) => {
+      const folio = document.querySelector(".running-foot")?.innerText.match(/本节.+/)?.[0];
+      const locator = JSON.parse(localStorage.getItem("atha.reader.progress." + primaryId.slice(0, 16) + ".v1") ?? "null")?.locator;
+      return folio && folio !== firstFolio && locator && locator !== firstLocator;
+    }, { firstFolio, firstLocator, primaryId });
     const folio = await currentFolio(page);
     const locator = await savedLocator(page);
     assert.ok(locator);
@@ -458,13 +471,19 @@ async function verifyRecent(browser, url, outcome) {
     if (outcome !== "reduced") await page.emulateMedia({ reducedMotion: "no-preference" });
     await launcher.click();
     await modal.waitFor();
-    await readyShelfArt(page, trigger);
+    if (cover === "image") await readyShelfArt(page, trigger);
+    await settledModal(modal);
     if (shape) await oneLine(trigger.locator(".recent-title"), trigger, artworkTitle(shape));
-    if (outcome === "reduced") {
-      await trigger.click();
+    if (outcome === "reduced" || outcome === "no-cover") {
+      if (outcome === "reduced") assert.equal(await modal.evaluate(node => node.getAnimations().length), 0);
+      else await trigger.locator(".cover-fallback").waitFor();
+      await trigger.focus();
+      await page.keyboard.press("Enter");
       await atRest(page);
       await drawer.waitFor({ state: "hidden" });
       assert.equal(await currentFolio(page), folio);
+      await back(page);
+      assert.ok(await launcher.evaluate(node => node === document.activeElement));
       return;
     }
     const box = await trigger.locator(".cover-art").boundingBox();
@@ -491,12 +510,14 @@ async function verifyRecent(browser, url, outcome) {
     assert.ok(waiting > before * 0.85, "recent drawer artwork vanished while clone was unavailable: " + before + " → " + waiting + " px");
     assert.deepEqual(await trigger.locator(".cover-art").boundingBox(), box, "retained drawer artwork stays in place");
     assert.equal(await modal.count(), 0, "the retained image must not block the app in a modal");
+    assert.equal(await page.locator(".held-cover-scrim").count(), 1);
     assert.ok(await page.locator(".opening-back").evaluate(node => node === document.activeElement));
     if (outcome === "cancel") {
       await page.locator(".opening-back").click();
       await page.locator(".reader-route").waitFor({ state: "detached" });
       await drawer.waitFor({ state: "hidden" });
-      assert.ok(await page.evaluate(() => document.activeElement?.matches('.resume-book, [data-shelf-recent-return]')));
+      assert.ok(await launcher.evaluate(node => node === document.activeElement));
+      assert.equal(await page.locator(".held-cover-scrim").count(), 0);
       await leaf(page, secondId).click();
       await stage(page).locator(".cover-mini-title").getByText("Second opening", { exact: true }).waitFor();
       release();
@@ -521,10 +542,187 @@ async function verifyRecent(browser, url, outcome) {
       assert.equal(await savedLocator(page), locator);
       assert.equal(await page.evaluate(() => window.openingLifts), outcome === "lift" ? 1 : 0);
     }
+    assert.equal(await page.locator(".held-cover-scrim").count(), 0);
     console.log("recent drawer CSS screenshot pixels:", { outcome, before, waiting });
   } finally {
     release?.();
     await page.close();
+  }
+}
+
+async function settledModal(modal) {
+  await modal.evaluate(async node => {
+    await Promise.allSettled(node.getAnimations().map(animation => animation.finished));
+  });
+}
+
+async function verifyRecentDrawer(browser, url) {
+  const viewports = [
+    { width: 360, height: 760, android: true, safe: [24, 0, 16, 0] },
+    { width: 320, height: 640, android: true, safe: [0, 0, 0, 0], reducedMotion: "reduce" },
+    { width: 740, height: 328, android: true, safe: [0, 32, 14, 24] },
+    { width: 1280, height: 820, android: false, safe: [0, 0, 0, 0], colorScheme: "dark" },
+  ];
+  for (const { safe, ...viewport } of viewports) {
+    const { width, height, android } = viewport;
+    const page = await fixture(browser, url, { ...viewport, shape: "landscape", gallery: true, recentGallery: true });
+    try {
+      const fab = page.getByRole("button", { name: "展开最近在读" });
+      const modal = page.locator(".recent-drawer:modal");
+      const handle = modal.getByRole("button", { name: "收起最近在读" });
+      const books = modal.locator(".recent-book");
+      const strip = modal.locator(".recent-strip");
+      const nav = page.getByRole("navigation", { name: "主导航" });
+      const [top, right, bottom, left] = safe;
+      await page.evaluate(insets => {
+        for (const [index, side] of ["top", "right", "bottom", "left"].entries()) {
+          document.documentElement.style.setProperty("--safe-area-" + side, insets[index] + "px");
+        }
+      }, safe);
+      const box = await fab.boundingBox();
+      assert.deepEqual([box.width, box.height], [56, 56]);
+      assert.ok(box.x + box.width <= width - right && box.y + box.height <= height - bottom);
+      if (android) assert.ok(box.y + box.height <= (await nav.boundingBox()).y - 8);
+      assert.deepEqual(await fab.locator("svg").boundingBox(), {
+        x: box.x + 16, y: box.y + 16, width: 24, height: 24,
+      });
+      await readyShelfArt(page);
+      await screenshot(page, `13-fab-${width}`);
+
+      if (android) await fab.tap();
+      else {
+        await fab.focus();
+        await page.keyboard.press("Enter");
+      }
+      await modal.waitFor();
+      if (width === 360) {
+        // Freeze this rendering frame to check the starting geometry and inspect the expansion.
+        const origin = await modal.evaluate(async panel => {
+          const motion = panel.getAnimations().find(a => a.effect.getKeyframes().some(frame => frame.clipPath));
+          const [start] = motion.effect.getKeyframes();
+          motion.pause();
+          motion.currentTime = 45;
+          await motion.ready;
+          const rect = panel.getBoundingClientRect();
+          const [top, right, bottom, left] = [...start.clipPath.matchAll(/(-?[\d.]+)px/g)].map(m => +m[1]);
+          return { x: rect.left + left, y: rect.top + top, width: rect.width - left - right, height: rect.height - top - bottom };
+        });
+        matchRect(box, origin);
+        await screenshot(page, "14-fab-expand-360");
+        await modal.evaluate(node => node.getAnimations().filter(a => a.playState === "paused").forEach(a => a.play()));
+      }
+      await settledModal(modal);
+      assert.ok(await handle.evaluate(el => document.activeElement === el));
+      assert.equal(await modal.evaluate(node => getComputedStyle(node, "::backdrop").backdropFilter), "blur(4px)");
+      const grip = await handle.boundingBox();
+      assert.ok(grip.width >= 44 && grip.height >= 44 && grip.y >= top);
+      const stripBox = await strip.boundingBox();
+      assert.ok(stripBox.x >= left && stripBox.x + stripBox.width <= width - right);
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width, "shelf must not cause horizontal page overflow");
+      assert.deepEqual(await books.evaluateAll(nodes => nodes.map(node => node.dataset.bookId)),
+        [primaryId, artIds.portrait, artIds.narrow, artIds.bad, secondId]);
+      await readyShelfArt(page, books.first());
+      await screenshot(page, `15-drawer-${width}`);
+
+      const assertClosed = async () => {
+        await modal.waitFor({ state: "hidden" });
+        assert.ok(await fab.evaluate(el => document.activeElement === el));
+        assert.equal(await fab.getAttribute("aria-expanded"), "false");
+        assert.equal(await page.locator(".held-cover-scrim").count(), 0);
+      };
+      if (width === 360) {
+        const cdp = await page.context().newCDPSession(page);
+        const touch = (type, point) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints: point ? [point] : [] });
+        const start = { x: grip.x + grip.width / 2, y: grip.y + grip.height / 2 };
+        const pull = async (x, y) => {
+          await touch("touchStart", start);
+          await touch("touchMove", { x: start.x + x, y: start.y + y });
+        };
+        const windowScroll = await page.evaluate(() => scrollY);
+        const sheet = await modal.boundingBox();
+        await pull(0, 36);
+        await page.waitForFunction(sheetY => document.querySelector(".recent-drawer").getBoundingClientRect().y > sheetY + 30, sheet.y);
+        await screenshot(page, "16-grip-down-short-360");
+        await touch("touchEnd");
+        await settledModal(modal);
+        matchRect(sheet, await modal.boundingBox());
+        await pull(92, 14);
+        await touch("touchEnd");
+        assert.equal(await modal.count(), 1, "horizontal movement starting on the handle must not close");
+        await pull(0, -32);
+        await touch("touchEnd");
+        assert.equal(await modal.count(), 1, "upward motion must not close");
+        await pull(0, 83);
+        await touch("touchCancel");
+        await settledModal(modal);
+        matchRect(sheet, await modal.boundingBox());
+
+        const art = await books.nth(1).locator(".cover-art").boundingBox();
+        const onBook = { x: art.x + art.width / 2, y: art.y + art.height / 2 };
+        await touch("touchStart", onBook);
+        for (const dx of [30, 64, 100, 137]) await touch("touchMove", { x: onBook.x - dx, y: onBook.y + 8 });
+        // Keep the finger down at rest before release: this tests a scroll, not a kinetic fling.
+        await page.waitForFunction(() => document.querySelector(".recent-strip").scrollLeft > 34);
+        await page.waitForTimeout(150);
+        await touch("touchEnd");
+        await page.waitForFunction(() => document.querySelector(".recent-strip").scrollLeft > 34);
+        // Wait for momentum to settle to compare the retained position, not a moving scroll offset.
+        const x = await strip.evaluate(node => new Promise(resolve => {
+          let last = node.scrollLeft;
+          let unchanged = 0;
+          const step = () => {
+            unchanged = node.scrollLeft === last ? unchanged + 1 : 0;
+            last = node.scrollLeft;
+            if (unchanged >= 5) resolve(last);
+            else requestAnimationFrame(step);
+          };
+          requestAnimationFrame(step);
+        }));
+        assert.equal(await page.locator(".reader-route").count(), 0);
+        matchRect(sheet, await modal.boundingBox());
+        await touch("touchStart", start);
+        for (const dy of [21, 44, 64, 83]) {
+          await page.evaluate(() => new Promise(requestAnimationFrame));
+          await touch("touchMove", { x: start.x, y: start.y + dy });
+        }
+        await touch("touchEnd");
+        const exitingTop = await modal.evaluate(async panel => {
+          const slide = panel.getAnimations().find(a => a.effect.getKeyframes().at(-1).transform?.includes("100%"));
+          slide.pause();
+          slide.currentTime = 80;
+          await slide.ready;
+          return panel.getBoundingClientRect().y;
+        });
+        assert.ok(exitingTop > sheet.y + 83, "the release should continue downward from the dragged position");
+        await screenshot(page, "17-grip-exit-360");
+        await modal.evaluate(node => node.getAnimations().filter(a => a.playState === "paused").forEach(a => a.play()));
+        await assertClosed();
+
+        await fab.tap();
+        await settledModal(modal);
+        assert.equal(await strip.evaluate(node => node.scrollLeft), x, "horizontal reading position survives closing");
+        assert.equal(await page.evaluate(() => scrollY), windowScroll);
+        await page.touchscreen.tap(12, 80);
+        await assertClosed();
+      } else if (width === 320) {
+        // Test the legacy light-dismiss branch without letting Chromium dismiss natively.
+        await modal.evaluate(node => {
+          delete HTMLDialogElement.prototype.closedBy;
+          node.removeAttribute("closedby");
+        });
+        await handle.tap();
+        await assertClosed();
+        await fab.tap();
+        await page.touchscreen.tap(12, 80);
+        await assertClosed();
+      } else {
+        await page.keyboard.press("Enter");
+        await assertClosed();
+      }
+      console.log("recent drawer geometry:", { width, height, fab: box, handle: grip, strip: stripBox });
+    } finally {
+      await page.close();
+    }
   }
 }
 
@@ -544,6 +742,8 @@ try {
     "recent-cancel": () => verifyRecent(browser, url, "cancel"),
     "recent-bad": () => verifyRecent(browser, url, "bad"),
     "recent-reduced": () => verifyRecent(browser, url, "reduced"),
+    "recent-no-cover": () => verifyRecent(browser, url, "no-cover"),
+    "recent-drawer": () => verifyRecentDrawer(browser, url),
     ...Object.fromEntries(["none", "bad", "clone-bad", "reduced", "cancel"].map(name =>
       [name, () => verifyFallback(browser, url, name)])),
   };

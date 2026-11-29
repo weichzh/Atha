@@ -252,8 +252,16 @@ return {query: document.querySelector("main[aria-label=书架] input[type=search
     '.query == "原生验收系列" and .sort == "书名" and .direction == "Z–A" and .focused and .cards == 1' \
     'return did not preserve query, list, sort direction and focus' >/dev/null
 
-  local recent='button[aria-label="展开最近在读"]'
+  local recent='button[data-shelf-recent-return][aria-haspopup=dialog]'
+  wait_for_script '
+const fab = document.querySelector("[data-shelf-recent-return]")?.getBoundingClientRect();
+return {standard: fab?.width === 56 && fab.height === 56};' \
+    '.standard' 'recent reading did not show a 56px FAB' >/dev/null
   webdriver_click_element "$recent" || die 'could not open the recent reading drawer'
+  wait_for_script '
+const drawer = document.querySelector(".recent-drawer[open]");
+return {ready: Boolean(drawer && drawer.getAnimations().every(animation => animation.playState !== "running"))};' \
+    '.ready' 'the recent reading drawer did not finish appearing' >/dev/null
   webdriver_click_element '.recent-drawer[open] .recent-book[title="ShelfGateRoundTrip"]' || die 'could not resume fixture from Recent Reading'
   reader_ready
   reader_back

@@ -160,7 +160,7 @@
     .nav-shell {
       inset: auto 0 0;
       width: auto;
-      min-height: calc(72px + var(--safe-area-bottom));
+      min-height: calc(var(--shell-mobile-nav-height) + var(--safe-area-bottom));
       flex-direction: row;
       padding: 6px calc(12px + var(--safe-area-right)) calc(8px + var(--safe-area-bottom)) calc(12px + var(--safe-area-left));
       border-radius: 0;

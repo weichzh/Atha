@@ -97,7 +97,7 @@
       items: [
         { id: "appearance", label: "外观主题", keywords: "应用外观 主题 深色 浅色 夜间", icon: Palette,
           detail: themeOptions.find((option) => option.value === appTheme)?.label ?? "" },
-        { id: "shelf", label: "书架布局", keywords: "封面 列数 密度 继续阅读", icon: LayoutGrid,
+        { id: "shelf", label: "书架布局", keywords: "封面 列数 密度", icon: LayoutGrid,
           detail: `${uiPrefs.state.shelfMobileColumns} 列 · ${densityChoices.find((opt) => opt.value === uiPrefs.state.shelfDesktopDensity)?.label ?? ""}` },
       ],
     },
@@ -429,14 +429,6 @@
                   type="checkbox"
                   checked={uiPrefs.state.shelfShowMeta}
                   onchange={(event) => uiPrefs.update({ shelfShowMeta: event.currentTarget.checked })}
-                />
-              </label>
-              <label>
-                <span>继续阅读默认收起</span>
-                <input
-                  type="checkbox"
-                  checked={uiPrefs.state.shelfDockCollapsed}
-                  onchange={(event) => uiPrefs.update({ shelfDockCollapsed: event.currentTarget.checked })}
                 />
               </label>
             </div>
