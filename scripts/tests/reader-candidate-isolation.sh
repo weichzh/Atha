@@ -24,11 +24,12 @@ cat > "$fixture/staged.AppImage" <<'MOCK'
 set -eu
 [[ $# == 1 && $1 == --appimage-extract ]]
 printf 'extract\n' >>"$CANDIDATE_FIXTURE/calls"
-mkdir -p squashfs-root/usr/share/applications
+mkdir -p squashfs-root/usr/share/applications squashfs-root/usr/bin
 printf '#!/bin/sh\nexit 0\n' >squashfs-root/AppRun
 chmod +x squashfs-root/AppRun
-cat >squashfs-root/usr/share/applications/Atha.desktop <<'DESKTOP'
-Exec=Atha %F
+cp -p squashfs-root/AppRun squashfs-root/usr/bin/atha-reader-app
+cat >squashfs-root/usr/share/applications/Atha.desktop <<DESKTOP
+Exec=${DESKTOP_EXEC:-atha-reader-app %F}
 MimeType=application/epub+zip;application/vnd.comicbook+zip;application/x-fictionbook+xml;application/x-fictionbook+zip;application/x-mobipocket-ebook;application/vnd.amazon.mobi8-ebook;text/markdown;text/plain;
 DESKTOP
 MOCK
@@ -38,7 +39,7 @@ set -eu
 [[ $# == 5 && $1 == association && $2 == --application && $3 == */squashfs-root/AppRun && -x $3 ]]
 [[ $4 == --fixtures && $5 == "$CANDIDATE_FIXTURE/fixtures" ]]
 printf 'association\n' >>"$CANDIDATE_FIXTURE/calls"
-jq -cn --arg privacy "${PRIVACY:-pass}" --arg candidate "$3" '{
+jq -cn --arg privacy "${PRIVACY:-pass}" --arg candidate "${RECEIPT_CANDIDATE:-$3}" '{
   evidence: "Linux Tauri GUI", scenario: "association", candidate: $candidate,
   fileAssociation: {coldStart:true,validImported:2,invalidSkipped:true,openedFirst:true,repeatCountStable:true,ordinaryLaunchLibrary:true},
   appLogPrivacy: $privacy
@@ -71,6 +72,21 @@ jq -e '
   (.reader | has("gestures") or has("candidate") | not)
 ' <<<"$receipt" >/dev/null
 [[ $(cat "$fixture/calls") == $'bundle\nbundle\nextract\nassociation' ]]
+status=0
+DESKTOP_EXEC='missing-program %F' bash "$runner" --appimage "$built" --fixtures "$fixture/fixtures" >"$fixture/reject" 2>&1 || status=$?
+if [[ $status == 0 ]]; then
+  printf '%s\n' 'invalid desktop executable passed the package check' >&2
+  exit 1
+fi
+grep -q 'desktop entry must launch the packaged atha-reader-app' "$fixture/reject"
+[[ $(tail -1 "$fixture/calls") == extract ]]
+status=0
+RECEIPT_CANDIDATE=/unrelated/AppRun bash "$runner" --appimage "$built" --fixtures "$fixture/fixtures" >"$fixture/reject" 2>&1 || status=$?
+if [[ $status == 0 ]]; then
+  printf '%s\n' 'unrelated AppRun receipt passed the package check' >&2
+  exit 1
+fi
+grep -q 'reader evidence does not refer to this AppRun' "$fixture/reject"
 status=0
 PRIVACY=fail bash "$runner" --appimage "$built" --fixtures "$fixture/fixtures" >"$fixture/reject" 2>&1 || status=$?
 [[ $status != 0 ]]

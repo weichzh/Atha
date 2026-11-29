@@ -142,8 +142,12 @@ mapfile -d '' desktop_files < <(find "$app_dir/usr/share/applications" -maxdepth
 (( ${#desktop_files[@]} == 1 )) || die 'the candidate does not contain exactly one desktop entry'
 desktop_file=${desktop_files[0]}
 exec_line=$(awk -F= '$1 == "Exec" {sub(/^Exec=/, ""); print; exit}' "$desktop_file")
-[[ $exec_line == *'%F'* || $exec_line == *'%U'* ]] ||
-  die 'the desktop entry has no multi-file association placeholder'
+case "$exec_line" in
+  'atha-reader-app %F'|'atha-reader-app %U') ;;
+  *) die 'the desktop entry must launch the packaged atha-reader-app with a multi-file placeholder' ;;
+esac
+[[ -f $app_dir/usr/bin/atha-reader-app && -x $app_dir/usr/bin/atha-reader-app ]] ||
+  die 'the desktop executable is missing from the package'
 mime_line=$(awk -F= '$1 == "MimeType" {sub(/^MimeType=/, ""); print; exit}' "$desktop_file")
 [[ -n $mime_line ]] || die 'the desktop entry has no MIME associations'
 for mime in \
@@ -168,6 +172,8 @@ jq -e '.bundle.fileAssociations? == null' reader/app/src-tauri/tauri.android.con
 
 say 'verifying cold, repeated and ordinary launch against the extracted AppRun'
 reader_evidence=$(bash scripts/check-reader-linux.sh association --application "$launcher" --fixtures "$fixtures")
+jq -e --arg launcher "$(realpath -e -- "$launcher")" '.candidate == $launcher' \
+  <<<"$reader_evidence" >/dev/null || die 'reader evidence does not refer to this AppRun'
 jq -e '
   .evidence == "Linux Tauri GUI" and .scenario == "association" and
   .fileAssociation.coldStart == true and
