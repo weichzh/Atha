@@ -1,17 +1,23 @@
-# Description: Validate every configured local reader sample in Windows host and light/dark browser modes.
+# Description: Validate one selected local reader sample in Windows host and light/dark browser modes.
 
 [CmdletBinding()]
 param(
+    [string]$SampleId,
     [string]$Manifest = 'reader/samples.json',
     [ValidateRange(1024, 65530)]
     [int]$BasePort = 18766
 )
 
 $ErrorActionPreference = 'Stop'
+if ($SampleId -cnotmatch '^[a-z0-9]+(?:-[a-z0-9]+)*$') {
+    throw 'Choose -SampleId from the reader sample manifest.'
+}
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
-$manifestPath = (Resolve-Path (Join-Path $repoRoot $Manifest)).Path
-$samples = @(Get-Content -LiteralPath $manifestPath -Raw -Encoding utf8 | ConvertFrom-Json)
-if ($samples.Count -eq 0) { throw 'Reader sample manifest is empty.' }
+$manifestPath = (Resolve-Path -LiteralPath ([IO.Path]::GetFullPath($Manifest, $repoRoot))).Path
+$samples = @(Get-Content -LiteralPath $manifestPath -Raw -Encoding utf8 |
+    ConvertFrom-Json | Where-Object id -CEQ $SampleId)
+if ($samples.Count -ne 1) { throw 'SampleId must identify exactly one entry in the reader sample manifest.' }
+if (-not $IsWindows) { throw 'The reader sample check requires Windows.' }
 
 . (Join-Path $PSScriptRoot 'Import-AthaEnvironment.ps1') -RepoRoot $repoRoot
 $cargoPath = $env:ATHA_CARGO
@@ -306,54 +312,11 @@ try {
     if (-not (Get-Command agent-browser -ErrorAction SilentlyContinue)) {
         throw 'agent-browser is not available.'
     }
-    Invoke-Checked 'python3' @('scripts/export_reader_sample.py', '--self-check')
-    $readerModules = @(
-        'reader/web/app.mjs',
-        'reader/web/content.mjs',
-        'reader/web/content-actions.mjs',
-        'reader/web/structured-actions.mjs',
-        'reader/web/reader-state.mjs',
-        'reader/web/bookmarks.mjs',
-        'reader/web/search.mjs',
-        'reader/web/style-module-package.mjs',
-        'reader/web/annotation-store.mjs',
-        'reader/web/annotations.mjs',
-        'reader/web/conversations.mjs',
-        'reader/web/diagnostics.mjs',
-        'reader/web/interaction.mjs',
-        'reader/web/locator.mjs',
-        'reader/web/message-store.mjs',
-        'reader/web/navigation.mjs',
-        'reader/web/pagination.mjs',
-        'reader/web/preferences.mjs',
-        'reader/web/session.mjs'
-    )
-    foreach ($module in $readerModules) {
-        Invoke-Checked 'node' @('--check', $module)
-    }
-    Invoke-Checked 'node' @('--test', 'reader/web/reader-state.test.mjs')
-    $bundleCheck = Join-Path $repoRoot '.tmp/atha-reader-bundle-check.mjs'
-    [IO.File]::WriteAllText(
-        $bundleCheck,
-        [string]::Join("`n", @($readerModules | ForEach-Object { [IO.File]::ReadAllText((Join-Path $repoRoot $_)) })),
-        [Text.UTF8Encoding]::new($false)
-    )
-    try {
-        Invoke-Checked 'node' @('--check', $bundleCheck)
-    }
-    finally {
-        Remove-Item -LiteralPath $bundleCheck -Force
-    }
-    Invoke-Checked $cargoPath @('fmt', '--manifest-path', 'Cargo.toml', '--all', '--check')
-    Invoke-Checked $cargoPath @('clippy', '--manifest-path', 'Cargo.toml', '--workspace', '--all-targets', '--locked', '--', '-D', 'warnings')
-    Invoke-Checked $cargoPath @('test', '--manifest-path', 'Cargo.toml', '--workspace', '--all-targets', '--locked')
     Invoke-Checked $cargoPath @('build', '--manifest-path', 'Cargo.toml', '--package', 'atha-reader-host', '--locked')
     New-Item -ItemType Directory -Path $screenshots -Force | Out-Null
 
-    for ($index = 0; $index -lt $samples.Count; $index++) {
-        $sample = $samples[$index]
+    foreach ($sample in $samples) {
         Write-Host "Validating $($sample.id)..."
-        if ($sample.id -notmatch '^[a-z0-9-]+$') { throw "Invalid sample id: $($sample.id)" }
         if ($sample.source) {
             $sourcePath = (Resolve-Path (Join-Path $repoRoot $sample.source)).Path
             $outputName = Split-Path ([string]$sample.root) -Leaf
@@ -405,7 +368,7 @@ try {
         }
 
         Invoke-ReaderHost $bookRoot $sample
-        $port = $BasePort + $index
+        $port = $BasePort
         $server = Start-ValidationServer $bookRoot $port
         $session = "atha-reader-$($sample.id)-$PID"
         try {

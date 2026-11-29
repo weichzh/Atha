@@ -5,13 +5,13 @@ param(
     [string]$PrivateFixtures,
     [switch]$VerifyLinuxGui,
     [switch]$VerifyAndroid,
-    [string]$Device
+    [string]$Device,
+    [string]$Application,
+    [string]$CandidateFixtures
 )
 
 $ErrorActionPreference = 'Stop'
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
-. (Join-Path $PSScriptRoot 'Import-AthaEnvironment.ps1') -RepoRoot $repoRoot
-$cargoPath = $env:ATHA_CARGO
 
 function Invoke-Checked {
     param([string]$FilePath, [string[]]$Arguments, [string]$Failure)
@@ -27,6 +27,21 @@ if (($VerifyLinuxGui -or $VerifyAndroid) -and [string]::IsNullOrWhiteSpace($Priv
 if ($VerifyAndroid -and [string]::IsNullOrWhiteSpace($Device)) {
     throw 'VerifyAndroid requires an explicit physical Device serial.'
 }
+
+if ($VerifyLinuxGui) {
+    if (-not $IsLinux) { throw 'VerifyLinuxGui requires Linux.' }
+    if ([string]::IsNullOrWhiteSpace($Application)) {
+        throw 'VerifyLinuxGui requires -Application from linux:run --build-only --dictionary-fixtures.'
+    }
+    $arguments = @('dictionary', '--application', $Application, '--private-fixtures', $PrivateFixtures)
+    if ($CandidateFixtures) { $arguments += @('--fixtures', $CandidateFixtures) }
+    & bash (Join-Path $PSScriptRoot 'check-reader-linux.sh') @arguments
+    if ($LASTEXITCODE -ne 0) { throw 'Dictionary Linux GUI gate failed.' }
+    if (-not $VerifyAndroid) { return }
+}
+
+. (Join-Path $PSScriptRoot 'Import-AthaEnvironment.ps1') -RepoRoot $repoRoot
+$cargoPath = $env:ATHA_CARGO
 
 $resolvedFixtures = $null
 if (-not [string]::IsNullOrWhiteSpace($PrivateFixtures)) {
@@ -91,13 +106,6 @@ try {
             throw 'Dictionary benchmark exceeded the accepted latency or memory budget.'
         }
         $benchmark | Format-List
-    }
-
-    if ($VerifyLinuxGui) {
-        & (Join-Path $PSScriptRoot 'check-fb2-source.ps1') `
-            -VerifyLinuxGui `
-            -DictionaryFixtureRoot $resolvedFixtures
-        if ($LASTEXITCODE -ne 0) { throw 'Dictionary Linux GUI gate failed.' }
     }
 
     if ($VerifyAndroid) {

@@ -6,7 +6,7 @@ description: 补齐 Android 应用壳的鼠标和键盘网页菜单拦截，保�
 
 ## Status
 
-accepted
+implemented
 
 ## Problem
 

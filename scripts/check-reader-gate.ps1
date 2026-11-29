@@ -1,20 +1,42 @@
-# Description: Run the complete M2 reader gate with difficult samples, a large book, crash recovery, memory, and performance evidence.
+# Description: Run one Windows M2 reader verification scenario.
 
 [CmdletBinding()]
 param(
+    [ValidateSet('Sample', 'Search', 'Memory', 'Recovery', 'Performance')]
+    [string]$Scenario,
+    [string]$SampleId,
     [string]$LargeEpub = 'fixtures/local/数学及其历史 (2026).epub',
     [ValidateRange(1024, 65530)]
     [int]$BasePort = 21200
 )
 
 $ErrorActionPreference = 'Stop'
+if (-not $Scenario) {
+    throw 'Choose -Scenario Sample, Search, Memory, Recovery, or Performance.'
+}
+if ($Scenario -eq 'Sample') {
+    if ($SampleId -cnotmatch '^[a-z0-9]+(?:-[a-z0-9]+)*$') {
+        throw 'Sample requires -SampleId from reader/samples.json.'
+    }
+    if ($PSBoundParameters.ContainsKey('LargeEpub')) { throw 'Sample does not accept -LargeEpub.' }
+}
+elseif ($PSBoundParameters.ContainsKey('SampleId')) {
+    throw '-SampleId is only valid with Sample.'
+}
+if ($Scenario -notin @('Sample', 'Search') -and $PSBoundParameters.ContainsKey('BasePort')) {
+    throw '-BasePort is only valid with Sample or Search.'
+}
+if ($Scenario -ne 'Sample' -and [string]::IsNullOrWhiteSpace($LargeEpub)) {
+    throw "$Scenario requires a large EPUB path."
+}
+if (-not $IsWindows -and $Scenario -ne 'Sample') {
+    throw 'The M2 reader checks require Windows.'
+}
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
-$largeEpubPath = (Resolve-Path (Join-Path $repoRoot $LargeEpub)).Path
 $largeOutputName = 'math-history-r8'
 $largeRoot = Join-Path $repoRoot "fixtures/local/$largeOutputName"
 $hostPath = Join-Path $repoRoot 'target/debug/atha-reader-host.exe'
 $manifestName = '.atha-reader.json'
-$env:AGENT_BROWSER_DEFAULT_TIMEOUT = '120000'
 
 function Invoke-Checked {
     param([string]$FilePath, [string[]]$Arguments, [switch]$Quiet)
@@ -223,12 +245,11 @@ function Test-LargeBookSearch {
     }
 }
 
-Push-Location $repoRoot
-try {
-    Invoke-Checked 'pwsh' @('-NoProfile', '-File', 'scripts/check-reader-samples.ps1', '-BasePort', [string]$BasePort)
+function Initialize-LargeBook {
+    $path = (Resolve-Path -LiteralPath ([IO.Path]::GetFullPath($LargeEpub, $repoRoot))).Path
     Invoke-Checked 'python' @(
         'scripts/export_reader_sample.py',
-        '--epub', $largeEpubPath,
+        '--epub', $path,
         '--all-xhtml',
         '--entry', 'EPUB/text/ch012.xhtml',
         '--entry', 'EPUB/text/ch013.xhtml',
@@ -236,32 +257,65 @@ try {
         '--output', $largeOutputName
     ) -Quiet
     $manifest = Get-Content -LiteralPath (Join-Path $largeRoot $manifestName) -Raw -Encoding utf8 | ConvertFrom-Json
-    $sourceHash = (Get-FileHash -LiteralPath $largeEpubPath -Algorithm SHA256).Hash.ToLowerInvariant()
+    $sourceHash = (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash.ToLowerInvariant()
     if ($sourceHash -ne '0af5dff0c0d1eb369a096b18d05eb77a4cd9c03808748db8274d5e77bbfe7368' -or @($manifest.sections).Count -ne 173) {
         throw 'Large-book fixture identity changed.'
     }
-    Test-LargeBookSearch ($BasePort + 10)
-    $memoryRuns = @(1..3 | ForEach-Object { Measure-LargeBookHost })
-    $memory = $memoryRuns | Sort-Object peak_mib -Descending | Select-Object -First 1
-    Test-CrashRecovery
-    Invoke-Checked 'pwsh' @(
-        '-NoProfile',
-        '-File', 'scripts/check-reader-slice.ps1',
-        '-BookRoot', $largeRoot,
-        '-Entry', 'EPUB/text/ch012.xhtml'
-    )
     [pscustomobject]@{
-        source_mib = [Math]::Round((Get-Item -LiteralPath $largeEpubPath).Length / 1MB, 2)
+        source_mib = [Math]::Round((Get-Item -LiteralPath $path).Length / 1MB, 2)
         sections = @($manifest.sections).Count
         resources = @($manifest.resources).Count
-        peak_processes = $memory.peak_processes
-        peak_working_set_mib = $memory.peak_mib
-        memory_run_peaks_mib = [string]::Join(', ', @($memoryRuns.peak_mib))
-        memory_samples = [string]::Join(', ', @($memoryRuns.samples))
-        search = '288 results / 104 sections'
-        crash_recovery = 'pass'
-        performance = 'pass'
-    } | Format-List
+    }
+}
+
+function Build-WindowsReaderHost {
+    . (Join-Path $PSScriptRoot 'Import-AthaEnvironment.ps1') -RepoRoot $repoRoot
+    Invoke-Checked $env:ATHA_CARGO @('build', '--package', 'atha-reader-host', '--locked')
+    if (-not (Test-Path -LiteralPath $hostPath -PathType Leaf)) { throw 'Windows reader host is missing.' }
+}
+
+function Invoke-ReaderScenario {
+    if ($Scenario -eq 'Sample') {
+        Invoke-Checked 'pwsh' @('-NoProfile', '-File', 'scripts/check-reader-samples.ps1',
+            '-SampleId', $SampleId, '-BasePort', [string]$BasePort)
+        return
+    }
+
+    $fixture = Initialize-LargeBook
+    switch ($Scenario) {
+        'Search' {
+            $env:AGENT_BROWSER_DEFAULT_TIMEOUT = '120000'
+            Test-LargeBookSearch $BasePort
+            $fixture | Add-Member -NotePropertyName search -NotePropertyValue '288 results / 104 sections'
+        }
+        'Memory' {
+            Build-WindowsReaderHost
+            $memoryRuns = @(1..3 | ForEach-Object { Measure-LargeBookHost })
+            $memory = $memoryRuns | Sort-Object peak_mib -Descending | Select-Object -First 1
+            $fixture | Add-Member -NotePropertyMembers @{
+                peak_processes = $memory.peak_processes
+                peak_working_set_mib = $memory.peak_mib
+                memory_run_peaks_mib = [string]::Join(', ', @($memoryRuns.peak_mib))
+                memory_samples = [string]::Join(', ', @($memoryRuns.samples))
+            }
+        }
+        'Recovery' {
+            Build-WindowsReaderHost
+            Test-CrashRecovery
+            $fixture | Add-Member -NotePropertyName crash_recovery -NotePropertyValue 'pass'
+        }
+        'Performance' {
+            Invoke-Checked 'pwsh' @('-NoProfile', '-File', 'scripts/check-reader-slice.ps1',
+                '-BookRoot', $largeRoot, '-Entry', 'EPUB/text/ch012.xhtml', '-BenchmarkOnly')
+            $fixture | Add-Member -NotePropertyName performance -NotePropertyValue 'pass'
+        }
+    }
+    $fixture | Format-List
+}
+
+Push-Location $repoRoot
+try {
+    Invoke-ReaderScenario
 }
 finally {
     Pop-Location

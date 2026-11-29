@@ -50,26 +50,53 @@ test('Driver preflight prefers PATH and supports custom CARGO_HOME and legacy ca
   const path = f.executable(join(f.bin, 'tauri-driver'));
   assert.equal(f.resolveDriver().stdout.trim(), path);
 });
-test('Missing driver fails the full gate before build, fixture writes or GUI startup', linux, t => {
-  const f = setup(t), touched = join(f.root, 'unexpected-side-effect');
+function stubPrerequisites(f, touched) {
   for (const command of ['dirname', 'uname']) symlinkSync('/usr/bin/' + command, join(f.bin, command));
-  for (const command of ['base64', 'curl', 'jq', 'sha256sum', 'ss', 'systemctl', 'systemd-run', 'WebKitWebDriver', 'mise', 'python3', 'mkdir']) {
+  for (const command of ['base64', 'curl', 'jq', 'sha256sum', 'ss', 'systemctl', 'systemd-run', 'WebKitWebDriver', 'mise', 'cargo', 'pnpm', 'python3', 'mkdir']) {
     f.executable(join(f.bin, command), `echo touched > '${touched}'; exit 99`);
   }
-  f.env.ATHA_TAURI_DRIVER = join(f.root, 'missing-driver');
-  for (const flags of [[], ['--software-compositing'], ['--cpu-painting'], ['--cpu-painting', '--software-compositing']]) {
-    const result = spawnSync('/bin/bash', [runner, ...flags], { cwd: f.root, env: f.env, encoding: 'utf8' });
-    assert.notEqual(result.status, 0); assert.match(result.stderr, /not an executable file/);
+}
+
+test('Invalid choices, missing candidates and missing fixtures stop before any side effects', linux, t => {
+  const f = setup(t), touched = join(f.root, 'unexpected-side-effect');
+  stubPrerequisites(f, touched);
+  const application = f.executable(join(f.repo, 'candidate binary'));
+  const run = (...args) => spawnSync('/bin/bash', [runner, ...args], { cwd: f.root, env: f.env, encoding: 'utf8' });
+  assert.match(run('--help').stdout, /Scenarios/);
+  for (const [args, error] of [
+    [[], /select a scenario/],
+    [['all', '--application', application], /unknown option or scenario/],
+    [['gestures', '--shelf', '--application', application], /exactly one scenario/],
+    [['shelf'], /provide --application/],
+    [['--shelf', '--application', 'missing'], /candidate application is not an executable file/],
+    [['shelf', '--application', application], /prepared fixtures are missing/],
+    [['--shelf', '--application', '--cpu-painting'], /missing value for --application/],
+  ]) {
+    const result = run(...args);
+    assert.notEqual(result.status, 0);
+    assert.match(result.stderr, error);
     assert.equal(existsSync(touched), false, result.stderr);
   }
 });
 
-test('Reading-memory fixture resets after optional reading without loosening the exact assertion', linux, () => {
+test('Missing driver fails a valid selected scenario before fixture writes or GUI startup', linux, t => {
+  const f = setup(t), touched = join(f.root, 'unexpected-side-effect');
+  stubPrerequisites(f, touched);
+  f.env.ATHA_TAURI_DRIVER = join(f.root, 'missing-driver');
+  const application = f.executable(join(f.repo, 'candidate binary'));
+  f.executable(join(f.repo, 'fixtures/fb2_import'), `echo touched > '${touched}'; exit 99`);
+  for (const flags of [[], ['--software-compositing'], ['--cpu-painting'], ['--cpu-painting', '--software-compositing']]) {
+    const result = spawnSync('/bin/bash', [runner, 'shelf', '--application', application, ...flags], { cwd: f.root, env: f.env, encoding: 'utf8' });
+    assert.notEqual(result.status, 0); assert.match(result.stderr, /ATHA_TAURI_DRIVER is not an executable file/);
+    assert.equal(existsSync(touched), false, result.stderr);
+  }
+});
+
+test('Reading-memory scenario re-seeds the exact recent-reading assertion in each viewport', linux, () => {
   const main = readFileSync(runner, 'utf8');
-  const call = main.indexOf('  verify_reading_memory\n');
-  assert(call > main.indexOf('run_gesture_gate private'), 'optional real reading must precede the isolated memory fixture');
-  assert(main.slice(main.lastIndexOf('for width in 360 1000; do', call), call).startsWith('for width in 360 1000; do'),
-    'reseed in each reopened memory viewport');
+  assert.match(main, /memory\|workspace\) fixture_executables\+=\(message_reading\)/);
+  assert.match(main, /if \[\[ \$scenario == memory \|\| \$scenario == workspace \]\]; then[\s\S]+?seeds_reading_memory_gui_fixture --ignored --exact/);
+  assert.match(main, /  memory\)\n    for width in 360 1000; do\n      set_window_size "\$width" 760\n      verify_reading_memory/);
   const source = readFileSync(ui, 'utf8');
   const start = source.indexOf('  statistics=$(jq -cn', source.indexOf('verify_reading_memory()'));
   const end = source.indexOf("  nav_tab '记忆'", start);
@@ -170,7 +197,7 @@ for (const caseName of ['pointer', 'formal gesture gate', 'key', 'text', 'click'
   writeFileSync(join(root, 'other-run', 'isolated-fixture'), 'unrelated');
   const source = readFileSync(runner, 'utf8');
   const body = (name, next) => source.slice(source.indexOf(`${name}() {`), source.indexOf(`${next}() {`));
-  const publicGate = source.match(/^run_gesture_gate public$/m)?.[0];
+  const publicGate = source.match(/^    run_gesture_gate public$/m)?.[0];
   assert(publicGate, 'the formal public gesture gate must run in the current shell');
   const input = {
     pointer: `perform_pointer_action '{"x":10,"y":20}' tap`,
@@ -233,4 +260,220 @@ ${invoke}
   ], 'do not send cancellation or touch other units after the stalled action');
   assert.equal(existsSync(join(root, 'run')), false, 'isolated run data must still be cleaned');
   assert.equal(readFileSync(join(root, 'other-run', 'isolated-fixture'), 'utf8'), 'unrelated');
+});
+
+test('Formula wrapper selects only formula and forwards explicit candidate, samples and graphics options', linux, t => {
+  const f = setup(t);
+  const dir = join(f.repo, 'scripts');
+  const wrapper = join(dir, 'check-reader-formula-performance.sh');
+  mkdirSync(dir);
+  writeFileSync(wrapper, readFileSync(new URL('../check-reader-formula-performance.sh', import.meta.url)));
+  f.executable(join(dir, 'check-reader-linux.sh'), 'printf "%s\\n" "$@"; exit 23');
+  for (const command of ['bash', 'dirname']) symlinkSync('/usr/bin/' + command, join(f.bin, command));
+  const args = ['--epub', 'private book.epub', '--metadata', 'private sidecar.json',
+    '--application', 'candidate A', '--gesture-measurements', '2', '--software-compositing'];
+  const result = spawnSync('/bin/bash', [wrapper, ...args], { cwd: f.root, env: f.env, encoding: 'utf8' });
+  assert.equal(result.status, 23);
+  assert.deepEqual(result.stdout.trim().split('\n'), [
+    'formula', '--formula-epub', 'private book.epub', '--formula-metadata', 'private sidecar.json',
+    '--application', 'candidate A', '--gesture-measurements', '2', '--software-compositing',
+  ]);
+});
+
+test('Scoped local checks use only named files, and stop before type check when the tests fail', linux, t => {
+  const f = setup(t);
+  const scope = fileURLToPath(new URL('../check-reader-scope.sh', import.meta.url));
+  symlinkSync('/usr/bin/dirname', join(f.bin, 'dirname'));
+  f.executable(join(f.bin, 'mise'), 'printf "%s\\n" "$*"; if [ "$3" = node ]; then exit "${TEST_RESULT:-0}"; fi');
+  const run = (...args) => spawnSync('/bin/bash', [scope, ...args], { cwd: f.root, env: f.env, encoding: 'utf8' });
+  assert.equal(run().status, 2);
+  assert.equal(run('all').status, 2);
+  const result = run('interaction');
+  assert.equal(result.status, 0, result.stderr);
+  const lines = result.stdout.trim().split('\n');
+  assert.deepEqual(lines, [
+    'exec -- node --test reader/web/interaction.test.mjs reader/web/navigation.test.mjs reader/web/selection.test.mjs',
+    'exec -- pnpm --dir reader/app check',
+  ]);
+  f.env.TEST_RESULT = '23';
+  const failed = run('interaction');
+  assert.equal(failed.status, 23);
+  assert.equal(failed.stdout.trim(), lines[0]);
+});
+
+test('Formula identity mismatch stays private and fails before profile or driver preflight', linux, t => {
+  const f = setup(t), touched = join(f.root, 'unexpected-side-effect');
+  stubPrerequisites(f, touched);
+  f.executable(join(f.bin, 'sha256sum'), 'printf "%064d  -\\n" 1');
+  symlinkSync('/usr/bin/awk', join(f.bin, 'awk'));
+  rmSync(join(f.bin, 'jq'));
+  symlinkSync('/usr/bin/jq', join(f.bin, 'jq'));
+  const app = f.executable(join(f.repo, 'candidate'));
+  f.executable(join(f.repo, 'fixtures/fb2_import'));
+  f.executable(join(f.repo, 'fixtures/epub_import'));
+  writeFileSync(join(f.repo, 'fixtures/kernel-payload.json'), '{}');
+  const epub = join(f.root, 'PRIVATE-SAMPLE.epub'), metadata = join(f.root, 'PRIVATE-SIDECAR.json');
+  writeFileSync(epub, 'PRIVATE-CONTENT');
+  writeFileSync(metadata, JSON.stringify({ source_sha256: '0'.repeat(64), entry: 'PRIVATE-ENTRY' }));
+  const result = spawnSync('/bin/bash', [runner, 'formula', '--application', app,
+    '--formula-epub', epub, '--formula-metadata', metadata], { cwd: f.root, env: f.env, encoding: 'utf8' });
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /formula EPUB does not match its metadata/);
+  assert.doesNotMatch(result.stdout + result.stderr, /PRIVATE|0{64}/);
+  assert.equal(existsSync(touched), false);
+});
+
+test('Dictionary candidate tools and private manifest are explicit and checked before GUI startup', linux, t => {
+  const f = setup(t), touched = join(f.root, 'unexpected-side-effect');
+  stubPrerequisites(f, touched);
+  const app = f.executable(join(f.repo, 'candidate'));
+  f.executable(join(f.repo, 'fixtures/fb2_import'));
+  const privateDir = join(f.root, 'PRIVATE-FIXTURE');
+  mkdirSync(privateDir);
+  const run = (scenario, ...args) => spawnSync('/bin/bash', [runner, scenario, '--application', app, ...args], {
+    cwd: f.root, env: f.env, encoding: 'utf8'
+  });
+  const missingTools = run('dictionary', '--private-fixtures', privateDir);
+  assert.notEqual(missingTools.status, 0);
+  assert.match(missingTools.stderr, /candidate fixture tool is missing: dictionary_unit/);
+  f.executable(join(f.repo, 'fixtures/dictionary_unit'));
+  f.executable(join(f.repo, 'fixtures/dictionary_lookup'));
+  for (const [result, error] of [
+    [run('dictionary'), /requires --private-fixtures/],
+    [run('dictionary', '--private-fixtures', privateDir), /output manifest is missing/],
+    [run('shelf', '--private-fixtures', privateDir), /requires the dictionary scenario/],
+  ]) {
+    assert.notEqual(result.status, 0);
+    assert.match(result.stderr, error);
+    assert.doesNotMatch(result.stdout + result.stderr, /PRIVATE-FIXTURE/);
+  }
+  assert.equal(existsSync(touched), false);
+});
+
+test('Private dictionary setup runs each real test name, checks MDD and budgets, and emits no fixture details', linux, t => {
+  const f = setup(t);
+  const runRoot = join(f.repo, 'stub-run'), fixtures = join(f.root, 'tools'), privateDir = join(f.root, 'PRIVATE-FIXTURE');
+  for (const path of [runRoot, fixtures, privateDir]) mkdirSync(path);
+  const meta = join(privateDir, 'dictionary-english-output.json');
+  writeFileSync(meta, JSON.stringify({ mdict: [{ query: 'sample term', definitionSha256: 'PRIVATE-HASH' }], kindle: [] }));
+  writeFileSync(join(privateDir, 'PRIVATE-MDICT.mdx'), '');
+  const tool = `
+set -eu
+[ "$ATHA_PRIVATE_DICTIONARY_ROOT" = "$TEST_PRIVATE" ] && [ "$TMPDIR" = "$TEST_RUN" ]
+[ "$2" = --exact ] || exit 99
+printf '%s\\n' "$1" >>"$TEST_RUN/calls"
+printf 'PRIVATE-PANIC-OR-DEBUG-OUTPUT\\n'
+case "$1" in
+  *private_dictionary_benchmark)
+    [ "$ATHA_DICTIONARY_BENCHMARK_ROOT" = "$TEST_RUN/dictionary-benchmark" ]
+    [ "$*" = "$1 --exact --color never --ignored --nocapture" ]
+    printf 'dictionary_benchmark={"peak_rss_kib":9000,"mdict_cold_lookup_p95_us":1,"kindle_cold_lookup_p95_us":2,"mdd_cold_lookup_p95_us":3,"mdict_hot_lookup_p95_us":4,"kindle_hot_lookup_p95_us":5,"mdd_hot_lookup_p95_us":%s,"unexpected":"PRIVATE-JSON"}\\n' "\${HOT_MDD:-6}"
+    ;;
+  *seed_private_dictionary_gui_gate)
+    [ "$ATHA_DICTIONARY_GATE_DATA_ROOT" = "$TEST_RUN/data/com.atha.reader" ]
+    [ "$ATHA_DICTIONARY_GATE_QUERY_PATH" = "$TEST_RUN/legacy-dictionary-query.json" ]
+    dir="$ATHA_DICTIONARY_GATE_DATA_ROOT/Dictionaries/only-test-record"
+    mkdir -p "$dir"
+    printf '{"id":"eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee","format":"mdict","title":"PRIVATE-DICTIONARY-TITLE","entryCount":10,"resourceCount":%s}\\n' "\${MDD_COUNT:-1}" >"$dir/dictionary.json"
+    ;;
+  *private_english_dictionary_outputs_are_substantive)
+    [ "\${FAIL_MANIFEST:-0}" = 0 ] || exit 31
+    ;;
+esac
+if [ "\${EMPTY_TEST:-0}" = 1 ]; then
+  printf 'test result: ok. 0 passed;\\n'
+else
+  printf 'test result: ok. 1 passed;\\n'
+fi`;
+  for (const name of ['dictionary_lookup', 'dictionary_unit']) f.executable(join(fixtures, name), tool);
+  const helper = fileURLToPath(new URL('../lib/reader-linux-dictionary.sh', import.meta.url));
+  function run(options = {}) {
+    const calls = join(runRoot, 'calls');
+    rmSync(calls, { force: true });
+    const result = spawnSync('/bin/bash', ['-ec', `
+set -Eeuo pipefail
+shopt -s nullglob
+run_root=$TEST_RUN
+library_root=$run_root/data/com.atha.reader
+privacy_file=$run_root/privacy.txt
+fixture_tools=$2
+dictionary_fixtures=$TEST_PRIVATE
+dictionary_manifest=$dictionary_fixtures/dictionary-english-output.json
+script_root=$(dirname "$1")/..
+die() { printf '%s\\n' "$*" >&2; exit 1; }
+source "$1"
+prepare_dictionary_gate
+printf '%s\\n' "$dictionary_benchmark"
+`, 'dictionary-setup-test', helper, fixtures], {
+      cwd: f.root, env: { ...process.env, TEST_PRIVATE: privateDir, TEST_RUN: runRoot, ...options }, encoding: 'utf8'
+    });
+    assert.doesNotMatch(result.stdout + result.stderr, /PRIVATE|sample term/);
+    return { result, calls: readFileSync(calls, 'utf8').trim().split('\n') };
+  }
+  const good = run();
+  assert.equal(good.result.status, 0, good.result.stderr);
+  assert.equal(JSON.parse(good.result.stdout).mdd_hot_lookup_p95_us, 6);
+  assert.deepEqual(good.calls, [
+    'private_mdict_sample_imports_and_looks_up_without_content_artifacts',
+    'reader::dictionary::tests::private_kindle_sample_supports_sparse_exact_lookup',
+    'reader::dictionary::tests::private_english_dictionary_outputs_are_substantive',
+    'reader::dictionary::tests::private_dictionary_benchmark',
+    'reader::dictionary::tests::seed_private_dictionary_gui_gate'
+  ]);
+  for (const [options, pattern, count] of [
+    [{ FAIL_MANIFEST: '1' }, /manifest did not match/, 3],
+    [{ HOT_MDD: '100001' }, /did not meet the budget/, 4],
+    [{ MDD_COUNT: '0' }, /has no MDict with MDD/, 5],
+    [{ EMPTY_TEST: '1' }, /MDict and MDD compatibility failed/, 1],
+  ]) {
+    const failed = run(options);
+    assert.notEqual(failed.result.status, 0);
+    assert.match(failed.result.stderr, pattern);
+    assert.equal(failed.calls.length, count);
+  }
+});
+
+test('Dictionary GUI route requires the manifest-backed candidate response before driving selection', linux, t => {
+  const f = setup(t);
+  const helper = fileURLToPath(new URL('../lib/reader-linux-dictionary.sh', import.meta.url));
+  const command = `
+set -Eeuo pipefail
+run_root=$PWD
+privacy_file=$run_root/private-tokens
+dictionary_id=9999999999999999999999999999999999999999999999999999999999999999
+dictionary_query='fixture keyword'
+dictionary_manifest_digest=$TEST_DIGEST
+reader_highlight_script=fixture-probe
+visible_source_highlight=.visible
+die() { printf '%s\\n' "$*" >&2; exit 1; }
+set_window_size() { [[ $* == '1000 760' ]]; }
+fire_tauri_drag_event() { [[ $1 == tauri://drag-drop && $(<"$2") == "$dictionary_query" ]]; }
+wait_for_script() { printf '{"point":{"x":12,"y":20,"endX":42,"endY":20}}\\n'; }
+webdriver_click_element() { printf 'click:%s\\n' "$1"; }
+reader_ready() { :; }
+execute_sync() { printf '"%s"\\n' "$dictionary_id"; }
+execute_async() {
+  printf '%s\\n' "$1" >"$run_root/native-lookup.js"
+  printf '%s\\n' '{"ok":true,"definition":"hello","privateTokens":["SECRET-FIXTURE-CONTENT"]}'
+}
+reader_chrome() { :; }
+click_label() { printf 'label:%s\\n' "$2"; }
+set_text_input() { [[ $2 == "$dictionary_query" ]]; }
+perform_pointer_action() { [[ $2 == drag ]] && printf 'trusted-drag-route\\n'; }
+source "$1"
+verify_dictionary_gate`;
+  const run = TEST_DIGEST => spawnSync('/bin/bash', ['-ec', command, 'dictionary-gui-stub', helper], {
+    cwd: f.root, env: { ...process.env, TEST_DIGEST }, encoding: 'utf8'
+  });
+  // SHA-256 of the deliberately tiny synthetic candidate definition "hello".
+  const good = run('2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824');
+  assert.equal(good.status, 0, good.stderr);
+  assert.match(good.stdout, /trusted-drag-route\nlabel:查词\nclick:.*关闭词典/);
+  const script = readFileSync(join(f.root, 'native-lookup.js'), 'utf8');
+  assert.doesNotThrow(() => new Function(script));
+  assert.match(script, /invoke\("lookup_local_dictionary", \{dictionaryId, query\}\)/);
+  const bad = run('0'.repeat(64));
+  assert.notEqual(bad.status, 0);
+  assert.match(bad.stderr, /candidate MDict definition did not match/);
+  assert.doesNotMatch(bad.stdout + bad.stderr, /trusted-drag-route|SECRET|fixture keyword|hello|0{64}/);
 });

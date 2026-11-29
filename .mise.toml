@@ -12,3 +12,15 @@ run = "python3 scripts/repo-cleanup.py"
 [tasks."android:run"]
 description = "编译并以本机试用签名覆盖安装到指定 PCT-AL10，启动 Atha"
 run = "bash scripts/check-pct-reader.sh run --local-test"
+
+[tasks."linux:run"]
+description = "构建 Linux 阅读器并启动；--build-only 保留可供专项使用的候选"
+run = "bash scripts/run-reader-linux.sh"
+
+[tasks."reader:verify"]
+description = "使用现成 Linux 候选，只验证指定场景"
+run = "bash scripts/check-reader-linux.sh"
+
+[tasks."reader:check"]
+description = "运行显式范围的阅读器单测与类型检查"
+run = "bash scripts/check-reader-scope.sh"
