@@ -78,4 +78,4 @@ app=$(mise run linux:run -- --build-only)
 mise run reader:verify -- memory --application "$app"
 ```
 
-在场景的 360／1000 CSS px 窗口复验新增范围：空查「原文」从四条消息收敛为两根；`第二节正文` 从「全部」三条收敛为一段，短搜 `正文` 仍只命中本书当前引文；历史引文 `正文重点` 不命中。`公共记忆` 在「原文」无结果，「全部／对话」各两条。已有 Linux gate 验旧路径；新增断言与独立审查由父任务完成，PCT-AL10 留待统一试装。
+Linux WebKitGTK 已用产品代码 `4a81b71a` 在 360／1000 CSS px 的隔离窗口复验：空查「原文」从四条消息收敛为两根；`第二节正文` 从「全部」三条收敛为一段，短搜 `正文` 只命中本书当前引文，历史引文 `正文重点` 不命中。`公共记忆` 在「原文」无结果，「全部／对话」各两条。断言已并入现有 `memory` 专项，无需新命令；收据见 `artifacts/local/memory-source-filter/native/memory.json`。PCT-AL10 留待统一试装。
