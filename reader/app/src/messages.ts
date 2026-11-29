@@ -114,7 +114,7 @@ export interface MessageSearchHit {
   text: string;
 }
 
-export type ReadingMemoryFilter = "all" | "annotation" | "conversation";
+export type ReadingMemoryFilter = "all" | "source" | "annotation" | "conversation";
 export type ReadingMemorySort = "relevance" | "recent";
 
 export interface ReadingMemoryHit {

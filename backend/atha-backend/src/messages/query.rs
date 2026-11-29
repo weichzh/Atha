@@ -294,6 +294,7 @@ impl MessageStore {
         edition_id: Option<&str>,
     ) -> Result<Vec<ReadingMemoryHit>, MessageError> {
         let edition = edition_id.map(decode_hex::<32>).transpose()?;
+        let source_projection = filter == ReadingMemoryFilter::Source;
         let (source, predicate, term, relevance_available) = if query.trim().is_empty() {
             ("message m", "", None, false)
         } else {
@@ -303,15 +304,23 @@ impl MessageStore {
             if text.chars().count() < 3 {
                 (
                     source,
-                    "AND (message_search.selected_text LIKE ?1 ESCAPE '\\'
-                       OR message_search.plain_text LIKE ?1 ESCAPE '\\')",
+                    if source_projection {
+                        "AND message_search.selected_text LIKE ?1 ESCAPE '\\'"
+                    } else {
+                        "AND (message_search.selected_text LIKE ?1 ESCAPE '\\'
+                           OR message_search.plain_text LIKE ?1 ESCAPE '\\')"
+                    },
                     Some(format!("%{}%", escape_like(text))),
                     false,
                 )
             } else {
                 (
                     source,
-                    "AND message_search MATCH ?1",
+                    if source_projection {
+                        "AND message_search.selected_text MATCH ?1"
+                    } else {
+                        "AND message_search MATCH ?1"
+                    },
                     Some(format!("\"{}\"", text.replace('"', "\"\""))),
                     true,
                 )
@@ -319,10 +328,16 @@ impl MessageStore {
         };
         let kind = match filter {
             ReadingMemoryFilter::All => "",
+            ReadingMemoryFilter::Source => "AND m.id = root.id",
             ReadingMemoryFilter::Annotation => {
                 "AND m.id = root.id AND revision.kind = 'source-only'"
             }
             ReadingMemoryFilter::Conversation => "AND revision.kind = 'text'",
+        };
+        let body = if source_projection {
+            "''"
+        } else {
+            "revision.plain_text"
         };
         let rank = if relevance_available && sort == ReadingMemorySort::Relevance {
             "rank, "
@@ -332,7 +347,7 @@ impl MessageStore {
         let sql = format!(
             "SELECT lower(hex(m.id)), lower(hex(root.id)), lower(hex(c.id)),
                     lower(hex(e.id)), e.title, e.authors_json, anchor.section_id,
-                    anchor.selected_text, revision.plain_text,
+                    anchor.selected_text, {body},
                     anchor.current_locator_json, m.updated_at_ms
              FROM {source}
              JOIN message_revision revision

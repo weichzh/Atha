@@ -1463,7 +1463,7 @@ case "$scenario" in
       set_window_size "$width" 760
       verify_reading_memory
     done
-    details='{"readingMemory":"pass","bookPicker":"pass","sameTitleEditionScope":"pass","history":"pass","returnToResults":"pass"}'
+    details='{"readingMemory":"pass","sourceFilter":"pass","bookPicker":"pass","sameTitleEditionScope":"pass","history":"pass","returnToResults":"pass"}'
     ;;
   source-return)
     verify_authoring_cycle

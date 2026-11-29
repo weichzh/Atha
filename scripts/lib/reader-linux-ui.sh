@@ -493,6 +493,38 @@ open_memory_snapshot() {
   click_label '.entry-dialog [role=menuitem]' '历史快照'
 }
 
+wait_memory_filter_count() {
+  local label=$1 count=$2
+  wait_for_script '
+const results = document.querySelector(".memory-hits");
+return {scope:document.querySelector("[aria-label=记忆筛选] [aria-pressed=true]")?.textContent.trim(),
+  ready:results?.getAttribute("aria-busy") === "false" && !results.querySelector(".empty-memory button"),
+  count:results?.querySelectorAll(".hit-row").length};' \
+    ".scope == $(jq -cn --arg label "$label" '$label') and .ready and .count == $count" \
+    "native memory filter $label did not return $count rows" >/dev/null
+}
+
+verify_memory_source_filter() {
+  local search='.memory-shell input[type=search]' filters='[aria-label="记忆筛选"] button'
+  click_label "$filters" '原文'
+  wait_memory_filter_count '原文' 2
+  set_text_input "$search" '正文'
+  wait_memory_filter_count '原文' 1
+  set_text_input "$search" '正文重点'
+  wait_memory_filter_count '原文' 0
+  set_text_input "$search" '第二节正文'
+  wait_memory_filter_count '原文' 1
+  click_label "$filters" '全部'
+  wait_memory_filter_count '全部' 3
+  set_text_input "$search" '公共记忆'
+  wait_memory_filter_count '全部' 2
+  click_label "$filters" '对话'
+  wait_memory_filter_count '对话' 2
+  click_label "$filters" '原文'
+  wait_memory_filter_count '原文' 0
+  click_label "$filters" '全部'
+}
+
 verify_reading_memory() {
   # A restarted automation session may use fresh site storage. Seed the
   # public recent-reading record after setting the requested viewport.
@@ -527,6 +559,7 @@ return {count: rows.length, entries: rows.filter(row => row.querySelector("butto
   wait_for_script "$recent_state" "$recent_predicate" \
     'clearing a native search did not restore recent memory' >/dev/null
   say 'native reading memory showed four recent fragments on entry and after clearing search'
+  verify_memory_source_filter
   set_text_input '.memory-shell input[type=search]' '公共记忆'
   wait_for_script 'return {hits: document.querySelectorAll(".hit-row").length};' \
     '.hits == 2' 'restored memory query did not produce the two seeded hits' >/dev/null

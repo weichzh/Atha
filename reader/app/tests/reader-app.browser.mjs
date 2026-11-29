@@ -4,6 +4,7 @@ import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { preview as startPreview } from "vite";
+import { verifyMemorySourceFilter } from "./memory-source-filter.browser.mjs";
 import { verifyConversationEditor } from "./conversation-editor.browser.mjs";
 import { verifyReadingMemoryJump, verifyReaderWorkspaceNavigation } from "./reader-workspace-navigation.browser.mjs";
 
@@ -1035,6 +1036,7 @@ async function run() {
       const evidenceDir = path.join(repoRoot, rootToolbarsOnly
         ? "artifacts/local/root-memory-settings-toolbars"
         : "artifacts/local/memory-page-selection-search");
+      await verifyMemorySourceFilter(browser, previewUrl, evidenceDir);
       await verifyReadingMemoryRecent(browser, previewUrl);
       await verifyMemoryPage(browser, previewUrl, evidenceDir);
       if (rootToolbarsOnly) await verifyRootSettingsToolbar(browser, previewUrl, evidenceDir);
