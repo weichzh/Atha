@@ -791,8 +791,9 @@ return { unchanged: shelfToolbarGeometry().every((value, index) => value === she
   webdriver_click_element 'button[aria-label="展开搜索"]' || die 'could not expand search during selection'
   wait_for_script '
 const input = document.querySelector(".search-field input");
-return { editable: !input.closest("[inert]") && input === document.activeElement, query: input.value };' \
-    '.editable and .query == "Atha FB2 Gate"' 'selection search did not restore the query or focus' >/dev/null
+const opening = input.closest(".search-pill").getAnimations().some(animation => animation.playState === "running");
+return { editable: !input.closest("[inert]") && input === document.activeElement, query: input.value, opening };' \
+    '.editable and .query == "Atha FB2 Gate" and (.opening | not)' 'selection search did not restore the query or focus' >/dev/null
   click_label '.selection-scope button' '全选'
   wait_for_script '
 return { count: document.querySelector(".selection-count")?.textContent.trim(),
