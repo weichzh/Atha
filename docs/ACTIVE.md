@@ -5,11 +5,14 @@
 - `change`：在应用设置调整全书默认排版 → `docs/changes/reader-default-typography.md`
 - `change`：记忆条目的列表密度与详情 → `docs/changes/memory-entry-details.md`
 - `change`：从记忆精确回到原文 → `docs/changes/memory-source-anchor.md`
+- `change`：书内对话根引文回跳与快照菜单 → `docs/changes/notes-quote-actions.md`
+- `change`：书内笔记对话时间线与输入区 → `docs/changes/notes-conversation-layout.md`
 - `change`：按范围验收与 Linux 候选复用 → `docs/changes/scoped-reader-checks.md`
 - `change`：全部藏书与收藏范围切换 → `docs/changes/shelf-favorites-switcher.md`
 - `change`：桌面对页与笔记分栏试用 → `docs/changes/desktop-facing-pages.md`
 - `change`：长章节卷页 → `docs/changes/long-section-curl.md`
 - `change`：桌面右键菜单 → `docs/changes/desktop-context-menu.md`
+- `change`：从书内搜索直接找到笔记和回复 → `docs/changes/notes-message-search.md`
 - `change`：本地清理与 PCT-AL10 试装入口 → `docs/changes/local-developer-commands.md`
 - `change`：恢复 V2 书架、应用设置与阅读控件 → `docs/changes/restore-reader-chrome.md`
 - `change`：阅读正文的有序列表裁切与括号编号 → `docs/changes/reader-list-marker-clipping.md`

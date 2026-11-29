@@ -207,13 +207,16 @@ pub(crate) async fn message_search(
     window: WebviewWindow,
     runtime: State<'_, ReaderRuntime>,
     search: MessageSearch,
+    match_targets: Option<bool>,
 ) -> Result<Vec<MessageSearchHit>, String> {
     require_reader_window(&window)?;
     let _operation = begin_local_data_operation(&runtime)?;
-    runtime
-        .messages
-        .search(search)
-        .map_err(message_error("search"))
+    if match_targets == Some(true) {
+        runtime.messages.search_note_targets(search)
+    } else {
+        runtime.messages.search(search)
+    }
+    .map_err(message_error("search"))
 }
 
 #[tauri::command]

@@ -6,8 +6,8 @@ use std::{
 };
 
 use atha_backend::messages::{
-    EditionInput, LegacyAnnotationInput, LegacyImport, MessageSearch, MessageStore,
-    ReadingMemoryFilter, ReadingMemorySort, ReplyDraft, ReselectDraft, RichTextInput,
+    EditionInput, LegacyAnnotationInput, LegacyImport, MessageSearch, MessageSearchTargetKind,
+    MessageStore, ReadingMemoryFilter, ReadingMemorySort, ReplyDraft, ReselectDraft, RichTextInput,
     RootMessageDraft, SnapshotResourceInput, SourceAnchorInput, SourceSnapshotInput,
 };
 use sha2::{Digest, Sha256};
@@ -800,6 +800,167 @@ fn search_indexes_only_current_undeleted_revisions_and_filters_sections() {
     assert_eq!(current[0].section, "section-1");
     assert!(old.is_empty());
     assert!(deleted.is_empty());
+}
+
+#[test]
+fn book_note_search_returns_exact_current_targets_before_the_limit() {
+    let fixture = TestRoot::new("book-note-search-targets");
+    let store = MessageStore::open(&fixture.0).expect("open store");
+    let create = |edition: EditionInput, section: &str, source: &str, text: Option<&str>| {
+        let mut anchor = anchor();
+        anchor.section = section.into();
+        set_anchor_for_edition(&mut anchor, &edition, source);
+        store
+            .create_root(RootMessageDraft {
+                edition,
+                anchor,
+                snapshot: snapshot_for(source),
+                text: text.map(str::to_owned),
+            })
+            .expect("create search fixture root")
+    };
+    let reply = |root: &atha_backend::messages::CreatedRoot, text: &str| {
+        store
+            .reply(ReplyDraft {
+                conversation_id: root.conversation_id.clone(),
+                reply_to_message_id: root.message_id.clone(),
+                text: text.into(),
+                rich_text: None,
+                reference_ids: Vec::new(),
+            })
+            .expect("create search fixture reply")
+    };
+    let root = create(
+        edition(),
+        "section-1",
+        "共同记录 %_",
+        Some("共同记录的根笔记"),
+    );
+    let earlier = reply(&root, "较早的共同记录回复");
+    for _ in 0..205 {
+        reply(&root, "较晚的讨论不含查询词");
+    }
+    let other_chapter = create(
+        edition(),
+        "section-2",
+        "独立原文",
+        Some("共同记录的别章笔记"),
+    );
+    let other_edition = EditionInput {
+        content_version: "22".repeat(32),
+        ..edition()
+    };
+    create(
+        other_edition,
+        "section-1",
+        "共同记录",
+        Some("共同记录的别书笔记"),
+    );
+    let deleted_root = create(edition(), "section-1", "已经移除的原文", None);
+    reply(&deleted_root, "共同记录的孤立回复");
+    store
+        .delete(&deleted_root.message_id, &deleted_root.revision_id)
+        .unwrap();
+
+    let query = |text: &str, section: Option<&str>| MessageSearch {
+        edition_id: edition().content_version,
+        text: text.into(),
+        section: section.map(str::to_owned),
+    };
+    let hits = |text, section| {
+        store
+            .search_note_targets(query(text, section))
+            .expect("search notes")
+    };
+    let local = hits("共同记录", Some("section-1"));
+    let root_view = store.conversation(&root.conversation_id).unwrap();
+    let root_source = root_view.messages[0].source.as_ref().unwrap();
+    let tuples = local
+        .iter()
+        .map(|hit| {
+            let target = hit.target.as_ref().unwrap();
+            assert_eq!(target.root_message_id, root.message_id);
+            assert_eq!(hit.conversation_id, root.conversation_id);
+            (
+                hit.message_id.as_str(),
+                target.kind,
+                target.version_id.as_str(),
+            )
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(
+        tuples.len(),
+        3,
+        "inherited quotation rows must not occupy the limit"
+    );
+    assert!(tuples.contains(&(
+        earlier.message_id.as_str(),
+        MessageSearchTargetKind::Message,
+        earlier.revision_id.as_str(),
+    )));
+    assert!(tuples.contains(&(
+        root.message_id.as_str(),
+        MessageSearchTargetKind::Message,
+        root.revision_id.as_str(),
+    )));
+    assert!(tuples.contains(&(
+        root.message_id.as_str(),
+        MessageSearchTargetKind::Source,
+        root_source.id.as_str(),
+    )));
+    let whole = hits("共同记录", None);
+    assert_eq!(whole.len(), 4);
+    assert!(
+        whole
+            .iter()
+            .any(|hit| hit.message_id == other_chapter.message_id)
+    );
+    assert_eq!(
+        whole
+            .iter()
+            .filter(|hit| hit.target.as_ref().unwrap().kind == MessageSearchTargetKind::Source)
+            .count(),
+        1
+    );
+    assert!(whole.windows(2).all(|pair| {
+        pair[0].target.as_ref().unwrap().updated_at >= pair[1].target.as_ref().unwrap().updated_at
+    }));
+
+    let short = hits("%_", None);
+    assert_eq!(short.len(), 1);
+    assert_eq!(
+        short[0].target.as_ref().unwrap().kind,
+        MessageSearchTargetKind::Source
+    );
+    assert_eq!(short[0].selected_text, "共同记录 %_");
+    let legacy = store.search(query("%_", None)).expect("legacy search");
+    assert_eq!(
+        legacy.len(),
+        200,
+        "legacy caller still sees inherited quotations"
+    );
+    assert!(legacy.iter().all(|hit| hit.target.is_none()));
+
+    let revised = store
+        .revise(
+            &earlier.message_id,
+            &earlier.revision_id,
+            Some("修订后的共同记录"),
+        )
+        .unwrap();
+    let current = hits("共同记录", Some("section-1"));
+    let hit = current
+        .iter()
+        .find(|hit| hit.message_id == earlier.message_id)
+        .unwrap();
+    assert_eq!(hit.text, "修订后的共同记录");
+    assert_eq!(hit.target.as_ref().unwrap().version_id, revised.revision_id);
+    store
+        .delete(&earlier.message_id, &revised.revision_id)
+        .unwrap();
+    assert_eq!(hits("共同记录", Some("section-1")).len(), 2);
+    store.delete(&root.message_id, &root.revision_id).unwrap();
+    assert!(hits("共同记录", Some("section-1")).is_empty());
 }
 
 #[test]

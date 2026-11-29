@@ -1463,6 +1463,14 @@ export class ReaderEngine {
     return this.contentVersion;
   }
 
+  getSectionLabel(sectionId: string): string {
+    const sections = this.session.describe().sections as readonly { id: string; href: string }[];
+    const index = sections.findIndex((section) => section.id === sectionId);
+    if (index < 0) return sectionId;
+    const href = sections[index].href;
+    return this.toc.find((entry) => entry.href.split("#", 1)[0] === href)?.label ?? `第 ${index + 1} 节`;
+  }
+
   flushOnExit() {
     if (this.disposed) return;
     try {

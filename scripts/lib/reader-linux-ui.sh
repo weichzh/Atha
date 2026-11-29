@@ -1018,8 +1018,8 @@ return {copied: document.querySelector(".reader-toast")?.textContent?.trim() ===
 }
 
 verify_authoring_cycle() {
-  local marker reply edition section quote source_position restored
-  local anchor_json note_args width height jump viewports='[]' wrong_page_rejected=false
+  local marker reply edition section quote source_position restored before_quote
+  local anchor_json note_args row width height jump viewports='[]' wrong_page_rejected=false
   marker="atha-linux-original-cycle-$BASHPID-$RANDOM"
   printf '%s\n' "$marker" >>"$privacy_file"
   anchor_json=$(jq -cn --arg anchor "$original_source_anchor" '$anchor')
@@ -1105,7 +1105,7 @@ const scroll = scope?.querySelector(".thread-scroll");
 const send = scope?.querySelector(".send-btn")?.getBoundingClientRect();
 if (scroll) scroll.scrollTop = scroll.scrollHeight;
 return {width:innerWidth, edition: saved?.contentVersion, section: loc?.start?.section,
-  quote: scope?.querySelector(".source-quote p")?.textContent,
+  quote: scope?.querySelector(".quote-jump > span")?.textContent,
   messages: scope?.querySelectorAll(".message-node").length,
   scrolled: scroll?.scrollTop > 0,
   threadRect: scope?.getBoundingClientRect().toJSON(),
@@ -1129,13 +1129,62 @@ return {width:innerWidth, edition: saved?.contentVersion, section: loc?.start?.s
       reader_chrome keyboard
       webdriver_click_element 'button[aria-label="进度"]' || die 'could not open reading progress'
       webdriver_click_element 'button[aria-label="下一页"]' || die 'could not exercise the same-chapter wrong-page control'
-      wait_for_script "$reader_position_script" \
+      before_quote=$(wait_for_script "$reader_position_script" \
         "($valid_reader_position) and .locator.start.section == \"$section\" and .page == $(jq '.page + 1' <<<"$restored")" \
-        'wrong-page control did not move one page within the original chapter' >/dev/null
+        'wrong-page control did not move one page within the original chapter')
       wait_for_script "$reader_highlight_script" '.matches == 1 and .rectCount > 0 and (.visible | not)' \
         'the same-chapter wrong page did not leave the registered original text off-page' "$note_args" >/dev/null
       webdriver_click_element 'button[aria-label="关闭阅读进度"]' || die 'could not close reading progress'
       wrong_page_rejected=true
+      execute_sync 'document.querySelector(".reader-shell").focus(); return true;' >/dev/null
+      webdriver_key n || die 'could not open notes from the wrong page'
+      wait_for_script 'return {count:document.querySelectorAll(".pane-b .note-index-row").length};' \
+        '.count == 1' 'original conversation was not in the notes list' >/dev/null
+      webdriver_click_element '.pane-b .note-index-row' || die 'could not reopen the original conversation from notes'
+      wait_for_script '
+return {quote:document.querySelector(".pane-c .quote-jump span")?.textContent,
+  menus:document.querySelectorAll(".pane-c button[aria-label=更多原文操作]").length};' \
+        ".quote == $quote and .menus == 1" 'saved quote and its separate menu did not appear' >/dev/null
+      # Compact notes hide the page footer; compare the stored locator until the reader is visible again.
+      local same_quote_locator
+      same_quote_locator=$(jq -r '".book == \(.book | @json) and .locator == \(.locator | tojson)"' <<<"$before_quote")
+      wait_for_script "$reader_position_script" "$same_quote_locator" \
+        'opening notes moved away from the wrong-page control' >/dev/null
+      webdriver_click_element '.pane-c button[aria-label="更多原文操作"]' || die 'could not open the quote actions'
+      click_label '[role=menu] [role=menuitem]' '历史快照'
+      wait_for_script '
+const dialog = [...document.querySelectorAll("[role=dialog]")].find(el => el.querySelector(".dialog-heading")?.textContent === "原文历史快照");
+return {snapshot:Boolean(dialog?.querySelector(".snapshot-shadow-host")?.firstElementChild)};' \
+        '.snapshot' 'quote menu did not render the saved history' >/dev/null
+      capture_public_ui authoring-quote-history
+      webdriver_key $'\uE00C' || die 'could not dismiss quote history with Escape'
+      wait_for_script '
+return {menu:document.activeElement?.getAttribute("aria-label") === "更多原文操作",
+  modal:Boolean(document.querySelector("[role=dialog] .snapshot-shadow-host"))};' \
+        '.menu and (.modal | not)' 'closing quote history did not return focus to its trigger' >/dev/null
+      wait_for_script "$reader_position_script" "$same_quote_locator" \
+        'viewing quote history moved the reader' >/dev/null
+      local unsent_quote_reply="$marker-未发送"
+      open_markdown_editor
+      set_text_input '.pane-c .markdown-textarea' "$unsent_quote_reply"
+      webdriver_click_element '.pane-c .quote-jump' || die 'could not click the saved quote'
+      wait_for_script '
+return {closed:!document.querySelector(".pane-c")?.getClientRects().length,
+  focus:document.activeElement === document.querySelector(".reader-shell")};' \
+        '.closed and .focus' 'quote jump did not reveal the compact reader and return its focus' >/dev/null
+      wait_for_script "$reader_highlight_script" "$visible_source_highlight" \
+        'clicking the quote did not return to the visible source text' "$note_args" >/dev/null
+      capture_public_ui authoring-quote-return
+      webdriver_key n || die 'could not resume notes after reading the quoted source'
+      wait_for_script '
+const draft = document.querySelector(".pane-c .markdown-textarea");
+return {restored:draft?.value === arguments[0] && draft.getClientRects().length > 0};' \
+        '.restored' 'quote jump did not preserve the unsent Markdown reply' \
+        "$(jq -cn --arg draft "$unsent_quote_reply" '[$draft]')" >/dev/null
+      webdriver_click_element '.pane-c button[aria-label="关闭笔记工作区"]' || die 'could not close the resumed conversation'
+      wait_for_script "$reader_highlight_script" "$visible_source_highlight" \
+        'closing the resumed conversation hid the original text' "$note_args" >/dev/null
+      say 'saved quote returned from a different page; history restored focus, and notes resumed the draft'
     fi
     viewports=$(jq -cn --argjson prior "$viewports" --argjson requestedWidth "$width" \
       --argjson actualWidth "$(jq .width <<<"$jump")" --argjson page "$(jq .page <<<"$restored")" \
@@ -1152,13 +1201,15 @@ return {memory: Boolean(document.querySelector(".memory-shell")), results: docum
     '{fixture:"original EPUB", imagePreview:true, trustedMouseSelection:true, noteSaved:true, replySent:true, reopened:true,
       freshMemoryEmpty:true, selectedPage:$selectedPage, wrongPageRejected:$wrongPageRejected,
       searchHits:2, jumpToSource:true, sameEdition:true, sameSection:true, viewports:$viewports,
-      mediumSingleParagraphReply:true, followUpSent:true}')
+      mediumSingleParagraphReply:true, followUpSent:true, nativeNoteSearchHit:true,
+      compactQuoteReturn:true, quoteHistoryKeptPositionAndFocus:true, compactQuoteDraftResumed:true}')
 }
 
 verify_single_paragraph_reply() {
-  local marker=$1 stress followup
+  local marker=$1 stress followup old_reply
   stress="$marker-单段 $(printf '长内容片段。长内容片段。长内容片段。长内容片段。%.0s' {1..67})"
   followup="$marker-继续发送"
+  old_reply="$marker-朱砂边注"
   open_library "$expected_books"
   set_window_size 1000 760
   nav_tab '记忆'
@@ -1185,6 +1236,14 @@ return {width: innerWidth, threadWidth: box?.width, threadRight: box?.right,
     "$(jq -cn --arg stress "$stress" '[$stress]')" >/dev/null
   capture_public_ui authoring-single-reply
   open_markdown_editor
+  set_text_input '.pane-c .markdown-textarea' "$old_reply"
+  click_label_or_aria_send '发送'
+  wait_for_script '
+return {saved:[...document.querySelectorAll(".pane-c .msg-content")].some(el => el.textContent === arguments[0]),
+  ready:document.querySelector(".pane-c .composer-card")?.getAttribute("aria-busy") === "false"};' \
+    '.saved and .ready' 'could not save the earlier native reply' \
+    "$(jq -cn --arg text "$old_reply" '[$text]')" >/dev/null
+  open_markdown_editor
   set_text_input '.pane-c .markdown-textarea' "$followup"
   click_label_or_aria_send '发送'
   wait_for_script '
@@ -1192,6 +1251,37 @@ return {sent: [...document.querySelectorAll(".pane-c .msg-content")].some(el => 
     '.sent' 'the user could not send another reply after the long paragraph' \
     "$(jq -cn --arg followup "$followup" '[$followup]')" >/dev/null
   say 'a single long native reply fit the medium conversation and a follow-up was sent'
+  verify_native_notes_search "$old_reply"
+}
+
+verify_native_notes_search() {
+  local old_reply=$1 search='.pane-b input[aria-label="搜索笔记"]'
+  webdriver_click_element '.pane-c button[aria-label="收起对话线程"]' || die 'could not return to notes'
+  wait_for_script 'return {ready:Boolean(document.querySelector(".pane-b input[aria-label=搜索笔记]"))};' \
+    '.ready' 'native notes search did not initialize' >/dev/null
+  set_text_input "$search" '朱砂边注'
+  wait_for_script '
+const rows = [...document.querySelectorAll(".pane-b .search-result")];
+return {matches:rows.map(row => row.querySelector("mark")?.textContent)};' \
+    '.matches == ["朱砂边注"]' 'native search did not find exactly one earlier reply' >/dev/null
+  webdriver_click_element '.pane-b .search-result' || die 'could not open the matched reply'
+  wait_for_script '
+const match = document.querySelector(".pane-c .message-node[data-notes-match]");
+const rect = match?.getBoundingClientRect();
+const frame = match?.closest(".thread-scroll").getBoundingClientRect();
+return {text: match?.querySelector(".msg-content")?.textContent,
+  focus: document.activeElement === match,
+  visible:Boolean(rect && frame && rect.top >= frame.top - 1 && rect.bottom <= frame.bottom + 1)};' \
+    ".text == $(jq -cn --arg text "$old_reply" '$text') and .focus and .visible" \
+    'native search opened a thread without revealing and focusing the specified message' >/dev/null
+  capture_public_ui authoring-note-search-hit
+  webdriver_key $'\uE00C' || die 'could not return to the native note search'
+  wait_for_script '
+return {query:document.querySelector(".pane-b input[aria-label=搜索笔记]")?.value,
+  focused:document.activeElement?.querySelector("mark")?.textContent === "朱砂边注",
+  closed:!document.querySelector(".pane-c")};' \
+    '.query == "朱砂边注" and .focused and .closed' 'native note search lost the query or result focus on return' >/dev/null
+  say 'native notes search landed on the exact earlier reply and restored the result focus'
 }
 
 open_markdown_editor() {

@@ -261,6 +261,24 @@ pub struct MessageSearchHit {
     pub section: String,
     pub selected_text: String,
     pub text: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub target: Option<MessageSearchTarget>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MessageSearchTarget {
+    pub kind: MessageSearchTargetKind,
+    pub root_message_id: String,
+    pub version_id: String,
+    pub updated_at: i64,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum MessageSearchTargetKind {
+    Source,
+    Message,
 }
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Deserialize)]

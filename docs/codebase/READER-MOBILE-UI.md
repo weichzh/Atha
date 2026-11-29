@@ -65,7 +65,7 @@ tauri://localhost/index.html?manifest=...&state=...（或打开书籍后切换�
 - **深色应用壳**：「黑曜石暗色」在书架、记忆和设置使用石墨表面、暖铜强调和不透明导航；导航尺寸和阅读正文配色不随应用壳色板改变。
 - **应用壳与阅读外围 UI**：`reader/app/src/styles/app.css` 及对应组件 scoped `<style>`；
 - **书内正文排版**：`reader/app/src/styles/book-reader.css`（及静态模板回退 `reader/atha-reader.css`）；
-- **交互原语**：弹窗、浮层与书内设置使用 `bits-ui@2.22.0`（Dialog / AlertDialog / Popover / Select / Slider / Switch）与 `@floating-ui/dom@1.8.0`。应用设置的全书默认排版使用带可见值的原生滑杆和单选组，沿用无框焦点底色；范围、选项与默认值在 `lib/data/reader-application-preferences.ts`。Tiptap 与 CodeMirror 6 按需加载，不引入 Tailwind CSS。
+- **交互原语**：弹窗、浮层与书内设置使用 `bits-ui@2.22.0`（Dialog / AlertDialog / DropdownMenu / Popover / Select / Slider / Switch）与 `@floating-ui/dom@1.8.0`。应用设置的全书默认排版使用带可见值的原生滑杆和单选组，沿用无框焦点底色；范围、选项与默认值在 `lib/data/reader-application-preferences.ts`。Tiptap 与 CodeMirror 6 按需加载，不引入 Tailwind CSS。
 
 ## 交互连接与当前状态
 
@@ -83,8 +83,9 @@ tauri://localhost/index.html?manifest=...&state=...（或打开书籍后切换�
 - 挑书：筛选旁的单一入口在窄屏打开下拉抽屉、宽屏打开对话框。弹层复用书架的书名、作者、进度和添加顺序，并以最近阅读为默认；未读书不被过滤。确认前对照当前书架登记，登记已变更则重新选择。取消和 Back 都返回入口，不改变记忆查询。
 - Android：书架、阅读控件和浮层使用宿主给出的同一安全区。软键盘由宿主避让；收起仅让搜索失焦，不清查询。正文选区让 Atha 菜单接管时保留原生手柄，编辑器菜单保持平台行为。
 - 正文复制：`SelectionPill.svelte` 在复制按钮的主指针按下时保留选区，在 click 时由 `ReaderEngine` 读取当前正文 Range 的原样字符串。写入成功后只清除仍匹配的选区；写入失败保留选区以便重试。查词、标注与引用仍按各自的文本契约处理。
-- 笔记对话：原文在先，排版工具按需展开；窄屏的笔记列表与对话使用同一底部面板。桌面紧凑可视化编辑可用 Enter 发送，触控、Markdown 或展开编辑器中 Enter 保留换行。
+- 笔记对话：点击已保存的根引文回到原文。工作区遮住正文时暂时收起，再开笔记恢复同一对话和未发送内容；并排可见时保持对话。引文旁的「更多原文操作」可打开历史快照，关闭快照后焦点回到该按钮。新建对话的草稿摘录不可跳转。读者消息按发送日期分隔，气泡显示发送时刻与编辑标记；非根消息的回复预览只在同线程有可见目标时可定位。时间线和长输入各自滚动，发送按钮不随内容滚走。窄屏的笔记列表与对话共用底部面板；排版工具按需展开，桌面紧凑可视化编辑可用 Enter 发送，触控、Markdown 或展开编辑器中 Enter 保留换行。
 - 目录：`ReaderDirectoryToc.svelte` 从 manifest 层级显示可折叠章节。标题跳转，箭头只折叠；重新打开时展现当前章节路径，旧缓存仍用平面目录。
+- 笔记搜索：输入后显示本书或所选章节的笔记、回复、根引文命中；清空后回到根列表。点结果直接在对话里标出命中的内容，返回恢复结果位置与焦点。输入法组合期间不发起查询；搜索状态不占用输入器。
 - 脚注：`FootnotePopover.svelte` 在当前页展示注释纯文本。跨章预读不激活章节；关闭后仍在原处，选择「跳转原文」才走章节导航。
 - 书架冷启动：初始挂载执行崩溃恢复、`resumeBookDataDeletions()`、`listLibraryBooks()`，并消费一次性 `takeStartupImport()`；非持久化 `pageshow` 不再取消初始加载，BFCache 持久化 `pageshow` 仅执行轻量刷新与 `restoreSessionAndFocus()`；
 - 翻页：`PageTurnStage.svelte` 以临时只读图层呈现覆盖或柱面卷页，图形能力不足时转用 Canvas2D，复杂内容保留原 DOM 覆盖。减少动态、跨章及超长章节保持原导航；连续滚动仍是本书布局。
