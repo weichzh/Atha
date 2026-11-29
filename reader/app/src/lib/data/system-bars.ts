@@ -38,8 +38,45 @@ export function watchReaderBattery(onRead: (percent: number | null) => void): ()
   };
 }
 
+function bindShellImeGuard() {
+  const root = document.documentElement;
+  const visual = window.visualViewport;
+  // Android normally resizes the layout viewport; some WebViews shrink only the visual viewport.
+  const viewportHeight = () => visual?.scale === 1
+    ? Math.min(window.innerHeight, Math.round(visual.height))
+    : window.innerHeight;
+  let width = window.innerWidth;
+  let fullHeight = viewportHeight();
+  let dockShrunk = false;
+  let nativeIme = false;
+
+  const sync = () => {
+    const height = viewportHeight();
+    if (width !== window.innerWidth) {
+      // A new width (e.g. rotation) starts a new viewport baseline.
+      width = window.innerWidth;
+      fullHeight = height;
+      dockShrunk = false;
+    }
+    const searching = document.activeElement?.matches(".app-frame input[type=search]");
+    // The native resize and IME message are asynchronous. Guard either ordering,
+    // and keep guarding during dismissal even after the native search blur.
+    dockShrunk = (nativeIme || searching || dockShrunk) && height < fullHeight;
+    if (!nativeIme && !dockShrunk) fullHeight = height;
+    root.toggleAttribute("data-shell-ime", nativeIme || dockShrunk);
+  };
+  window.addEventListener("resize", sync);
+  visual?.addEventListener("resize", sync);
+  return (imeVisible: boolean) => {
+    nativeIme = imeVisible;
+    sync();
+  };
+}
+
 export function bindSystemBarsListeners(): void {
   const port = window.AthaSystemBars;
+  // Older Android WebViews have native margins but no origin-scoped message port.
+  const syncShellIme = port || /\bAndroid\b/.test(navigator.userAgent) ? bindShellImeGuard() : undefined;
   if (!port) return;
   let geometry: WindowGeometry | null = null;
 
@@ -80,6 +117,7 @@ export function bindSystemBarsListeners(): void {
     if (!isWindowGeometry(next)) return;
     const imeHidden = geometry?.imeVisible === true && !next.imeVisible;
     geometry = next;
+    syncShellIme?.(next.imeVisible);
     sync();
     if (imeHidden) {
       const input = document.activeElement;

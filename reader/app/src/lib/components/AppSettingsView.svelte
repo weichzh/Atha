@@ -1081,7 +1081,7 @@
 
   @media (max-width: 899px) {
     .settings-shell {
-      padding: 14px 16px 104px;
+      padding: 14px 16px var(--shell-mobile-content-tail);
     }
 
     .settings-header h1 {

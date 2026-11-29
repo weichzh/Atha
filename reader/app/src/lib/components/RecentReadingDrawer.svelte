@@ -249,8 +249,8 @@
     z-index: 38;
     right: calc(24px + var(--safe-area-right));
     bottom: calc(24px + var(--safe-area-bottom));
-    width: 56px;
-    height: 56px;
+    width: var(--shelf-recent-fab-size);
+    height: var(--shelf-recent-fab-size);
     display: grid;
     place-items: center;
     border-radius: var(--radius-md);
@@ -348,7 +348,7 @@
   @media (max-width: 899px) {
     .recent-fab {
       right: calc(16px + var(--safe-area-right));
-      bottom: calc(var(--shell-mobile-nav-height) + 12px + var(--safe-area-bottom));
+      bottom: calc(var(--shell-mobile-nav-offset) + var(--shelf-recent-fab-gap) + var(--safe-area-bottom));
     }
 
     .recent-drawer {

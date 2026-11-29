@@ -477,13 +477,13 @@ async function verifyRecentAndShelfLayout(browser, previewUrl) {
     await phone.goto(previewUrl);
     await history.waitFor();
     const mobileBar = await nav.boundingBox();
-    assert.equal(mobileBar.x, 0);
-    assert.equal(mobileBar.width, 390);
-    assert.equal(mobileBar.y + mobileBar.height, 844);
+    assert.deepEqual([mobileBar.x, mobileBar.width, mobileBar.y + mobileBar.height], [12, 366, 834],
+      "the 390px bottom island leaves 12px side gaps and a 10px bottom gap without system insets");
+    assert.equal(await nav.evaluate(el => getComputedStyle(el).backdropFilter), "none", "the mobile glass does not sample the backdrop");
     assert.equal(await columns(), 3);
     const fab = await history.boundingBox();
     assert.deepEqual([fab.width, fab.height], [56, 56]);
-    assert.ok(fab.y + fab.height <= mobileBar.y);
+    assert.equal(mobileBar.y - fab.y - fab.height, 12, "the recent FAB sits clear of the nav island");
     await phone.locator(".book-grid .cover-art img.loaded").first().waitFor();
     await phone.screenshot({ path: path.join(screenshotDir, "17-shelf-fab-mobile-390.png"), animations: "disabled" });
 

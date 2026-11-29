@@ -559,7 +559,24 @@
   }
 
   @media (max-width: 899px) {
-    .app-frame.shelf-selecting :global(.nav-shell) {
+    .app-frame {
+      --shell-mobile-content-tail: calc(var(--shell-mobile-nav-offset) + 20px);
+      --shelf-recent-fab-offset: calc(var(--shelf-recent-fab-size) + var(--shelf-recent-fab-gap));
+    }
+
+    :global(html[data-shell-ime]) .app-frame {
+      --shell-mobile-content-tail: 20px;
+      --shelf-recent-fab-offset: 0px;
+    }
+
+    :global(html[data-shell-ime]) .app-frame.shelf-selecting {
+      /* The batch action strip still needs room at the end of the shelf. */
+      --shell-mobile-content-tail: 76px;
+    }
+
+    .app-frame.shelf-selecting :global(.nav-shell),
+    :global(html[data-shell-ime]) .app-frame :global(.nav-shell),
+    :global(html[data-shell-ime]) .app-frame :global(.recent-fab) {
       display: none;
     }
   }

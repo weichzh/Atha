@@ -158,16 +158,16 @@
 
   @media (max-width: 899px) {
     .nav-shell {
-      inset: auto 0 0;
+      inset: auto calc(12px + var(--safe-area-right)) calc(var(--shell-mobile-nav-gap) + var(--safe-area-bottom)) calc(12px + var(--safe-area-left));
       width: auto;
-      min-height: calc(var(--shell-mobile-nav-height) + var(--safe-area-bottom));
-      flex-direction: row;
-      padding: 6px calc(12px + var(--safe-area-right)) calc(8px + var(--safe-area-bottom)) calc(12px + var(--safe-area-left));
-      border-radius: 0;
-      border-top: 1px solid var(--bg-well);
-      background: var(--bg-glass-strong);
-      backdrop-filter: var(--shell-nav-backdrop, blur(28px) saturate(180%));
-      -webkit-backdrop-filter: var(--shell-nav-backdrop, blur(28px) saturate(180%));
+      max-width: 440px;
+      margin-inline: auto;
+      padding: 5px 6px;
+      border-radius: var(--radius-pill);
+      background: linear-gradient(180deg, rgba(255, 255, 255, 0.09), transparent 65%), var(--bg-glass-strong);
+      box-shadow: inset 0 0 0 1px var(--bg-well-hover), var(--shell-nav-shadow, var(--shadow-island));
+      backdrop-filter: none;
+      -webkit-backdrop-filter: none;
     }
 
     .nav-brand {
@@ -175,33 +175,31 @@
     }
 
     .nav-items {
-      flex-direction: row;
-      width: 100%;
-      max-width: 480px;
-      margin-inline: auto;
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
       gap: 4px;
     }
 
     .nav-item {
-      flex: 1;
       flex-direction: column;
       justify-content: center;
-      gap: 3px;
-      padding: 0 10px;
-      min-height: 52px;
+      gap: 2px;
+      padding: 4px 3px;
+      min-height: calc(var(--shell-mobile-nav-height) - 10px);
       border-radius: var(--radius-pill);
-      font-size: 11px;
+      font-size: 12px;
+      line-height: 1.2;
+      text-align: center;
+      touch-action: manipulation;
     }
 
-    .nav-icon {
-      justify-content: center;
-      width: 52px;
-      height: 28px;
-      border-radius: var(--radius-pill);
-    }
+    .nav-item:focus-visible { outline-offset: -2px; }
 
-    .nav-item.active .nav-icon { background: var(--accent-soft); }
-    .active-indicator { inset: 0; background: transparent; box-shadow: none; }
+    .active-indicator {
+      border-radius: inherit;
+      background: var(--accent-soft);
+      box-shadow: none;
+    }
   }
 
   @media (forced-colors: active) {

@@ -1671,7 +1671,7 @@
 
   @media (max-width: 899px) {
     .library-shell {
-      padding: 14px 16px max(104px, calc(96px + var(--safe-area-bottom)));
+      padding: 14px 16px var(--shell-mobile-content-tail);
     }
 
     .shelf-section { margin-top: 14px; }
@@ -1710,7 +1710,7 @@
     }
 
     .library-shell.has-recent {
-      padding-bottom: max(164px, calc(96px + var(--safe-area-bottom)));
+      padding-bottom: calc(var(--shell-mobile-content-tail) + var(--shelf-recent-fab-offset));
     }
   }
 </style>

@@ -14,6 +14,7 @@
 - `change`：书架完整封面与单行书名 → `docs/changes/shelf-cover-artwork.md`
 - `change`：书架选择工具栏保持原位 → `docs/changes/shelf-selection-toolbar.md`
 - `change`：最近在读浮动按钮与底部抽屉 → `docs/changes/recent-reading-fab.md`
+- `change`：窄屏悬浮导航与 Android 键盘避让 → `docs/changes/floating-nav-ime.md`
 
 后续验收在以下 Issue 跟进：
 
