@@ -79,10 +79,11 @@ bash scripts/check-workflow.sh --base a7b63939
 
 ## Review
 
-独立审查由父任务安排。
+独立审查 `d7a45e3` 后准入原生验收。合成候选 `289a5512` 的可信 Chromium 输入专项再次通过；键盘和鼠标事件与触屏长按分开验证。
 
 ## Evidence And Residual Risks
 
 - 原始回执在 `artifacts/local/disable-webview-context-menu/`，既有桌面真壳证据在 `artifacts/local/desktop-context-menu/linux-{shell,reader}.log`。
 - 桌面 Chromium 的触控输入能验证 Atha 的书卡长按，但没有生成 Android WebView 的编辑／手柄菜单；这些兼容 DOM 形状单独用构造事件测试。上游 [Chromium 114 手势路径](https://github.com/chromium/chromium/blob/114.0.5735.196/third_party/blink/renderer/core/input/gesture_manager.cc#L454-L497)为触屏附带兼容标记，[键盘／无坐标菜单路径](https://github.com/chromium/chromium/blob/114.0.5735.196/third_party/blink/renderer/core/input/event_handler.cc#L1996-L2013)不依赖二级按钮，因此不按空 `pointerType` 或 `button=0` 猜触发源。
-- Android 的原生编辑菜单、系统手柄、输入法以及 Huawei WebView 的真实外接鼠标／键盘行为由父任务在 PCT-AL10 分开验证。Windows WebView2 未实测；桌面代码不因本切片改变。
+- PCT-AL10 上的 `289a5512` 保留书卡长按选中、Android 原生正文两端手柄和 Atha 选区工具条；同页点空白后再点原文，未重开旧选区。书架搜索框通过原生菜单复制、粘贴和系统输入法候选提交。Linux WebKitGTK 合成候选书架往返通过，桌面菜单行为沿用已验收的桌面实现。
+- PCT-AL10 的外接鼠标二级键和物理键盘菜单键未实测，Windows WebView2 未实测。合成候选原生回执在 `artifacts/local/reader-first-open/`。
