@@ -58,5 +58,5 @@ Svelte 类型检查、一次生产前端构建、原有 `--memory` 专项和直�
 ## Evidence And Residual Risks
 
 - 本机收据与实际截图保存在 `artifacts/local/memory-entry-details/`。Svelte 类型检查、生产前端构建、Chromium `--memory`、Linux 源文探针正反例与记忆原生脚本预检通过。
-- Linux WebKitGTK 与 PCT-AL10 由父任务接续。复用一次 `mise run linux:run -- --build-only` 的候选，分别跑 `mise run reader:verify -- memory --application "$app"` 与 `mise run reader:verify -- source-return --application "$app"`。
+- Linux WebKitGTK 隔离窗口复用 `c035fe7d` 的同一个候选。`reader:verify -- memory --application "$app"` 验详情、缺书快照、回焦和返回结果；`source-return` 验 360／1000／1600 CSS px 的原文可见、同章错页反例及 AppLog 隐私。两项均通过。本机收据保存在 `artifacts/local/memory-entry-details/native/`。PCT-AL10 留到统一试装。
 - 「有效偏移但原文已不匹配」是 Reader 既有的定位判据缺口，另立切片处理；本次原锚失败反例覆盖不存在的章节，不修改 Reader 或 Anchor。
