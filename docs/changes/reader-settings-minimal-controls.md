@@ -67,6 +67,7 @@ none
 - 同一构建通过 `reader-chrome.browser.mjs`、`reader-app.browser.mjs --settings-sections`、`reader-annotation.browser.mjs` 和 `page-turn.browser.mjs --spread-only`（均位于 `reader/app/tests/`）。更新 Linux 驱动的标签选择器，`bash -n scripts/lib/reader-linux-ui.sh` 通过。
 - 基线与候选截图、日志在 `artifacts/local/audits/reader-settings-minimal-controls/`。候选有桌面浅色、窄屏夜色的三态、CSS 编辑器及极简菜单截图。
 - 收尾实图发现 CSS 编辑器焦点描边、作用域下划线和极简菜单分隔线。改用行号区对比色显示编辑焦点、用底色和字重显示当前作用域，菜单用间距组织。改前断言失败；改后定向 Chromium 实图、键盘、滚动和定位回归均通过。最终候选的隔离 Linux Tauri／WebKitGTK `workspace` 专项通过，五种宽度的阅读位置保持。
+- 批次合成复验覆盖「收起排版 → 立即打开笔记 → 单次 Back」，新打开的笔记不沿用排版面板的重复返回拦截。默认页与日夜配色、高亮控件共存，字号与亮度同排；键盘亮度按两入口共用的 1% 步长保存。
 
 各目标复跑入口：
 
