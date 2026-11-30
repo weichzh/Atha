@@ -2,7 +2,7 @@
 
 ## Status
 
-accepted
+implemented
 
 ## Problem
 
@@ -47,13 +47,13 @@ none
 
 ## Result
 
-版本元数据已统一；实包和发布验收独立执行。
-
-- 迭代 1:0.1.1 与首个 0.1.2 AppImage 都在 XWayland 文件关联冷启报 `image-load`；未打包的 0.1.2 用 X11 同样复现，Wayland 通过。WebKitGTK 在 2.5 DPR 下将自检用的 598×130 CSS px 固有尺寸提示布局为 747.5×162.5 CSS px。修复用同栏中的 CSS 对照检查默认尺寸，保留非零、宽高比及书源／用户样式覆盖的断言；不改图片样式、书籍校验或发版门。余项为复验最终 AppImage 与升级路径。
+- 迭代 1（分数缩放）：0.1.1 与首个 0.1.2 AppImage 都在 XWayland 文件关联冷启报 `image-load`；未打包的 0.1.2 用 X11 同样复现，Wayland 通过。WebKitGTK 在 2.5 DPR 下将自检用的 598×130 CSS px 固有尺寸提示布局为 747.5×162.5 CSS px。修复用同栏中的 CSS 对照检查默认尺寸，保留非零、宽高比及书源／用户样式覆盖的断言；不改图片样式、书籍校验或发版门。
+- 从 `5f1d286f` 构建的 AppImage 在 GNOME XWayland／WebKitGTK 通过实包文件关联冷启、重复投递、普通启动和日志隐私。同包在隔离 Xvfb／WebKitGTK 通过书架和阅读工作区；Xvfb 用于准确设置测试的 CSS 视口尺寸。Chromium 公式占位与延迟失败专项通过。
+- 用 GitHub 的 0.1.1 AppImage 在隔离资料目录导入并收藏原创文本，换成 0.1.2 的同一待发布包后，书籍版本、收藏和标签均保留，正文可打开。待上传制品为 163,564,024 字节；上线凭据以 GitHub Release 标签和资产为准。
 
 ## Review
 
-产品切片各自完成独立审查，PR 对照最终候选、版本和发布范围。
+产品切片各自完成独立审查；分数缩放自检修复经过独立只读审查，无阻塞。
 
 ## Evidence And Residual Risks
 
