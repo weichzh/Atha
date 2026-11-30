@@ -66,7 +66,7 @@ tauri://localhost/index.html?manifest=...&state=...（或打开书籍后切换�
 - **应用壳与阅读外围 UI**：`reader/app/src/styles/app.css` 及对应组件 scoped `<style>`；
 - **标注高亮**：书内样式面板默认页由 `AnnotationHighlightControls.svelte` 提供颜色与清晰度预览；`annotation-highlight-style.ts` 维护纯标注的明暗色板，默认色与 `book-theme.css` 一致。
 - **书内正文排版**：`reader/app/src/styles/book-reader.css`（及静态模板回退 `reader/atha-reader.css`）；
-- **交互原语**：弹窗、浮层与书内设置使用 `bits-ui@2.22.0`（Dialog / AlertDialog / DropdownMenu / Popover / RadioGroup / Select / Slider / Switch / Tabs）与 `@floating-ui/dom@1.8.0`。应用设置的全书默认排版使用带可见值的原生滑杆和单选组，沿用无框焦点底色；范围、选项与默认值在 `lib/data/reader-application-preferences.ts`。Tiptap 与 CodeMirror 6 按需加载，不引入 Tailwind CSS。
+- **交互原语**：弹窗、浮层与书内设置使用 `bits-ui@2.22.0`（Dialog / AlertDialog / DropdownMenu / Popover / RadioGroup / Select / Slider / Switch / Tabs）与 `@floating-ui/dom@1.8.0`。应用设置的全书默认排版试用 `components/ui/` 内改编自 shadcn-svelte Maia 的 Button / Slider / Radio Group：读数可见，单选和滑杆共用 Atha 色板和无框焦点反馈；范围、选项与默认值在 `lib/data/reader-application-preferences.ts`。Tiptap 与 CodeMirror 6 按需加载，不引入 Tailwind CSS。
 
 ## 交互连接与当前状态
 

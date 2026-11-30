@@ -1,5 +1,6 @@
 # 当前工作
 
+- `change`：全书默认排版的 shadcn-svelte 试用 → `docs/changes/shadcn-reader-defaults.md`
 - `change`：记忆与设置根页工具栏 → `docs/changes/root-memory-settings-toolbars.md`
 - `change`：记忆挑书 → `docs/changes/memory-book-picker.md`
 - `change`：在应用设置调整全书默认排版 → `docs/changes/reader-default-typography.md`

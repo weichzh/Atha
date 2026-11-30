@@ -106,6 +106,11 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 - `bits-ui 2.22.0`：MIT；Copyright (c) 2023 Hunter Johnston；上游：<https://github.com/huntabyte/bits-ui>；本地修改：无，Atha 在 Svelte 5 应用组件中使用其无头控件（AlertDialog、Slider、Select、Switch）并提供语义样式。
 - `@floating-ui/dom 1.8.0`：MIT；Copyright (c) 2021-present Floating UI contributors；上游：<https://github.com/floating-ui/floating-ui>；本地修改：无，用于选区工具条与单书菜单定位。
 
+## shadcn-svelte
+
+- `reader/app/src/lib/components/ui/` 中的 Button、Slider 和 RadioGroup 改编自 [shadcn-svelte Maia 注册表](https://github.com/huntabyte/shadcn-svelte/tree/23daf0e26e65e247e49a18b9757b19c4f95437e0/docs/static/registry/styles/maia)。保留控件结构和 Bits UI 交互，改用 Atha 的主题变量和局部 CSS。
+- 许可证：MIT；[上游版权及许可全文](LICENSES/shadcn-svelte-MIT.txt)。
+
 ## Microsoft Fluent System Icons
 
 - 本地文件：`reader/assets/bookmark-24-regular.svg`

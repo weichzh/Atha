@@ -339,16 +339,16 @@ return true;' >/dev/null
   settings_section typography
   wait_for_script '
 const detail = document.querySelector(".settings-detail");
-return {ranges: [...detail.querySelectorAll("input[type=range]")].map(el => el.value),
+return {ranges: [...detail.querySelectorAll("[role=slider]")].map(el => el.getAttribute("aria-valuenow")),
   brightnessText: detail.querySelector("#app-typography-brightness")?.getAttribute("aria-valuetext"),
-  choices: [...detail.querySelectorAll("input[type=radio]:checked")].map(el => el.value)};' \
+  choices: [...detail.querySelectorAll("[role=radio][aria-checked=true]")].map(el => el.dataset.value)};' \
     '.ranges == ["24","93"] and .brightnessText == "93%" and .choices == ["serif","compact"]' \
     'reading defaults did not load into settings' >/dev/null
   [[ $(execute_sync 'const input = document.querySelector("#app-typography-fontSize"); input.focus(); return document.activeElement === input;') == true ]] ||
     die 'could not focus the application font-size slider'
   webdriver_key $'\uE014' || die 'could not increase the application font size'
-  click_label '.settings-detail label' '现代无衬线'
-  click_label '.settings-detail label' '舒展'
+  click_label '.settings-detail [role=radio]' '现代无衬线'
+  click_label '.settings-detail [role=radio]' '舒展'
   [[ $(execute_sync 'const input = document.querySelector("#app-typography-brightness"); input.focus(); return document.activeElement === input;') == true ]] ||
     die 'could not focus the application brightness slider'
   webdriver_key $'\uE012' || die 'could not decrease the application brightness'
@@ -455,7 +455,7 @@ verify_typography_reader_roundtrip() {
   [[ $(execute_sync 'const input = document.querySelector("#app-typography-brightness"); input.focus(); return document.activeElement === input;') == true ]] ||
     die 'could not focus the brightness control before opening the book'
   webdriver_key $'\uE014' || die 'could not raise the shared brightness'
-  wait_for_script 'return {value: Number(document.querySelector("#app-typography-brightness")?.value)};' \
+  wait_for_script 'return {value: Number(document.querySelector("#app-typography-brightness")?.getAttribute("aria-valuenow"))};' \
     '.value == 101' 'application did not set brightness to 101%' >/dev/null
   nav_tab '书架'
   webdriver_click_element '.shelf-catalog [data-shelf-open][title="Atha FB2 Gate"]' || die 'could not open the typography fixture'
@@ -476,8 +476,8 @@ return JSON.parse(localStorage.getItem("atha.reader.application.v1") || "null")?
   nav_tab '设置'
   settings_section typography
   wait_for_script '
-return {brightness: document.querySelector("#app-typography-brightness")?.value,
-  density: document.querySelector(".settings-detail input[value=comfortable]")?.checked};' \
+return {brightness: document.querySelector("#app-typography-brightness")?.getAttribute("aria-valuenow"),
+  density: document.querySelector(".settings-detail [role=radio][data-value=comfortable]")?.getAttribute("aria-checked") === "true"};' \
     '.brightness == "101" and .density' 'application settings did not read back the book defaults' >/dev/null
 }
 

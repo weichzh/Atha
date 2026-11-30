@@ -350,6 +350,21 @@ async function verifySettings(page, screenshots) {
   await verifyReaderDefaults(page, settings, screenshots);
   await settingsBack();
 
+  await section("appearance");
+  await mode("黑曜石暗色").click();
+  await settingsBack();
+  await section("typography");
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.locator(".typography-block").waitFor();
+  assert.equal(await page.locator("html").getAttribute("data-app-theme"), "dark");
+  await settings.getByText("已切换应用外观", { exact: true }).waitFor({ state: "hidden" });
+  await page.screenshot({ path: path.join(screenshots, "reader-default-typography-dark-1280.png") });
+  await page.setViewportSize({ width: 360, height: 800 });
+  await settingsBack();
+  await section("appearance");
+  await mode("浅色纸感").click();
+  await settingsBack();
+
   await section("dictionary");
   const scales = settings.getByRole("radiogroup", { name: "词典字号缩放" });
   await scales.waitFor();
@@ -384,19 +399,21 @@ async function verifyReaderDefaults(page, settings, screenshots) {
   const size = settings.getByRole("slider", { name: "页面字号" });
   const light = settings.getByRole("slider", { name: "画面亮度" });
   const choice = (name) => settings.getByRole("radio", { name, exact: true });
+  const track = (slider) => slider.locator('xpath=ancestor::*[@data-slot="slider"]');
   const section = settings.locator(".settings-detail");
+  const selectedChoice = (value) => section.locator(`[role="radio"][data-value="${value}"]`);
   const displayed = async ({ fontSize, brightness, fontFamily, density }) => {
-    assert.equal(await size.inputValue(), String(fontSize));
+    assert.equal(await size.getAttribute("aria-valuenow"), String(fontSize));
     assert.equal(await size.getAttribute("aria-valuetext"), `${fontSize} px`);
-    assert.equal(await light.inputValue(), String(brightness));
+    assert.equal(await light.getAttribute("aria-valuenow"), String(brightness));
     assert.equal(await light.getAttribute("aria-valuetext"), `${brightness}%`);
-    assert.ok(await section.locator(`input[value="${fontFamily}"]`).isChecked());
-    assert.ok(await section.locator(`input[value="${density}"]`).isChecked());
+    assert.ok(await selectedChoice(fontFamily).isChecked());
+    assert.ok(await selectedChoice(density).isChecked());
   };
   const checkFit = () => section.evaluate((node) =>
     node.scrollWidth <= node.clientWidth + 1 && document.documentElement.scrollWidth <= innerWidth + 1);
   const checkFocus = (input) => input.evaluate((node) => {
-    const target = node.closest(".app-field-focus");
+    const target = node.closest('[data-slot="slider"]') ?? node;
     const css = getComputedStyle(target);
     return node.matches(":focus-visible") && css.outlineStyle === "none" &&
       css.backgroundColor !== "rgba(0, 0, 0, 0)";
@@ -414,10 +431,13 @@ async function verifyReaderDefaults(page, settings, screenshots) {
   await openTypography();
   await size.waitFor();
   await displayed(initial);
-  for (const target of [size, light, settings.getByText("舒展", { exact: true }), button(settings, "恢复默认")]) {
+  await page.setViewportSize({ width: 320, height: 800 });
+  assert.ok(await checkFit());
+  for (const target of [track(size), track(light), choice("舒展"), button(settings, "恢复默认")]) {
     const hit = await target.boundingBox();
     assert.ok(hit.width >= 44 && hit.height >= 44);
   }
+  await page.setViewportSize({ width: 360, height: 800 });
   await size.press("ArrowRight");
   assert.ok(await checkFocus(size));
   assert.deepEqual(await prefs(), { ...initial, fontSize: 25 });
@@ -425,15 +445,27 @@ async function verifyReaderDefaults(page, settings, screenshots) {
   assert.ok(await choice("现代无衬线").isChecked());
   assert.ok(await checkFocus(choice("现代无衬线")));
   await settings.getByText("舒展", { exact: true }).tap();
-  const box = await light.boundingBox();
-  await light.tap({ position: { x: box.width - 4, y: box.height / 2 } });
-  assert.equal(await light.inputValue(), "120");
+  const lightTrack = track(light);
+  const box = await lightTrack.boundingBox();
+  await page.mouse.move(box.x + box.width * 0.46, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width + 2, box.y + box.height / 2);
+  assert.equal(await light.getAttribute("aria-valuenow"), "120");
+  assert.equal((await prefs()).brightness, 93, "drag must not write until released");
+  await page.mouse.up();
+  assert.equal((await prefs()).brightness, 120);
+  await lightTrack.tap({ position: { x: box.width / 2, y: box.height / 2 } });
+  assert.equal((await prefs()).brightness, 95);
+  await light.press("End");
+  assert.equal(await light.getAttribute("aria-valuenow"), "120");
   await light.press("ArrowLeft");
   await displayed(adjusted);
   assert.deepEqual(await prefs(), adjusted);
   assert.equal(await record(appearanceKey), appearance);
   assert.equal(await record(bookKey), savedBook);
   assert.ok(await checkFit());
+  await page.screenshot({ path: path.join(screenshots, "reader-default-typography-focus-360.png") });
+  await size.evaluate(el => (document.activeElement)?.blur());
   await page.screenshot({ path: path.join(screenshots, "reader-default-typography-360.png") });
 
   await page.reload();
