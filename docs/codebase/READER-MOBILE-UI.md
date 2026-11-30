@@ -61,6 +61,7 @@ tauri://localhost/index.html?manifest=...&state=...（或打开书籍后切换�
 ## 手工调整入口
 
 - **颜色与动效 Token**：`reader/app/src/styles/tokens.css` 与 `book-theme.css`；`library.test.ts` 检查 `app.css` 等功能样式保持零硬编码颜色字面量；
+- **界面图标**：正式应用控件统一用 `components/ui/FluentIcon.svelte`，从 `reader/assets/fluent-icons.json` 取 Microsoft Fluent System Icons。书架、收藏、书签和当前主导航用同一套线框／实心变体；图标按钮沿用控件名称，装饰 SVG 对读屏隐藏。静态阅读入口和书页图片失败图标从同一图标目录生成，`python3 scripts/update-fluent-icons.py --check` 离线检查投影。应用标志、封面和书中插图不在界面图标目录内。
 - **书架封面光影**：只有书架网格和清单的单册封面使用 `BookCover.svelte` 的 `shelfShadow`。两层影画在实际封面上，清单缩短软影；同文档开书克隆接手时，隐藏原图及其阴影。分组预览和「最近在读」沿用原样式。
 - **深色应用壳**：「黑曜石暗色」在书架、记忆和设置使用石墨表面、暖铜强调和不透明导航；导航尺寸和阅读正文配色不随应用壳色板改变。
 - **应用壳与阅读外围 UI**：`reader/app/src/styles/app.css` 及对应组件 scoped `<style>`；

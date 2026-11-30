@@ -1,24 +1,6 @@
 <script lang="ts">
-  import {
-    ArrowLeft,
-    BookMarked,
-    BookOpen,
-    ChevronRight,
-    Database,
-    Download,
-    LayoutGrid,
-    Monitor,
-    Moon,
-    Palette,
-    Plus,
-    RotateCcw,
-    Search,
-    Sun,
-    Trash2,
-    Type,
-    Upload,
-    X,
-  } from "@lucide/svelte";
+  import FluentIcon from "./ui/FluentIcon.svelte";
+  import type { FluentIconName } from "../icons/catalog.ts";
   import { onMount, tick } from "svelte";
   import type { DictionaryFontScale, LocalDictionary } from "../../dictionary.ts";
   import type { AppTheme, StorageUsage } from "../../library.ts";
@@ -68,14 +50,14 @@
   let pendingRestoreFile = $state<File | null>(null);
   let applyingChange = $state(false);
 
-  const themeOptions: { value: AppTheme; label: string; icon: typeof Sun }[] = [
-    { value: "system", label: "跟随系统", icon: Monitor },
-    { value: "light", label: "浅色纸感", icon: Sun },
-    { value: "dark", label: "黑曜石暗色", icon: Moon },
+  const themeOptions: { value: AppTheme; label: string; icon: FluentIconName }[] = [
+    { value: "system", label: "跟随系统", icon: "desktop" },
+    { value: "light", label: "浅色纸感", icon: "weather-sunny" },
+    { value: "dark", label: "黑曜石暗色", icon: "weather-moon" },
   ];
 
   type Section = "appearance" | "shelf" | "reading" | "typography" | "dictionary" | "storage";
-  type SettingsGroup = { title: string; items: { id: Section; label: string; keywords: string; icon: typeof Sun; detail: string }[] };
+  type SettingsGroup = { title: string; items: { id: Section; label: string; keywords: string; icon: FluentIconName; detail: string }[] };
 
   let width = $state(window.innerWidth);
   let section = $state<Section | null>(window.innerWidth >= 900 ? "appearance" : null);
@@ -103,27 +85,27 @@
     {
       title: "界面与书架",
       items: [
-        { id: "appearance", label: "外观主题", keywords: "应用外观 主题 深色 浅色 夜间", icon: Palette,
+        { id: "appearance", label: "外观主题", keywords: "应用外观 主题 深色 浅色 夜间", icon: "palette",
           detail: themeOptions.find((option) => option.value === appTheme)?.label ?? "" },
-        { id: "shelf", label: "书架布局", keywords: "封面 列数 密度", icon: LayoutGrid,
+        { id: "shelf", label: "书架布局", keywords: "封面 列数 密度", icon: "grid",
           detail: `${uiPrefs.state.shelfMobileColumns} 列 · ${densityChoices.find((opt) => opt.value === uiPrefs.state.shelfDesktopDensity)?.label ?? ""}` },
       ],
     },
     {
       title: "阅读体验",
       items: [
-        { id: "reading", label: "阅读与翻页", keywords: "控件 手势 经典 极简 书签 笔记 动效 滑动 覆盖 卷页", icon: BookOpen,
+        { id: "reading", label: "阅读与翻页", keywords: "控件 手势 经典 极简 书签 笔记 动效 滑动 覆盖 卷页", icon: "book-open",
           detail: `${chromeChoices.find((opt) => opt.value === uiPrefs.state.readerChromeStyle)?.label ?? ""} · ${turnChoices.find((opt) => opt.value === pageTurnStyle)?.label ?? ""}` },
-        { id: "typography", label: "全书默认排版", keywords: "全书阅读默认 排版 字号 字体 行距 行间密度 亮度 恢复 重置", icon: Type,
+        { id: "typography", label: "全书默认排版", keywords: "全书阅读默认 排版 字号 字体 行距 行间密度 亮度 恢复 重置", icon: "text-font",
           detail: readerDefaults ? `${readerDefaults.fontSize} px` : "" },
       ],
     },
     {
       title: "词典与数据",
       items: [
-        { id: "dictionary", label: "离线词典", keywords: "离线词典管理 查词 MDX MDD MOBI 字号", icon: BookMarked,
+        { id: "dictionary", label: "离线词典", keywords: "离线词典管理 查词 MDX MDD MOBI 字号", icon: "book-letter",
           detail: `${dictionaries.length} 本` },
-        { id: "storage", label: "本地存储与备份", keywords: "本地资料与完整备份 存储 恢复 导出 数据 空间", icon: Database,
+        { id: "storage", label: "本地存储与备份", keywords: "本地资料与完整备份 存储 恢复 导出 数据 空间", icon: "storage",
           detail: usage ? formatBytes(usage.totalBytes) : "" },
       ],
     },
@@ -360,7 +342,7 @@
   {#if !wide && section}
     <header class="settings-header">
       <button type="button" class="settings-back" aria-label="返回设置" disabled={applyingChange} onclick={() => void showIndex()}>
-        <ArrowLeft size={17} />
+        <FluentIcon name="arrow-left" size={17} />
         <span>设置</span>
       </button>
       <h1 class="settings-subtitle">{sectionTitle}</h1>
@@ -378,14 +360,14 @@
       <nav class="settings-index" aria-label="设置项目" bind:this={indexEl}>
         <button type="button" class="icon-btn settings-search-toggle" aria-label="搜索设置项"
           aria-expanded={searchOpen} bind:this={searchToggle} onclick={() => void toggleSearch()}>
-          {#if searchOpen}<X size={19} />{:else}<Search size={19} />{/if}
+          {#if searchOpen}<FluentIcon name="dismiss" size={19} />{:else}<FluentIcon name="search" size={19} />{/if}
         </button>
         {#if searchOpen}
           <div class="well-input settings-search">
-            <Search size={16} />
+            <FluentIcon name="search" size={16} />
             <input type="search" aria-label="搜索设置" placeholder="检索主题、列数、翻页、词典或备份…" bind:value={query} bind:this={searchInput} />
             {#if query}
-              <button type="button" class="icon-btn" aria-label="清除搜索" onclick={clearSearch}><X size={16} /></button>
+              <button type="button" class="icon-btn" aria-label="清除搜索" onclick={clearSearch}><FluentIcon name="dismiss" size={16} /></button>
             {/if}
           </div>
         {/if}
@@ -394,7 +376,6 @@
             <h2>{group.title}</h2>
             <div class="settings-group-card">
               {#each group.items as item (item.id)}
-                {@const Icon = item.icon}
                 <button
                   type="button"
                   class="settings-link"
@@ -403,10 +384,10 @@
                   aria-current={section === item.id ? "true" : undefined}
                   onclick={() => void showSection(item.id)}
                 >
-                  <Icon size={19} strokeWidth={1.75} aria-hidden="true" />
+                  <FluentIcon name={item.icon} size={19} />
                   <span>{item.label}</span>
                   {#if item.detail}<span class="settings-value">{item.detail}</span>{/if}
-                  <ChevronRight size={17} aria-hidden="true" />
+                  <FluentIcon name="chevron-right" size={17} />
                 </button>
               {/each}
             </div>
@@ -429,7 +410,6 @@
 
             <div class="settings-group-card" role="radiogroup" aria-label="应用外观模式">
               {#each themeOptions as opt (opt.value)}
-                {@const Icon = opt.icon}
                 <button
                   type="button"
                   role="radio"
@@ -438,7 +418,7 @@
                   class:current={appTheme === opt.value}
                   onclick={() => selectTheme(opt.value)}
                 >
-                  <Icon size={18} aria-hidden="true" />
+                  <FluentIcon name={opt.icon} size={18} />
                   <span>{opt.label}</span>
                   {#if appTheme === opt.value}<span class="selected-theme" aria-hidden="true">当前使用</span>{/if}
                 </button>
@@ -557,7 +537,7 @@
                 <div class="action-sub">将阅读主题、亮度、字号（19px）、字体与行距还原至出厂基线；各书的独立覆盖不受影响。</div>
               </div>
               <Button class="typography-reset" onclick={() => (confirmResetOpen = true)}>
-                <RotateCcw size={15} />
+                <FluentIcon name="arrow-reset" size={15} />
                 <span>恢复默认</span>
               </Button>
             </div>
@@ -596,7 +576,7 @@
                   {#each dictionaries as dict (dict.id)}
                     <div class="dict-row">
                       <div class="dict-icon">
-                        <BookMarked size={17} />
+                        <FluentIcon name="book-letter" size={17} />
                       </div>
                       <div class="dict-main">
                         <div class="dict-title">{dict.title}</div>
@@ -611,7 +591,7 @@
                         disabled={applyingChange}
                         onclick={() => (confirmRemoveDict = dict)}
                       >
-                        <Trash2 size={16} />
+                        <FluentIcon name="delete" size={16} />
                       </button>
                     </div>
                   {/each}
@@ -620,7 +600,7 @@
 
               <div class="panel-foot">
                 <button type="button" class="pill-btn" onclick={handleImportDictionary}>
-                  <Plus size={15} />
+                  <FluentIcon name="add" size={15} />
                   <span>导入本地词典</span>
                 </button>
               </div>
@@ -639,7 +619,7 @@
                 <div class="storage-summary">
                   <div class="storage-head">
                     <span class="storage-label">
-                      <Database size={15} />
+                      <FluentIcon name="storage" size={15} />
                       <span>本机存储占用</span>
                     </span>
                     <span class="storage-total tabular">{formatBytes(usage.totalBytes)}</span>
@@ -667,11 +647,11 @@
 
               <div class="backup-actions">
                 <button type="button" class="accent-btn" onclick={handleBackup}>
-                  <Download size={15} />
+                  <FluentIcon name="arrow-download" size={15} />
                   <span>导出 .atha-data 完整备份</span>
                 </button>
                 <button type="button" class="pill-btn" onclick={handleRestoreTrigger}>
-                  <Upload size={15} />
+                  <FluentIcon name="arrow-upload" size={15} />
                   <span>从备份文件恢复</span>
                 </button>
                 <input

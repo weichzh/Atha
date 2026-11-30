@@ -1,24 +1,5 @@
 <script lang="ts">
-  import {
-    ArrowLeft,
-    Battery,
-    Bookmark,
-    ChevronLeft,
-    ChevronRight,
-    ChevronUp,
-    Columns2,
-    Gauge,
-    ListTree,
-    Lightbulb,
-    MessageSquare,
-    Ellipsis,
-    Moon,
-    Search,
-    Sun,
-    Trash2,
-    Type,
-    X,
-  } from "@lucide/svelte";
+  import FluentIcon from "./ui/FluentIcon.svelte";
   import { Dialog, Popover, Slider } from "bits-ui";
   import { onDestroy, onMount, tick, untrack, type ComponentProps } from "svelte";
   import { fade, scale } from "svelte/transition";
@@ -664,10 +645,10 @@
           <button bind:this={runningChapter} type="button" class="running-chapter"
             aria-label={`${engine.chapterLabel}，打开目录`} onclick={() => openDirectory("toc")}>
             <span>{engine.chapterLabel}</span>
-            <ListTree size={14} aria-hidden="true" />
+            <FluentIcon name="text-bullet-list-tree" size={14} />
           </button>
           {#if engine.isBookmarked}
-            <Bookmark size={14} fill="currentColor" aria-label="当前页已加书签" />
+            <FluentIcon name="bookmark-filled" size={14} aria-label="当前页已加书签" />
           {/if}
         </header>
         <footer class="running-foot tabular">
@@ -675,7 +656,7 @@
             <time>{clockText}</time>
             {#if batteryPercent !== null}
               <span class="battery-status" aria-label={`电量 ${batteryPercent}%`}>
-                <Battery size={15} aria-hidden="true" />{batteryPercent}%
+                <FluentIcon name="battery-0" size={15} />{batteryPercent}%
               </span>
             {/if}
           </div>
@@ -688,7 +669,7 @@
       {#if swipeY > 0}
         <div class="bookmark-lamp" class:lit={lampOn} aria-hidden="true">
           <span class="lamp-cord" style:height={`${Math.min(108, 10 + swipeY * 0.65)}px`}></span>
-          <span class="lamp-bulb"><Lightbulb size={21} /></span>
+          <span class="lamp-bulb"><FluentIcon name="lightbulb" size={21} /></span>
           <span class="gesture-caption">
             {pullArmed
               ? engine.isBookmarked ? "松开取消书签" : "松开添加书签"
@@ -697,7 +678,7 @@
         </div>
       {:else if swipeY < 0}
         <div class="notes-swipe" aria-hidden="true" style:translate={`-50% ${Math.max(-30, swipeY * 0.26)}px`}>
-          <MessageSquare size={16} />
+          <FluentIcon name="comment" size={16} />
           {swipeUpArmed ? "松开打开笔记" : "上滑打开笔记"}
         </div>
       {/if}
@@ -709,7 +690,7 @@
       </div>
 
       {#snippet themeIcon(size: number)}
-        {#if darkReading}<Sun {size} />{:else}<Moon {size} />{/if}
+        {#if darkReading}<FluentIcon name="weather-sunny" {size} />{:else}<FluentIcon name="weather-moon" {size} />{/if}
       {/snippet}
 
       {#snippet progressControls(byChapter: boolean)}
@@ -717,7 +698,7 @@
           <button type="button" class="island-icon-btn" aria-label={byChapter ? "上一章" : "上一页"}
             disabled={byChapter ? engine.sectionIndex <= 0 : !engine.canPrev}
             onclick={() => void (byChapter ? engine.goToAdjacentSection(-1) : engine.previousPage())}>
-            <ChevronLeft size={20} />
+            <FluentIcon name="chevron-left" size={20} />
           </button>
           <div class="scrubber-wrap">
             {#if scrubbingValue !== null}
@@ -736,7 +717,7 @@
           <button type="button" class="island-icon-btn" aria-label={byChapter ? "下一章" : "下一页"}
             disabled={byChapter ? engine.sectionIndex + 1 >= engine.sectionCount : !engine.canNext}
             onclick={() => void (byChapter ? engine.goToAdjacentSection(1) : engine.nextPage())}>
-            <ChevronRight size={20} />
+            <FluentIcon name="chevron-right" size={20} />
           </button>
         </div>
       {/snippet}
@@ -746,7 +727,7 @@
           <div class="progress-heading">
             <strong>阅读进度</strong>
             <button type="button" class="island-icon-btn" aria-label="关闭阅读进度"
-              onclick={() => { progressOpen = false; finishProgress(); }}><X size={18} /></button>
+              onclick={() => { progressOpen = false; finishProgress(); }}><FluentIcon name="dismiss" size={18} /></button>
           </div>
           {@render progressControls(false)}
           <div class="stats-strip tabular">
@@ -762,7 +743,7 @@
         <div class="reader-controls" data-chrome={minimalChrome ? "minimal" : "classic"}>
           <header class="top-island glass-island">
             <button id="reader-back" type="button" class="island-btn" aria-label="返回书架" onclick={onBackToShelf}>
-              <ArrowLeft size={21} /><span class="btn-text">书架</span>
+              <FluentIcon name="arrow-left" size={21} /><span class="btn-text">书架</span>
             </button>
             <button type="button" class="island-title" bind:this={chapterTrigger}
               aria-label={engine.chapterLabel + "，打开目录"} onclick={() => openDirectory("toc")}>
@@ -773,29 +754,29 @@
               {#if minimalChrome}
                 {#if !notesGestureAvailable}
                   <button type="button" class="island-icon-btn" aria-label="打开笔记与对话" onclick={openNotesList}>
-                    <MessageSquare size={20} />
+                    <FluentIcon name="comment" size={20} />
                   </button>
                 {/if}
                 <Popover.Root bind:open={quickActionsOpen} onOpenChange={(next) => {
                   if (!next) lastOverlayClosedAt = Date.now();
                 }}>
                   <Popover.Trigger bind:ref={quickActionsTrigger} class="island-icon-btn" aria-label="更多阅读操作">
-                    <Ellipsis size={22} />
+                    <FluentIcon name="more-horizontal" size={22} />
                   </Popover.Trigger>
                   <Popover.Content sideOffset={12} align="end" collisionPadding={12}
                     class="reader-quick-actions glass-popover" aria-label="更多阅读操作"
                     onCloseAutoFocus={(event) => {
                       if (settingsOpen || !chromeOpen || !minimalChrome) event.preventDefault();
                     }}>
-                    <button type="button" onclick={openReaderSettings}><Type size={18} />样式设置</button>
-                    <button type="button" class="quick-switch" onclick={useClassicChrome}><Columns2 size={18} />退出极简模式</button>
+                    <button type="button" onclick={openReaderSettings}><FluentIcon name="text-font" size={18} />样式设置</button>
+                    <button type="button" class="quick-switch" onclick={useClassicChrome}><FluentIcon name="layout-column-two" size={18} />退出极简模式</button>
                   </Popover.Content>
                 </Popover.Root>
               {:else}
                 <button type="button" class="island-icon-btn" class:active-tint={engine.isBookmarked}
                   aria-label={engine.isBookmarked ? "取消当前页书签" : "添加当前页书签"}
                   aria-pressed={engine.isBookmarked} onclick={() => void engine.toggleBookmark()}>
-                  <Bookmark size={21} fill={engine.isBookmarked ? "currentColor" : "none"} />
+                  <FluentIcon name={engine.isBookmarked ? "bookmark-filled" : "bookmark"} size={21} />
                 </button>
               {/if}
             </div>
@@ -807,25 +788,25 @@
                 <Popover.Trigger class="minimal-progress tabular"
                   aria-label={`进度：${engine.progressPosition}，${engine.percent ?? 0}%`}>
                   <span>{engine.progressPosition} <span class="dot-sep" aria-hidden="true">·</span> {engine.percent ?? 0}%</span>
-                  <ChevronUp size={13} aria-hidden="true" />
+                  <FluentIcon name="chevron-up" size={13} />
                 </Popover.Trigger>
               {:else}
                 <div class="classic-dock-row">
                   <button type="button" class="dock-action" aria-label="目录与全书搜索" onclick={() => openDirectory("toc")}>
-                    <ListTree size={21} /><span>目录</span>
+                    <FluentIcon name="text-bullet-list-tree" size={21} /><span>目录</span>
                   </button>
                   <button type="button" class="dock-action" aria-label="打开笔记与对话" onclick={openNotesList}>
-                    <MessageSquare size={21} /><span>笔记</span>
+                    <FluentIcon name="comment" size={21} /><span>笔记</span>
                     {#if engine.roots.length > 0}<span class="notes-badge tabular">{engine.roots.length}</span>{/if}
                   </button>
-                  <Popover.Trigger class="dock-action" aria-label="进度"><Gauge size={21} /><span>进度</span></Popover.Trigger>
+                  <Popover.Trigger class="dock-action" aria-label="进度"><FluentIcon name="gauge" size={21} /><span>进度</span></Popover.Trigger>
                   <button type="button" class="dock-action" aria-label={darkReading ? "切换日间模式" : "切换夜间模式"}
                     disabled={changingTheme} onclick={() => void toggleDayNight()}>
                     {@render themeIcon(21)}<span>{darkReading ? "日间" : "夜间"}</span>
                   </button>
                   <button type="button" class="dock-action" bind:this={classicSettingsTrigger}
                     aria-label="排版与主题设置" onclick={openReaderSettings}>
-                    <Type size={21} /><span>样式</span>
+                    <FluentIcon name="text-font" size={21} /><span>样式</span>
                   </button>
                 </div>
               {/if}
@@ -900,7 +881,7 @@
         <header class="translation-heading">
           <Dialog.Title class="translation-title">翻译</Dialog.Title>
           <Dialog.Close class="icon-btn translation-close" aria-label="关闭翻译">
-            <X size={18} aria-hidden="true" />
+            <FluentIcon name="dismiss" size={18} />
           </Dialog.Close>
         </header>
         <Dialog.Description class="translation-status">暂未接入翻译</Dialog.Description>
@@ -1008,7 +989,7 @@
                   aria-label="关闭目录"
                   onclick={() => (directoryOpen = false)}
                 >
-                  <X size={18} />
+                  <FluentIcon name="dismiss" size={18} />
                 </button>
               </div>
 
@@ -1033,7 +1014,7 @@
                       class="pill-btn"
                       onclick={() => void engine.toggleBookmark()}
                     >
-                      <Bookmark size={14} />
+                      <FluentIcon name="bookmark" size={14} />
                       <span>{engine.isBookmarked ? "取消当前页书签" : "添加当前页书签"}</span>
                     </button>
                   </div>
@@ -1050,7 +1031,7 @@
                             directoryOpen = false;
                           }}
                         >
-                          <Bookmark size={14} />
+                          <FluentIcon name="bookmark" size={14} />
                           <span>{bm.label}</span>
                         </button>
                         <button
@@ -1059,7 +1040,7 @@
                           aria-label="移除书签"
                           onclick={() => void engine.removeBookmarkById(bm.id)}
                         >
-                          <Trash2 size={14} />
+                          <FluentIcon name="delete" size={14} />
                         </button>
                       </div>
                     {/each}
@@ -1075,7 +1056,7 @@
                     }}
                   >
                     <div class="well-input dir-search-input">
-                      <Search size={15} />
+                      <FluentIcon name="search" size={15} />
                       <input
                         type="search"
                         aria-label="搜索本书正文"

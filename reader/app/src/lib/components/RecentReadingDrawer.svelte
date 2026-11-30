@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { BookOpen } from "@lucide/svelte";
+  import FluentIcon from "./ui/FluentIcon.svelte";
   import type { ShelfEntry } from "../../shelf-browse.ts";
   import BookCover from "./BookCover.svelte";
 
@@ -184,7 +184,7 @@
   title="最近在读"
   onclick={showRecent}
 >
-  <BookOpen size={24} strokeWidth={1.8} aria-hidden="true" />
+  <FluentIcon name="book-open" size={24} />
 </button>
 
 {#if holdingCover}

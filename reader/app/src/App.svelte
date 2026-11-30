@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount, tick } from "svelte";
-  import { ArrowLeft } from "@lucide/svelte";
+  import FluentIcon from "./lib/components/ui/FluentIcon.svelte";
+  import FluentIconSprite from "./lib/components/ui/FluentIconSprite.svelte";
   import { openBook, type LibraryBook, type ReadingMemoryJump, type ReadingMemoryTarget } from "./library.ts";
   import type { ShelfOrigin } from "./shelf-session.ts";
   import AppSettingsView from "./lib/components/AppSettingsView.svelte";
@@ -457,6 +458,7 @@
 </script>
 
 <svelte:window bind:innerWidth={viewportWidth} bind:innerHeight={viewportHeight} />
+<FluentIconSprite />
 
 {#if desktopMenus}
   <DesktopContextMenu bind:this={desktopMenu} />
@@ -510,7 +512,7 @@
     aria-label={activeTab === "memory" ? "返回记忆" : "返回书架"}
     onclick={backFromOpening}
   >
-    <ArrowLeft size={19} strokeWidth={1.8} />
+    <FluentIcon name="arrow-left" size={19} />
   </button>
 {/if}
 

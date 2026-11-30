@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { ArrowUpRight, X } from "@lucide/svelte";
+  import FluentIcon from "./ui/FluentIcon.svelte";
   import { onMount } from "svelte";
   import type { FootnotePreview } from "../types.ts";
 
@@ -77,11 +77,11 @@
     <h1 id={titleId}>脚注 {footnote.label}</h1>
     <form method="dialog" class="footnote-actions">
       <button type="submit" value="jump" class="pill-btn">
-        <ArrowUpRight size={14} />
+        <FluentIcon name="arrow-up-right" size={14} />
         跳转原文
       </button>
       <button bind:this={closeButton} type="submit" value="close" class="icon-btn" aria-label="关闭注释">
-        <X size={17} />
+        <FluentIcon name="dismiss" size={17} />
       </button>
     </form>
   </header>

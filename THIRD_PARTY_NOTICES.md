@@ -114,11 +114,11 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ## Microsoft Fluent System Icons
 
-- 本地文件：`reader/assets/bookmark-24-regular.svg`
-- 上游文件：[`ic_fluent_bookmark_24_regular.svg`](https://github.com/microsoft/fluentui-system-icons/blob/9e9a1766ae48f4a138fed896b25a59a5f6619230/assets/Bookmark/SVG/ic_fluent_bookmark_24_regular.svg)
+- 应用图标目录：[`reader/assets/fluent-icons.json`](reader/assets/fluent-icons.json)。`source` 逐项记录上游 SVG 路径；静态阅读模板与书页图片错误标记由同一目录生成。
+- 保留的独立静态资源：`reader/assets/bookmark-24-regular.svg`。上游文件：[`ic_fluent_bookmark_24_regular.svg`](https://github.com/microsoft/fluentui-system-icons/blob/9e9a1766ae48f4a138fed896b25a59a5f6619230/assets/Bookmark/SVG/ic_fluent_bookmark_24_regular.svg)
 - 上游版本：`9e9a1766ae48f4a138fed896b25a59a5f6619230`
 - 许可证：MIT
-- 本地修改：仅调整 XML 空白格式，不改变元素、属性或路径数据
+- 本地修改：应用目录保留原始路径与填充规则，统一以 `currentColor` 渲染，略去固定深色填充；独立书签 SVG 仅调整 XML 空白。
 
 以下版权与许可文本原样取自该版本的上游 `LICENSE`：
 

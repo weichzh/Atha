@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Check, Contrast } from "@lucide/svelte";
+  import FluentIcon from "./ui/FluentIcon.svelte";
   import { RadioGroup } from "bits-ui";
   import {
     DEFAULT_DAY_THEME, DEFAULT_NIGHT_THEME, READER_DAY_THEMES, READER_NIGHT_THEMES, READER_THEMES,
@@ -49,8 +49,8 @@
           <RadioGroup.Item class="theme-option" value={choice} aria-label={labels[choice]}>
             {#snippet children({ checked })}
               <span class="theme-swatch" data-opening-theme={choice} aria-hidden="true">
-                {#if choice === "system"}<Contrast size={15} />{:else}Aa{/if}
-                {#if checked}<Check size={12} strokeWidth={2.5} />{/if}
+                {#if choice === "system"}<FluentIcon name="dark-theme" size={15} />{:else}Aa{/if}
+                {#if checked}<FluentIcon name="checkmark" size={12} />{/if}
               </span>
               <span>{choice === "system" ? "随系统" : labels[choice]}</span>
             {/snippet}

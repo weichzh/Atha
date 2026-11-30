@@ -1,6 +1,6 @@
 <script lang="ts">
   import { computePosition, flip, offset, shift } from "@floating-ui/dom";
-  import { Edit3, History, Link2, Reply, Trash2 } from "@lucide/svelte";
+  import FluentIcon from "./ui/FluentIcon.svelte";
   import { onMount, tick } from "svelte";
   import { scale } from "svelte/transition";
   import { cubicOut } from "svelte/easing";
@@ -86,26 +86,26 @@
   transition:scale={{ start: 0.95, duration: 140, easing: cubicOut }}
 >
   <button type="button" role="menuitem" class="msg-menu-item" onclick={() => { onReply(); onClose(); }}>
-    <Reply size={14} />
+    <FluentIcon name="arrow-reply" size={14} />
     <span>回复这条消息</span>
   </button>
   <button type="button" role="menuitem" class="msg-menu-item" onclick={() => { onReference(); onClose(); }}>
-    <Link2 size={14} />
+    <FluentIcon name="link" size={14} />
     <span>引用此消息</span>
   </button>
   {#if canEdit}
     <button type="button" role="menuitem" class="msg-menu-item" onclick={() => { onEdit(); onClose(); }}>
-      <Edit3 size={14} />
+      <FluentIcon name="edit" size={14} />
       <span>编辑正文</span>
     </button>
   {/if}
   <button type="button" role="menuitem" class="msg-menu-item" onclick={() => { onRevisions(); onClose(); }}>
-    <History size={14} />
+    <FluentIcon name="history" size={14} />
     <span>修订历史</span>
   </button>
   <div class="menu-spacer" role="separator"></div>
   <button type="button" role="menuitem" class="msg-menu-item danger" onclick={() => { onDelete(); onClose(); }}>
-    <Trash2 size={14} />
+    <FluentIcon name="delete" size={14} />
     <span>删除</span>
   </button>
 </div>

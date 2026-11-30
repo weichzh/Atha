@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { ChevronDown, ChevronRight } from "@lucide/svelte";
+  import FluentIcon from "./ui/FluentIcon.svelte";
   import { onMount, untrack } from "svelte";
   import { buildTocTree, initialTocExpansion, type TocNode } from "../data/toc-tree.ts";
   import type { TocEntry } from "../types.ts";
@@ -52,7 +52,7 @@
               aria-label={`${expanded.has(node.index) ? "折叠" : "展开"}：${node.label}`}
               onclick={() => toggle(node.index)}
             >
-              {#if expanded.has(node.index)}<ChevronDown size={16} />{:else}<ChevronRight size={16} />{/if}
+              {#if expanded.has(node.index)}<FluentIcon name="chevron-down" size={16} />{:else}<FluentIcon name="chevron-right" size={16} />{/if}
             </button>
           {/if}
         </div>

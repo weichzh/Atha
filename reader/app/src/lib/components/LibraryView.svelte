@@ -1,25 +1,6 @@
 <script lang="ts">
   import { getCurrentWebview } from "@tauri-apps/api/webview";
-  import {
-    Check,
-    ChevronLeft,
-    ChevronRight,
-    Folder,
-    FolderInput,
-    Pencil,
-    Heart,
-    Image,
-    LayoutGrid,
-    LibraryBig,
-    List,
-    Plus,
-    RotateCcw,
-    Search,
-    SquareCheckBig,
-    Tag,
-    Trash2,
-    X,
-  } from "@lucide/svelte";
+  import FluentIcon from "./ui/FluentIcon.svelte";
   import { Dialog, Switch, Tabs } from "bits-ui";
   import { onMount, tick } from "svelte";
   import { fade, scale } from "svelte/transition";
@@ -945,14 +926,14 @@
         <div class="group-heading">
           <button type="button" class="scope-return" aria-label="返回全部藏书" disabled={batchBusy}
             onclick={() => void leaveScope()}>
-            <ChevronLeft size={18} /> 全部藏书
+            <FluentIcon name="chevron-left" size={18} /> 全部藏书
           </button>
           <h1 bind:this={scopeHeading} tabindex="-1" title={activeGroup?.name}>{activeGroup?.name}</h1>
           {#if activeGroup && !selecting}
             <button type="button" class="icon-btn group-manage" aria-label="管理分组"
               title="改名或删除分组" bind:this={manageGroupButton}
               onclick={(event) => openGroupDialog("manage", event)}>
-              <Pencil size={17} />
+              <FluentIcon name="edit" size={17} />
             </button>
           {/if}
         </div>
@@ -968,9 +949,9 @@
               <Tabs.Trigger data-slot="tabs-trigger" class="range-tab" {value} bind:ref={rangeTabs[value]}
                 disabled={loading || batchBusy} aria-label={label} title={label}>
                 {#if value === "all"}
-                  <LibraryBig size={19} aria-hidden="true" />
+                  <FluentIcon name={value === range ? "library-filled" : "library"} size={19} />
                 {:else}
-                  <Heart size={19} fill={value === range ? "currentColor" : "none"} aria-hidden="true" />
+                  <FluentIcon name={value === range ? "heart-filled" : "heart"} size={19} />
                 {/if}
               </Tabs.Trigger>
             {/each}
@@ -978,7 +959,7 @@
         {/if}
         <div class="well-input search-pill" data-slot="input-group" role="group" aria-label={scope ? "搜索组内" : "搜索与导入"}>
           <span class="search-mark" data-slot="input-group-addon" data-align="inline-start" aria-hidden="true">
-            <Search size={16} strokeWidth={1.8} />
+            <FluentIcon name="search" size={16} />
           </span>
           <input
             type="search"
@@ -991,13 +972,13 @@
           <div class="search-actions" data-slot="input-group-addon" data-align="inline-end">
             {#if searchQuery}
               <button type="button" class="icon-btn clear-search" aria-label="清空搜索" onclick={clearSearchFromInput}>
-                <X size={14} />
+                <FluentIcon name="dismiss" size={14} />
               </button>
             {/if}
             {#if !scope}
               <button type="button" data-slot="input-group-button" class="import-btn" aria-label="导入" title="导入书籍"
                 disabled={batchBusy} onclick={handleImport}>
-                <Plus size={17} aria-hidden="true" />
+                <FluentIcon name="add" size={17} />
                 <span>导入</span>
               </button>
             {/if}
@@ -1027,7 +1008,7 @@
               title={layout === "grid" ? "切换清单列表" : "切换封面网格"}
               onclick={() => (layout = layout === "grid" ? "list" : "grid")}
             >
-              {#if layout === "grid"}<LayoutGrid size={17} />{:else}<List size={17} />{/if}
+              {#if layout === "grid"}<FluentIcon name="grid" size={17} />{:else}<FluentIcon name="list" size={17} />{/if}
             </button>
           {/if}
           <button
@@ -1042,7 +1023,7 @@
             bind:this={selectionToggle}
             onclick={() => selecting ? exitSelection(true) : enterSelection()}
           >
-            {#if selecting}完成{:else}<SquareCheckBig size={18} />{/if}
+            {#if selecting}完成{:else}<FluentIcon name="checkmark-square" size={18} />{/if}
           </button>
         </div>
       </div>
@@ -1056,29 +1037,29 @@
           {:else}
             <button type="button" class="shelf-action group-action" aria-label="分组到" disabled={batchBusy}
               onclick={(event) => openGroupDialog("move", event)}>
-              <FolderInput size={17} />
+              <FluentIcon name="folder-arrow-right" size={17} />
               <span>分组到</span>
             </button>
             <button type="button" class="shelf-action" disabled={batchBusy} onclick={handleBatchFavorite}>
-              <Heart size={17} />
+              <FluentIcon name="heart" size={17} />
               <span>{favoriteLabel}</span>
             </button>
             {#if singleBook}
               <button type="button" class="shelf-action" aria-label="换封面" disabled={batchBusy} onclick={() => void handleSetCover(singleBook!)}>
-                <Image size={17} />
+                <FluentIcon name="image" size={17} />
                 <span>封面</span>
               </button>
               <button type="button" class="shelf-action" aria-label="编辑信息" disabled={batchBusy} onclick={() => openEditDialog(singleBook!)}>
-                <Tag size={17} />
+                <FluentIcon name="tag" size={17} />
                 <span>编辑</span>
               </button>
             {/if}
             <button type="button" class="shelf-action" disabled={batchBusy} onclick={() => requestBookConfirm("remove")}>
-              <X size={17} />
+              <FluentIcon name="dismiss" size={17} />
               <span>移出</span>
             </button>
             <button type="button" class="shelf-action danger" disabled={batchBusy} onclick={() => requestBookConfirm("delete")}>
-              <Trash2 size={17} />
+              <FluentIcon name="delete" size={17} />
               <span>删除</span>
             </button>
           {/if}
@@ -1090,7 +1071,7 @@
       <div class="search-feedback">
         <button type="button" class="search-chip" onclick={clearSearchFromInput}>
           <span>搜索：{searchQuery.trim()}</span>
-          <X size={13} />
+          <FluentIcon name="dismiss" size={13} />
         </button>
       </div>
     {/if}
@@ -1197,10 +1178,10 @@
                     coverRevision={coverRevision[entry.book.id] ?? 0}
                   />
                   {#if coverStatus}<span id={coverStatusId} hidden>{coverStatus}</span>{/if}
-                  <span class="cover-focus-cue" aria-hidden="true"><ChevronRight size={16} /></span>
+                  <span class="cover-focus-cue" aria-hidden="true"><FluentIcon name="chevron-right" size={16} /></span>
                   {#if selecting}
                     <span class="book-selection-mark" aria-hidden="true">
-                      {#if isSelected(entry.book)}<Check size={16} strokeWidth={2.5} />{/if}
+                      {#if isSelected(entry.book)}<FluentIcon name="checkmark" size={16} />{/if}
                     </span>
                   {/if}
                 </button>
@@ -1209,7 +1190,7 @@
                 <div class="book-info">
                   <div class="book-title">{entry.book.title}</div>
                   <div class="book-author">
-                    {#if entry.book.favorite}<Heart size={11} fill="currentColor" aria-label="已收藏" />{/if}
+                    {#if entry.book.favorite}<FluentIcon name="heart-filled" size={11} aria-label="已收藏" />{/if}
                     <span>{entry.author || "佚名"}</span>
                   </div>
                 </div>
@@ -1268,7 +1249,7 @@
                 </div>
                 {#if selecting}
                   <span class="book-selection-mark" aria-hidden="true">
-                    {#if isSelected(entry.book)}<Check size={16} strokeWidth={2.5} />{/if}
+                    {#if isSelected(entry.book)}<FluentIcon name="checkmark" size={16} />{/if}
                   </span>
                 {/if}
               </button>
@@ -1293,8 +1274,8 @@
       <div class:list-title={list} class:book-title={!list}>{slot.group.name}</div>
       <div class:list-sub={list} class:book-author={!list}>{slot.count} 册</div>
     </div>
-    {#if list}<ChevronRight size={16} />
-    {:else}<span class="cover-focus-cue" aria-hidden="true"><ChevronRight size={16} /></span>{/if}
+    {#if list}<FluentIcon name="chevron-right" size={16} />
+    {:else}<span class="cover-focus-cue" aria-hidden="true"><FluentIcon name="chevron-right" size={16} /></span>{/if}
   </button>
 {/snippet}
 
@@ -1317,17 +1298,17 @@
         <Dialog.Description class="dialog-sub">已选 {groupBatch.length} 册</Dialog.Description>
         <div class="group-destinations">
           <button type="button" class="group-destination new-group" disabled={!canMoveGroupBatch}
-            onclick={createFromMove}><Plus size={18} /> 新建分组</button>
+            onclick={createFromMove}><FluentIcon name="add" size={18} /> 新建分组</button>
           {#each grouping.groups as group (group.id)}
             <button type="button" class="group-destination"
               disabled={!canMoveGroupBatch || groupBatch.every(({ id }) => members.get(id) === group.id)}
               onclick={() => moveToGroup(group.id)}>
-              <Folder size={18} /><span>{group.name}</span><ChevronRight size={16} />
+              <FluentIcon name="folder" size={18} /><span>{group.name}</span><FluentIcon name="chevron-right" size={16} />
             </button>
           {/each}
           {#if groupBatch.some(({ id }) => members.has(id))}
             <button type="button" class="group-destination" disabled={!canMoveGroupBatch} onclick={() => moveToGroup(null)}>
-              <X size={18} /> 移出分组
+              <FluentIcon name="dismiss" size={18} /> 移出分组
             </button>
           {/if}
         </div>
@@ -1413,7 +1394,7 @@
               <div class="edit-actions">
                 {#if editBook.hasCustomCover}
                   <button type="button" class="pill-btn" onclick={() => void handleResetCover(editBook!)}>
-                    <RotateCcw size={14} /> 恢复默认封面
+                    <FluentIcon name="arrow-reset" size={14} /> 恢复默认封面
                   </button>
                 {/if}
                 <button type="button" class="pill-btn" onclick={() => (editDialogOpen = false)}>

@@ -1,3 +1,4 @@
+const SVG_NS = "http://www.w3.org/2000/svg";
 const APPLICATION_DEFAULTS = Object.freeze({
   theme: "system",
   brightness: 100,
@@ -277,7 +278,7 @@ export function createPreferences({ root, reader, content, controls, assert }) {
       ...visible.map((module) =>
         Object.assign(document.createElement("option"), {
           value: module.id,
-          textContent: `${module.enabled ? "●" : "○"} ${module.group ? `[${module.group}] ` : ""}${module.name}`,
+          textContent: `${module.group ? `[${module.group}] ` : ""}${module.name} · ${module.enabled ? "启用" : "停用"}`,
         }),
       ),
     );
@@ -292,10 +293,13 @@ export function createPreferences({ root, reader, content, controls, assert }) {
             button.dataset.moduleId = module.id;
             button.setAttribute("role", "option");
             button.setAttribute("aria-selected", String(module.id === selectedModuleId));
-            const indicator = Object.assign(document.createElement("span"), {
-              className: "module-list-indicator",
-            });
+            const indicator = document.createElementNS(SVG_NS, "svg");
+            indicator.setAttribute("class", "module-list-indicator");
+            indicator.setAttribute("aria-hidden", "true");
             indicator.dataset.enabled = String(module.enabled);
+            const glyph = document.createElementNS(SVG_NS, "use");
+            glyph.setAttribute("href", module.enabled ? "#atha-fluent-circle-filled" : "#atha-fluent-circle");
+            indicator.append(glyph);
             const copy = Object.assign(document.createElement("span"), {
               className: "module-list-copy",
             });

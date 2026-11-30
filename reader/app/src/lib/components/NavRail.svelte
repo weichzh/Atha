@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { Library, Settings, Sparkles } from "@lucide/svelte";
+  import FluentIcon from "./ui/FluentIcon.svelte";
+  import type { FluentIconName } from "../icons/catalog.ts";
   import brandIcon from "../../../src-tauri/icons/app-icon.svg?no-inline";
   import type { AppRoute } from "../types.ts";
 
@@ -11,10 +12,10 @@
 
   let { activeTab, onSelect, bookCount = 0 }: Props = $props();
 
-  const items: { id: Exclude<AppRoute, "reader">; label: string; icon: typeof Library }[] = [
-    { id: "library", label: "书架", icon: Library },
-    { id: "memory", label: "记忆", icon: Sparkles },
-    { id: "settings", label: "设置", icon: Settings },
+  const items: { id: Exclude<AppRoute, "reader">; label: string; icon: FluentIconName; activeIcon: FluentIconName }[] = [
+    { id: "library", label: "书架", icon: "library", activeIcon: "library-filled" },
+    { id: "memory", label: "记忆", icon: "sparkle", activeIcon: "sparkle-filled" },
+    { id: "settings", label: "设置", icon: "settings", activeIcon: "settings-filled" },
   ];
 </script>
 
@@ -29,7 +30,6 @@
 
   <div class="nav-items">
     {#each items as item (item.id)}
-      {@const Icon = item.icon}
       {@const active = activeTab === item.id}
       <button
         type="button"
@@ -42,7 +42,7 @@
           <span class="active-indicator" aria-hidden="true"></span>
         {/if}
         <span class="nav-icon">
-          <Icon size={20} strokeWidth={active ? 2.1 : 1.75} />
+          <FluentIcon name={active ? item.activeIcon : item.icon} size={20} />
         </span>
         <span class="nav-label">{item.label}</span>
       </button>

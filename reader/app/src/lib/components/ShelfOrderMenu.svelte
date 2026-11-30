@@ -1,6 +1,6 @@
 <!-- Adapted from shadcn-svelte Maia Dropdown Menu Content and Radio Item (MIT); see THIRD_PARTY_NOTICES.md. -->
 <script lang="ts">
-  import { ArrowDown, ArrowDownUp, ArrowUp, Check, ChevronDown } from "@lucide/svelte";
+  import FluentIcon from "./ui/FluentIcon.svelte";
   import { DropdownMenu as Menu } from "bits-ui";
   import { chooseShelfSort, shelfSorts, type ShelfOrder } from "../../shelf-browse.ts";
 
@@ -8,7 +8,7 @@
 
   const option = $derived(shelfSorts.find(([field]) => field === order.field)!);
   const direction = $derived(order.reversed ? option[3] : option[2]);
-  const DirectionIcon = $derived(((order.field === "added" || order.field === "progress") !== order.reversed) ? ArrowDown : ArrowUp);
+  const directionIcon = $derived(((order.field === "added" || order.field === "progress") !== order.reversed) ? "arrow-down" : "arrow-up");
 
   function changeField(value: string) {
     const next = shelfSorts.find(([field]) => field === value);
@@ -18,17 +18,17 @@
 
 {#snippet indicator(checked: boolean)}
   <span data-slot="dropdown-menu-radio-item-indicator" aria-hidden="true">
-    {#if checked}<Check size={15} />{/if}
+    {#if checked}<FluentIcon name="checkmark" size={15} />{/if}
   </span>
 {/snippet}
 
 <Menu.Root bind:open>
   <Menu.Trigger data-slot="dropdown-menu-trigger" class="pill-btn sort-menu-trigger"
     aria-label={`排序：${option[1]} · ${direction}`}>
-    <ArrowDownUp size={16} aria-hidden="true" />
+    <FluentIcon name="arrow-sort" size={16} />
     <span class="sort-field">{option[1]}</span>
-    <span class="sort-direction"><DirectionIcon size={13} aria-hidden="true" />{direction}</span>
-    <ChevronDown size={13} aria-hidden="true" />
+    <span class="sort-direction"><FluentIcon name={directionIcon} size={13} />{direction}</span>
+    <FluentIcon name="chevron-down" size={13} />
   </Menu.Trigger>
   <Menu.Portal>
     <Menu.Content data-slot="dropdown-menu-content" class="shelf-sort-menu" aria-label="书架排序"

@@ -1,5 +1,6 @@
 # 当前工作
 
+- `change`：全应用统一 Fluent 图标 → `docs/changes/fluent-app-icons.md`
 - `change`：紧凑书架工具栏 → `docs/changes/shelf-toolbar-controls.md`
 - `change`：移动界面审查修复 → `docs/changes/mobile-ui-audit.md`
 - `change`：全书默认排版的 shadcn-svelte 试用 → `docs/changes/shadcn-reader-defaults.md`

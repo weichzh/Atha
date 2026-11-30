@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { X } from "@lucide/svelte";
+  import FluentIcon from "./ui/FluentIcon.svelte";
   import { fade, scale } from "svelte/transition";
   import { cubicOut } from "svelte/easing";
   import type { LightboxPayload } from "../types.ts";
@@ -33,7 +33,7 @@
       <div class="lightbox-head">
         <span class="lightbox-title">{payload.title}</span>
         <button type="button" class="lightbox-close" aria-label="关闭大图" onclick={onClose}>
-          <X size={18} />
+          <FluentIcon name="dismiss" size={18} />
         </button>
       </div>
       <div class="lightbox-stage" style:color-scheme={colorScheme}>

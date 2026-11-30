@@ -207,7 +207,7 @@ async function verifyShelfToolbarGeometry(pages, previewUrl) {
     const allBooks = page.getByRole("tab", { name: "全部藏书", exact: true });
     const focused = (locator) => locator.evaluate(el => document.activeElement === el);
     for (const [layout, icon, next, target] of [
-      ["grid", "layout-grid", "清单列表", "切换清单列表"],
+      ["grid", "grid", "清单列表", "切换清单列表"],
       ["list", "list", "封面网格", "切换封面网格"],
     ]) {
       const section = page.locator(`.shelf-catalog.book-${layout}`);
@@ -230,8 +230,8 @@ async function verifyShelfToolbarGeometry(pages, previewUrl) {
       const view = page.getByRole("button", { name: next });
       const selectAll = page.getByRole("button", { name: "全选", exact: true });
       assert.equal(await select.textContent().then(text => text.trim()), "");
-      assert.equal(await select.locator("svg.lucide-square-check-big").count(), 1);
-      assert.equal(await view.locator(`svg.lucide-${icon}`).count(), 1);
+      assert.equal(await select.locator('svg[data-icon="checkmark-square"]').count(), 1);
+      assert.equal(await view.locator(`svg[data-icon="${icon}"]`).count(), 1);
       assert.equal(await view.getAttribute("title"), target);
       if (layout === "grid") {
         await section.locator("img.loaded").first().waitFor();
@@ -712,7 +712,7 @@ async function verifySettingsSections(browser, previewUrl) {
     await search.fill("字号");
     const typography = index.getByRole("button", { name: /全书默认排版/ });
     await typography.click();
-    const panel = phone.getByRole("region", { name: "全书阅读默认" });
+    const panel = phone.getByRole("region", { name: "全书默认排版" });
     await panel.waitFor();
     await assertNoHorizontalOverflow(phone, "settings-detail-390");
     await phone.screenshot({ path: path.join(screenshotDir, "settings-detail-mobile-390.png"), animations: "disabled" });

@@ -209,5 +209,11 @@
 }
 
 .atha-image-error[data-label]::after {
-  content: "⚠";
+  content: "";
+  width: 1em;
+  height: 1em;
+  background: currentColor;
+  -webkit-mask: var(--atha-warning-icon) center / contain no-repeat;
+  mask: var(--atha-warning-icon) center / contain no-repeat;
+  forced-color-adjust: none;
 }

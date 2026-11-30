@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Folder } from "@lucide/svelte";
+  import FluentIcon from "./ui/FluentIcon.svelte";
   import type { ShelfEntry } from "../../shelf-browse.ts";
   import BookCover from "./BookCover.svelte";
 
@@ -10,7 +10,7 @@
   {#each covers as { book }, index (book.id)}
     <BookCover {book} {index} preview coverRevision={revisions[book.id] ?? 0} />
   {:else}
-    <Folder size="34%" strokeWidth={1.4} />
+    <FluentIcon name="folder" size="34%" />
   {/each}
 </div>
 
