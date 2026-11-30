@@ -292,9 +292,9 @@
       top: 0;
       transform: none;
       width: 100%;
-      max-height: min(75dvh, calc(100dvh - var(--safe-area-bottom)));
+      max-height: min(75dvh, calc(100dvh - var(--app-safe-area-bottom)));
       border-radius: 0 0 var(--radius-xl) var(--radius-xl);
-      padding: calc(14px + var(--safe-area-top)) max(14px, var(--safe-area-right)) 14px max(14px, var(--safe-area-left));
+      padding: calc(14px + var(--app-safe-area-top)) max(14px, var(--app-safe-area-right)) 14px max(14px, var(--app-safe-area-left));
     }
     @media (prefers-reduced-motion: no-preference) {
       :global(.atha-dialog-content.memory-book-picker) { animation: book-picker-drop 180ms var(--ease-smooth) both; }

@@ -2,12 +2,11 @@ const safeEdges = ["top", "right", "bottom", "left"] as const;
 type SafeAreaInsets = Record<typeof safeEdges[number], number>;
 
 interface WindowGeometry extends SafeAreaInsets {
+  appInsets: SafeAreaInsets;
   imeVisible: boolean;
   hostWidth: number;
   hostHeight: number;
 }
-
-const geometryLengths = [...safeEdges, "hostWidth", "hostHeight"] as const;
 
 export interface SystemBarsPort {
   postMessage(message: string): void;
@@ -16,10 +15,12 @@ export interface SystemBarsPort {
 
 function isWindowGeometry(value: unknown): value is WindowGeometry {
   if (!value || typeof value !== "object" || !("imeVisible" in value) || typeof value.imeVisible !== "boolean") return false;
-  return geometryLengths.every((key) => {
-    const length: unknown = (value as Record<string, unknown>)[key];
-    return typeof length === "number" && Number.isFinite(length) && length >= 0;
-  });
+  const geometry = value as Record<string, unknown>;
+  const appInsets = geometry.appInsets;
+  const length = (v: unknown) => typeof v === "number" && Number.isFinite(v) && v >= 0;
+  return appInsets !== null && typeof appInsets === "object" &&
+    length(geometry.hostWidth) && length(geometry.hostHeight) &&
+    safeEdges.every(edge => length(geometry[edge]) && length((appInsets as Record<string, unknown>)[edge]));
 }
 
 let barsMode: string | undefined;
@@ -95,15 +96,18 @@ export function bindSystemBarsListeners(): void {
   const sync = () => {
     if (!geometry) return;
     const { style } = document.documentElement;
-    let changed = false;
+    let readerChanged = false;
     for (const edge of safeEdges) {
+      const appProperty = `--app-safe-area-${edge}`;
+      const appValue = `${geometry.appInsets[edge] / window.devicePixelRatio}px`;
+      if (style.getPropertyValue(appProperty) !== appValue) style.setProperty(appProperty, appValue);
       const property = `--safe-area-${edge}`;
       const value = `${geometry[edge] / window.devicePixelRatio}px`;
       if (style.getPropertyValue(property) === value) continue;
       style.setProperty(property, value);
-      changed = true;
+      readerChanged = true;
     }
-    if (changed) window.dispatchEvent(new Event("atha-safe-area-change"));
+    if (readerChanged) window.dispatchEvent(new Event("atha-safe-area-change"));
   };
   const subscribe = () => {
     port.postMessage("subscribe");

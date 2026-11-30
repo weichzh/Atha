@@ -330,7 +330,7 @@ async function verifyResponsive(page, screenshots) {
 
 async function verifySettings(page, screenshots) {
   await page.setViewportSize({ width: 360, height: 800 });
-  await page.getByRole("tab", { name: "设置", exact: true }).click();
+  await page.getByRole("navigation", { name: "主导航" }).getByRole("button", { name: "设置", exact: true }).click();
   const settings = page.locator(".settings-shell");
   const settingsBack = () => button(settings, "返回设置").click();
   const section = (id) => settings.locator(`button[data-setting="${id}"]`).click();
@@ -447,6 +447,19 @@ async function verifyReaderDefaults(page, settings, screenshots) {
   await settings.getByText("舒展", { exact: true }).tap();
   const lightTrack = track(light);
   const box = await lightTrack.boundingBox();
+  const cdp = await page.context().newCDPSession(page);
+  const touch = (fraction) => [{ x: Math.round(box.x + box.width * fraction), y: Math.round(box.y + box.height / 2) }];
+  try {
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: touch(0.46) });
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: touch(0.86) });
+    assert.notEqual(await light.getAttribute("aria-valuenow"), "93", "the dragged preview must visibly change");
+    assert.equal((await prefs()).brightness, 93);
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchCancel", touchPoints: [] });
+    assert.equal(await light.getAttribute("aria-valuenow"), "93", "touch cancellation restores the slider");
+    assert.equal((await prefs()).brightness, 93, "touch cancellation must not write");
+  } finally {
+    await cdp.detach();
+  }
   await page.mouse.move(box.x + box.width * 0.46, box.y + box.height / 2);
   await page.mouse.down();
   await page.mouse.move(box.x + box.width + 2, box.y + box.height / 2);
@@ -469,10 +482,10 @@ async function verifyReaderDefaults(page, settings, screenshots) {
   await page.screenshot({ path: path.join(screenshots, "reader-default-typography-360.png") });
 
   await page.reload();
-  await page.getByRole("tab", { name: "设置", exact: true }).tap();
+  await page.getByRole("navigation", { name: "主导航" }).getByRole("button", { name: "设置", exact: true }).tap();
   await openTypography();
   await displayed(adjusted);
-  await page.getByRole("tab", { name: "书架", exact: true }).tap();
+  await page.getByRole("navigation", { name: "主导航" }).getByRole("button", { name: "书架", exact: true }).tap();
   await card(page, primary).tap();
   await page.waitForFunction(() => document.querySelector(".reader-root")?.dataset.screenReady === "true" &&
     !document.querySelector(".opening-cover, .opening-back"));
@@ -499,7 +512,7 @@ async function verifyReaderDefaults(page, settings, screenshots) {
   await page.waitForFunction((key) => JSON.parse(localStorage.getItem(key)).preferences.density === "standard", key);
   await button(dialog, "收起排版设置").tap();
   await button(page, "返回书架").tap();
-  await page.getByRole("tab", { name: "设置", exact: true }).tap();
+  await page.getByRole("navigation", { name: "主导航" }).getByRole("button", { name: "设置", exact: true }).tap();
   await openTypography();
   const readerChange = { ...adjusted, density: "standard" };
   await displayed(readerChange);
@@ -565,7 +578,7 @@ async function verifyReaderDefaults(page, settings, screenshots) {
   const partial = JSON.stringify({ schema: 1, preferences: { theme: "paper" } });
   await page.evaluate(({ key, partial }) => localStorage.setItem(key, partial), { key, partial });
   await page.reload();
-  await page.getByRole("tab", { name: "设置", exact: true }).tap();
+  await page.getByRole("navigation", { name: "主导航" }).getByRole("button", { name: "设置", exact: true }).tap();
   await openTypography();
   await size.waitFor();
   await displayed(defaultPrefs);

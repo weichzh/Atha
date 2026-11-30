@@ -304,7 +304,7 @@ return {count: document.querySelectorAll(".shelf-catalog [data-shelf-open]").len
 }
 
 nav_tab() {
-  click_label '.nav-shell [role=tab]' "$1"
+  click_label '.nav-shell .nav-item' "$1"
 }
 
 settings_section() {
@@ -867,7 +867,7 @@ return {paged: document.querySelector(".reader")?.dataset.readingMode === "paged
       click_label '.reader-settings-dialog [role=tab]' '默认'
     fi
     local size
-    size=$(execute_sync 'const slider = document.querySelector("[aria-label=页面字号] [role=slider]"); slider?.focus(); return Number(slider?.getAttribute("aria-valuenow"));')
+    size=$(execute_sync 'const slider = [...document.querySelectorAll(".reader-settings-dialog [role=slider]")].find(el => document.getElementById(el.getAttribute("aria-labelledby"))?.textContent === "页面字号"); slider?.focus(); return Number(slider?.getAttribute("aria-valuenow"));')
     [[ $size =~ ^[0-9]+$ && $size -lt 40 ]] || die 'could not focus the reader font-size slider'
     webdriver_key $'\uE014' || die 'could not increase the font size'
     wait_for_script '

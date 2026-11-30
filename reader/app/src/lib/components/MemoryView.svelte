@@ -622,7 +622,7 @@
 
   .selecting .memory-header {
     position: sticky;
-    top: var(--safe-area-top);
+    top: var(--app-safe-area-top);
     z-index: 25;
     background: var(--bg-canvas);
   }
@@ -1009,7 +1009,7 @@
     margin: auto;
     width: min(calc(100% - 48px), 640px);
     height: fit-content;
-    max-height: calc(100% - var(--safe-area-top) - var(--safe-area-bottom) - 48px);
+    max-height: calc(100% - var(--app-safe-area-top) - var(--app-safe-area-bottom) - 48px);
     transform: none;
     overflow: visible;
     padding: 0;
@@ -1133,8 +1133,8 @@
       inset: auto 0 0;
       margin: 0;
       width: 100%;
-      max-height: calc(100% - var(--safe-area-top) - 24px);
-      padding-bottom: var(--safe-area-bottom);
+      max-height: calc(100% - var(--app-safe-area-top) - 24px);
+      padding-bottom: var(--app-safe-area-bottom);
       border-end-start-radius: 0;
       border-end-end-radius: 0;
     }

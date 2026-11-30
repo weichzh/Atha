@@ -27,6 +27,7 @@
 
   let { open = $bindable(false), engine, bookTitle, portalTarget, onClosed }: Props = $props();
 
+  const componentId = $props.id();
   let activeTab = $state("global");
   let cssVisited = $state(false);
   let confirmResetBook = $state(false);
@@ -127,7 +128,7 @@
 
                     <div class="setting-block">
                       <div class="setting-head">
-                        <span class="setting-label">页面字号</span>
+                        <span id={`${componentId}-fontSize`} class="setting-label">页面字号</span>
                         <span class="setting-val tabular">{appPrefs.fontSize} px</span>
                       </div>
                       <Slider.Root
@@ -136,18 +137,20 @@
                         value={appPrefs.fontSize}
                         onValueCommit={(val) => void setGlobal({ fontSize: val })}
                         class="atha-slider"
-                        aria-label="页面字号"
                       >
-                        <span class="atha-slider-track">
-                          <Slider.Range class="atha-slider-range" />
-                        </span>
-                        <Slider.Thumb index={0} class="atha-slider-thumb" />
+                        {#snippet children({ thumbItems })}
+                          <span class="atha-slider-track">
+                            <Slider.Range class="atha-slider-range" />
+                          </span>
+                          <Slider.Thumb index={0} class="atha-slider-thumb"
+                            aria-labelledby={`${componentId}-fontSize`} aria-valuetext={`${thumbItems[0].value} px`} />
+                        {/snippet}
                       </Slider.Root>
                     </div>
 
                     <div class="setting-block">
                       <div class="setting-head">
-                        <span class="setting-label">画面亮度</span>
+                        <span id={`${componentId}-brightness`} class="setting-label">画面亮度</span>
                         <span class="setting-val tabular">{appPrefs.brightness}%</span>
                       </div>
                       <Slider.Root
@@ -156,12 +159,14 @@
                         value={appPrefs.brightness}
                         onValueCommit={(val) => void setGlobal({ brightness: val })}
                         class="atha-slider"
-                        aria-label="画面亮度"
                       >
-                        <span class="atha-slider-track">
-                          <Slider.Range class="atha-slider-range" />
-                        </span>
-                        <Slider.Thumb index={0} class="atha-slider-thumb" />
+                        {#snippet children({ thumbItems })}
+                          <span class="atha-slider-track">
+                            <Slider.Range class="atha-slider-range" />
+                          </span>
+                          <Slider.Thumb index={0} class="atha-slider-thumb"
+                            aria-labelledby={`${componentId}-brightness`} aria-valuetext={`${thumbItems[0].value}%`} />
+                        {/snippet}
                       </Slider.Root>
                     </div>
 

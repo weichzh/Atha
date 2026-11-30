@@ -27,6 +27,7 @@ private const val APP_ORIGIN = "https://tauri.localhost"
 
 private class SystemBarsBridge(private val activity: MainActivity, private val host: ReaderWebViewHost) {
   private var safe = Insets.NONE
+  private var appInsets = Insets.NONE
   private var imeVisible = false
   private var reply: JavaScriptReplyProxy? = null
 
@@ -61,16 +62,17 @@ private class SystemBarsBridge(private val activity: MainActivity, private val h
     }
   }
 
-  fun updateInsets(nextSafe: Insets, nextImeVisible: Boolean) {
-    if (safe == nextSafe && imeVisible == nextImeVisible) return
+  fun updateInsets(nextSafe: Insets, nextAppInsets: Insets, nextImeVisible: Boolean) {
+    if (safe == nextSafe && appInsets == nextAppInsets && imeVisible == nextImeVisible) return
     safe = nextSafe
+    appInsets = nextAppInsets
     imeVisible = nextImeVisible
     postGeometry()
   }
 
   fun postGeometry() {
     reply?.postMessage(
-      """{"top":${safe.top},"right":${safe.right},"bottom":${safe.bottom},"left":${safe.left},"imeVisible":$imeVisible,"hostWidth":${host.width},"hostHeight":${host.height}}""",
+      """{"top":${safe.top},"right":${safe.right},"bottom":${safe.bottom},"left":${safe.left},"appInsets":{"top":${appInsets.top},"right":${appInsets.right},"bottom":${appInsets.bottom},"left":${appInsets.left}},"imeVisible":$imeVisible,"hostWidth":${host.width},"hostHeight":${host.height}}""",
     )
   }
 }
@@ -190,10 +192,15 @@ class MainActivity : TauriActivity() {
     ViewCompat.setOnApplyWindowInsetsListener(webView) { _, insets ->
       val ime = WindowInsetsCompat.Type.ime()
       val imeBottom = insets.getInsets(ime).bottom
+      val cutout = insets.getInsetsIgnoringVisibility(WindowInsetsCompat.Type.displayCutout())
+      val bars = WindowInsetsCompat.Type.systemBars()
+      val visible = Insets.max(insets.getInsets(bars), cutout)
+      val home = insets.getInsets(WindowInsetsCompat.Type.mandatorySystemGestures()).bottom
+      val app = Insets.of(visible.left, visible.top, visible.right, maxOf(visible.bottom, home))
+      // Keep the reading geometry stable when its chrome hides the status bar,
+      // and keep page-turn gestures inside the system's back-gesture edges.
       val safe = Insets.max(
-        insets.getInsetsIgnoringVisibility(
-          WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout(),
-        ),
+        Insets.max(insets.getInsetsIgnoringVisibility(bars), cutout),
         insets.getInsets(WindowInsetsCompat.Type.systemGestures()),
       )
       // Wry uses the host's full viewport. Fit the WebView to the keyboard here, once.
@@ -208,6 +215,7 @@ class MainActivity : TauriActivity() {
       }
       bridge.updateInsets(
         Insets.of(safe.left, safe.top, safe.right, maxOf(0, safe.bottom - imeBottom)),
+        Insets.of(app.left, app.top, app.right, maxOf(0, app.bottom - imeBottom)),
         insets.isVisible(ime),
       )
       WindowInsetsCompat.Builder(insets)

@@ -27,14 +27,13 @@
     </div>
   </div>
 
-  <div class="nav-items" role="tablist" aria-label="视图切换">
+  <div class="nav-items">
     {#each items as item (item.id)}
       {@const Icon = item.icon}
       {@const active = activeTab === item.id}
       <button
         type="button"
-        role="tab"
-        aria-selected={active}
+        aria-current={active ? "page" : undefined}
         class="nav-item"
         class:active
         onclick={() => onSelect(item.id)}
@@ -54,9 +53,9 @@
 <style>
   .nav-shell {
     position: fixed;
-    left: calc(20px + var(--safe-area-left));
-    top: calc(24px + var(--safe-area-top));
-    bottom: calc(24px + var(--safe-area-bottom));
+    left: calc(20px + var(--app-safe-area-left));
+    top: calc(24px + var(--app-safe-area-top));
+    bottom: calc(24px + var(--app-safe-area-bottom));
     width: 196px;
     z-index: 30;
     display: flex;
@@ -163,7 +162,7 @@
 
   @media (max-width: 899px) {
     .nav-shell {
-      inset: auto calc(12px + var(--safe-area-right)) calc(var(--shell-mobile-nav-gap) + var(--safe-area-bottom)) calc(12px + var(--safe-area-left));
+      inset: auto calc(12px + var(--app-safe-area-right)) calc(var(--shell-mobile-nav-gap) + var(--app-safe-area-bottom)) calc(12px + var(--app-safe-area-left));
       width: auto;
       max-width: 440px;
       margin-inline: auto;

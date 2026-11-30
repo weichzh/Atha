@@ -1,5 +1,6 @@
 # 当前工作
 
+- `change`：移动界面审查修复 → `docs/changes/mobile-ui-audit.md`
 - `change`：全书默认排版的 shadcn-svelte 试用 → `docs/changes/shadcn-reader-defaults.md`
 - `change`：记忆与设置根页工具栏 → `docs/changes/root-memory-settings-toolbars.md`
 - `change`：记忆挑书 → `docs/changes/memory-book-picker.md`

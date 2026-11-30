@@ -103,7 +103,7 @@
     if (swipe) {
       motion = drawer.animate([
         { transform: `translateY(${dragY}px)` },
-        { transform: "translateY(calc(100% + 32px + var(--safe-area-bottom)))" },
+        { transform: "translateY(calc(100% + 32px + var(--app-safe-area-bottom)))" },
       ], { duration: 155, easing: "ease-in", fill: "forwards" });
     } else {
       const { compact, expanded } = morphFrames(drawer, launcher);
@@ -247,8 +247,8 @@
   .recent-fab {
     position: fixed;
     z-index: 38;
-    right: calc(24px + var(--safe-area-right));
-    bottom: calc(24px + var(--safe-area-bottom));
+    right: calc(24px + var(--app-safe-area-right));
+    bottom: calc(24px + var(--app-safe-area-bottom));
     width: var(--shelf-recent-fab-size);
     height: var(--shelf-recent-fab-size);
     display: grid;
@@ -271,10 +271,10 @@
 
   .recent-drawer {
     position: fixed;
-    inset: auto calc(24px + var(--safe-area-right)) calc(24px + var(--safe-area-bottom)) auto;
-    width: min(640px, calc(100% - 48px - var(--safe-area-left) - var(--safe-area-right)));
+    inset: auto calc(24px + var(--app-safe-area-right)) calc(24px + var(--app-safe-area-bottom)) auto;
+    width: min(640px, calc(100% - 48px - var(--app-safe-area-left) - var(--app-safe-area-right)));
     max-width: none;
-    max-height: calc(100vh - 48px - var(--safe-area-top) - var(--safe-area-bottom));
+    max-height: calc(100vh - 48px - var(--app-safe-area-top) - var(--app-safe-area-bottom));
     margin: 0;
     padding: 0;
     border: 0;
@@ -347,19 +347,19 @@
 
   @media (max-width: 899px) {
     .recent-fab {
-      right: calc(16px + var(--safe-area-right));
-      bottom: calc(var(--shell-mobile-nav-offset) + var(--shelf-recent-fab-gap) + var(--safe-area-bottom));
+      right: calc(16px + var(--app-safe-area-right));
+      bottom: calc(var(--shell-mobile-nav-offset) + var(--shelf-recent-fab-gap) + var(--app-safe-area-bottom));
     }
 
     .recent-drawer {
       inset: auto 0 0;
       width: 100%;
-      max-height: calc(100vh - var(--safe-area-top) - 12px);
+      max-height: calc(100vh - var(--app-safe-area-top) - 12px);
       border-radius: var(--radius-lg) var(--radius-lg) 0 0;
     }
 
     .drawer-pane {
-      padding: 0 calc(16px + var(--safe-area-right)) calc(16px + var(--safe-area-bottom)) calc(16px + var(--safe-area-left));
+      padding: 0 calc(16px + var(--app-safe-area-right)) calc(16px + var(--app-safe-area-bottom)) calc(16px + var(--app-safe-area-left));
     }
   }
 </style>

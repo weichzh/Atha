@@ -264,7 +264,7 @@ async function verifyAtWidth(browser, url, width, height, threePanes, verifyRetu
       body: `<html xmlns="http://www.w3.org/1999/xhtml"><head><title>渡口手记</title></head><body>${[...before, quote, ...after].map(text => `<p>${text}</p>`).join("")}</body></html>`,
     }));
     await page.goto(url);
-    await page.getByRole("tab", { name: "记忆" }).click();
+    await page.getByRole("navigation", { name: "主导航" }).getByRole("button", { name: "记忆" }).click();
     await page.getByRole("heading", { name: "最近记忆片段" }).waitFor();
     const { sourceLocator, editionId } = await page.evaluate(({ quote, archivedQuote, note, offset, progressKey, verifyReturnRefresh }) => {
       const key = "atha.demo.messages.v1";
@@ -505,7 +505,7 @@ export async function verifyReadingMemoryJump(browser, url) {
   const archived = "已保存的原始引文";
   try {
     await page.goto(url);
-    await page.getByRole("tab", { name: "记忆" }).click();
+    await page.getByRole("navigation", { name: "主导航" }).getByRole("button", { name: "记忆" }).click();
     await page.locator(".hit-open").first().waitFor();
     const editionId = await page.evaluate(({ staleNote, archived, progressKey }) => {
       const key = "atha.demo.messages.v1";

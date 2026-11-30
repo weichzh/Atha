@@ -66,9 +66,13 @@ async function run() {
     await page.setViewportSize(viewport);
     await page.evaluate(() => new Promise(requestAnimationFrame));
   };
-  const send = (payload) => page.evaluate((data) => {
-    window.AthaSystemBars.onmessage({ data });
-  }, JSON.stringify(payload));
+  const send = (payload) => {
+    const { top, right, bottom, left, appInsets = { top, right, bottom, left } } = payload;
+    const message = "hostWidth" in payload ? { ...payload, appInsets } : payload;
+    return page.evaluate((data) => {
+      window.AthaSystemBars.onmessage({ data });
+    }, JSON.stringify(message));
+  };
   const waitForMode = (name) => page.waitForFunction((prefix) =>
     window.systemBarsMessages.filter((message) => message.startsWith(prefix.split(":")[0] + ":"))
       .at(-1)?.startsWith(prefix), name);
@@ -91,7 +95,7 @@ async function run() {
     const box = await navShell.boundingBox();
     assert.equal(page.viewportSize().height - 24 - box.y - box.height, 10, "safe bottom gap");
     assert.ok(box.x > 12 && box.x + box.width < page.viewportSize().width - 18, "the island also floats clear of both side insets");
-    const targets = await nav.getByRole("tab").evaluateAll(items => items.map(item => {
+    const targets = await nav.getByRole("button").evaluateAll(items => items.map(item => {
       const { x, y, width, height } = item.getBoundingClientRect();
       const hit = document.elementFromPoint(x + width / 2, y + height / 2);
       return width >= 44 && height >= 44 && item.contains(hit);
@@ -301,6 +305,24 @@ async function run() {
     console.log("Android touch toolbar fit/wrap, translation and Back, exact copy IPC, failure/retry and later selection passed (Chromium mock).");
     return;
   }
+  const unobstructed = { top: 0, right: 0, bottom: 48, left: 0 };
+  const gestureOnly = { ...safe, top: 116, left: 60, right: 60, appInsets: unobstructed };
+  const grid = page.locator(".book-grid");
+  await grid.waitFor();
+  await send(gestureOnly);
+  const fullGrid = await grid.boundingBox();
+  assert.deepEqual([fullGrid.x, fullGrid.width], [16, portrait.width - 32]);
+  assert.deepEqual(await page.evaluate(() => {
+    const css = getComputedStyle(document.documentElement);
+    return ["--safe-area-left", "--safe-area-right", "--safe-area-top"]
+      .map((name) => css.getPropertyValue(name).trim());
+  }), ["30px", "30px", "58px"], "the reader still reserves the stable geometry");
+  await capture("shelf-390-gesture-only");
+  await send({ ...gestureOnly, appInsets: { ...unobstructed, top: 56, left: 40 } });
+  const obstructedGrid = await grid.boundingBox();
+  assert.deepEqual([obstructedGrid.x, obstructedGrid.width, obstructedGrid.y - fullGrid.y],
+    [36, portrait.width - 52, 28], "actual cutout and visible status bar still move the shell");
+  await send(safe);
   await send({ ...safe, left: -2 });
   await withinSafeArea(".search-pill");
   const initialDock = await checkMobileDock();
@@ -509,18 +531,22 @@ async function run() {
     assert.equal(await shelfSearch.inputValue(), "阅读");
     await shelfSearch.fill("");
   }
-  await nav.getByRole("tab", { name: "书架" }).focus();
+  await nav.getByRole("button", { name: "书架" }).focus();
   await page.keyboard.press("Tab");
-  const memory = nav.getByRole("tab", { name: "记忆" });
+  const memory = nav.getByRole("button", { name: "记忆" });
   assert.equal(await memory.evaluate(el => el.matches(":focus-visible") &&
-    getComputedStyle(el).outlineStyle === "solid"), true);
+    getComputedStyle(el).outlineStyle === "none" &&
+    getComputedStyle(el).backgroundColor !== "rgba(0, 0, 0, 0)"), true);
   await page.keyboard.press("Enter");
-  assert.equal(await memory.getAttribute("aria-selected"), "true");
-  const settings = nav.getByRole("tab", { name: "设置" });
-  await settings.tap();
-  assert.equal(await settings.getAttribute("aria-selected"), "true");
+  assert.equal(await memory.getAttribute("aria-current"), "page");
+  const currentNav = () => nav.locator('[aria-current="page"]');
+  assert.equal(await currentNav().count(), 1);
+  const settings = nav.getByRole("button", { name: "设置" });
+  await settings.press("Space");
+  assert.equal(await settings.getAttribute("aria-current"), "page");
+  assert.equal(await currentNav().count(), 1);
   assert.equal(await page.evaluate(() => window.__athaHandleBack()), true);
-  assert.equal(await nav.getByRole("tab", { name: "书架" }).getAttribute("aria-selected"), "true");
+  assert.equal(await nav.getByRole("button", { name: "书架" }).getAttribute("aria-current"), "page");
 
   await page.setViewportSize({ width: 1280, height: 820 });
   const rail = await navShell.boundingBox();
@@ -531,9 +557,9 @@ async function run() {
     await send(safe);
   }
   await settings.click();
-  assert.equal(await settings.getAttribute("aria-selected"), "true");
+  assert.equal(await settings.getAttribute("aria-current"), "page");
   assert.equal(await page.evaluate(() => window.__athaHandleBack()), true);
-  assert.equal(await nav.getByRole("tab", { name: "书架" }).getAttribute("aria-selected"), "true");
+  assert.equal(await nav.getByRole("button", { name: "书架" }).getAttribute("aria-current"), "page");
   if (process.env.ATHA_NAV_SCREENSHOT_DIR) {
     await page.setViewportSize({ width: 390, height: 844 });
     await page.evaluate(() => { document.documentElement.dataset.appTheme = "dark"; });

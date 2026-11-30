@@ -14,9 +14,35 @@
   } = $props();
 
   let draft = $state(0);
+  let instance = $state(0);
+  let activePointer: number | null = null;
   $effect.pre(() => { draft = value; });
 
+  function startPointer(event: PointerEvent & { currentTarget: HTMLElement }) {
+    if (event.button !== 0) return;
+    if (activePointer !== null || !event.isPrimary) {
+      event.stopPropagation();
+      return;
+    }
+    activePointer = event.pointerId;
+    event.currentTarget.setPointerCapture(event.pointerId);
+  }
+
+  function endPointer(event: PointerEvent) {
+    if (event.pointerId === activePointer) activePointer = null;
+  }
+
+  function cancelPointer(event: PointerEvent) {
+    if (event.pointerId !== activePointer) return;
+    activePointer = null;
+    draft = value;
+    // Bits UI can commit on pointerleave and retains its active drag after
+    // pointercancel. End that instance without persisting the preview.
+    instance += 1;
+  }
+
   function commit(next: number) {
+    if (activePointer !== null) return;
     if (next !== value && !onCommit(next)) draft = value;
   }
 </script>
@@ -26,18 +52,22 @@
     <span id={`${id}-label`}>{label}</span>
     <span class="range-value tabular" aria-hidden="true">{draft}{unit}</span>
   </div>
-  <SliderPrimitive.Root type="single" bind:value={draft} {min} {max} {step}
-    data-slot="slider" class="slider-control" onValueCommit={commit}>
-    {#snippet children({ thumbItems })}
-      <span data-slot="slider-track" class="slider-track">
-        <SliderPrimitive.Range data-slot="slider-range" class="slider-range" />
-      </span>
-      {#each thumbItems as thumb (thumb.index)}
-        <SliderPrimitive.Thumb {id} index={thumb.index} data-slot="slider-thumb" class="slider-thumb"
-          aria-labelledby={`${id}-label`} aria-valuetext={`${draft}${unit}`} />
-      {/each}
-    {/snippet}
-  </SliderPrimitive.Root>
+  {#key instance}
+    <SliderPrimitive.Root type="single" bind:value={draft} {min} {max} {step}
+      data-slot="slider" class="slider-control" onValueCommit={commit}
+      onpointerdown={startPointer} onpointerup={endPointer}
+      onpointercancel={cancelPointer} onlostpointercapture={cancelPointer}>
+      {#snippet children({ thumbItems })}
+        <span data-slot="slider-track" class="slider-track">
+          <SliderPrimitive.Range data-slot="slider-range" class="slider-range" />
+        </span>
+        {#each thumbItems as thumb (thumb.index)}
+          <SliderPrimitive.Thumb {id} index={thumb.index} data-slot="slider-thumb" class="slider-thumb"
+            aria-labelledby={`${id}-label`} aria-valuetext={`${draft}${unit}`} />
+        {/each}
+      {/snippet}
+    </SliderPrimitive.Root>
+  {/key}
 </div>
 
 <style>

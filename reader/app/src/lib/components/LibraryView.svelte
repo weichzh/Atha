@@ -3,6 +3,7 @@
   import {
     ArrowDown,
     ArrowUp,
+    ArrowDownUp,
     Check,
     ChevronLeft,
     ChevronRight,
@@ -21,7 +22,7 @@
     Trash2,
     X,
   } from "@lucide/svelte";
-  import { Dialog, Switch, Tabs } from "bits-ui";
+  import { Dialog, DropdownMenu, Switch, Tabs } from "bits-ui";
   import { onMount, tick } from "svelte";
   import { fade, scale } from "svelte/transition";
   import { cubicOut } from "svelte/easing";
@@ -129,6 +130,7 @@
   let layout = $state<ShelfLayout>("grid");
   const componentId = $props.id();
   const sortDirectionId = `${componentId}-sort`;
+  let sortMenuOpen = $state(false);
   const sortDirection = $derived.by(() => {
     const [, label, forward, reverse] = shelfSorts.find(([field]) => field === sort.field)!;
     return `${label}：${sort.reversed ? reverse : forward}`;
@@ -346,6 +348,11 @@
     window.addEventListener("pageshow", onPageShow);
     const unregisterBack = registerBackHandler((source) => {
       if (!active) return false;
+      if (sortMenuOpen) {
+        if (source === "escape") return false;
+        sortMenuOpen = false;
+        return true;
+      }
       if (recentDrawerOpen) {
         if (source === "escape") return false; // The modal receives the native cancel event.
         recentDrawer?.dismiss();
@@ -498,6 +505,7 @@
 
   $effect(() => {
     if (!active) {
+      sortMenuOpen = false;
       recentDrawerOpen = false;
       cancelHold();
       if (selecting) exitSelection();
@@ -1047,10 +1055,34 @@
               </span>
             </button>
           {/each}
-          <span id={sortDirectionId} class="visually-hidden" role="status">
-            {sortDirection}
-          </span>
         </div>
+        <div class="sort-compact">
+          <DropdownMenu.Root bind:open={sortMenuOpen}>
+            <DropdownMenu.Trigger class="pill-btn sort-menu-trigger" aria-describedby={sortDirectionId}>
+              <ArrowDownUp size={16} aria-hidden="true" />
+              排序
+            </DropdownMenu.Trigger>
+            <DropdownMenu.Portal>
+              <DropdownMenu.Content class="shelf-sort-menu" aria-label="书架排序"
+                align="start" sideOffset={6} collisionPadding={12}>
+                {#each shelfSorts as [field, label] (field)}
+                  {@const current = sort.field === field}
+                  {@const descending = (field !== "title" && field !== "author") !== sort.reversed}
+                  <DropdownMenu.Item class={`shelf-sort-menu-item${current ? " current" : ""}`}
+                    aria-describedby={current ? sortDirectionId : undefined}
+                    onSelect={() => (sort = chooseShelfSort(sort, field))}>
+                    {label}
+                    {#if current}
+                      {#if descending}<ArrowDown size={14} aria-hidden="true" />
+                      {:else}<ArrowUp size={14} aria-hidden="true" />{/if}
+                    {/if}
+                  </DropdownMenu.Item>
+                {/each}
+              </DropdownMenu.Content>
+            </DropdownMenu.Portal>
+          </DropdownMenu.Root>
+        </div>
+        <span id={sortDirectionId} class="visually-hidden" role="status">{sortDirection}</span>
         <div class="bar-controls">
           <button
             type="button"
@@ -1502,7 +1534,7 @@
 
   .library-shell.selecting .shelf-header {
     position: sticky;
-    top: var(--safe-area-top);
+    top: var(--app-safe-area-top);
     z-index: 30;
     background: var(--bg-canvas);
   }
@@ -1744,6 +1776,8 @@
   .select-trigger { width: 44px; padding-inline: 0; }
   .select-all { padding-inline: 10px; }
 
+  .shelf-sort-row { container-type: inline-size; }
+
   .sort-strip {
     display: flex;
     flex: 1;
@@ -1753,7 +1787,53 @@
     overflow-x: auto;
     padding: 1px 2px 2px;
     scroll-padding-inline: 2px;
-    scrollbar-width: none;
+    scrollbar-width: thin;
+  }
+
+  .sort-compact { display: none; flex: 1; min-width: 0; }
+
+  @container (max-width: 319px) {
+    .sort-strip { display: none; }
+    .sort-compact { display: block; }
+  }
+
+  .sort-compact :global(.sort-menu-trigger) {
+    display: inline-flex;
+    min-height: 44px;
+    align-items: center;
+    gap: 6px;
+  }
+
+  :global(.shelf-sort-menu) {
+    min-width: 148px;
+    padding: 6px;
+    outline: none;
+    border-radius: var(--radius-sm);
+    background: var(--bg-elevated);
+    box-shadow: var(--shadow-popover);
+    color: var(--ink-primary);
+  }
+
+  :global(.shelf-sort-menu-item) {
+    display: flex;
+    min-height: 44px;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 0 10px;
+    border-radius: var(--radius-xs);
+    font-size: 14px;
+    cursor: pointer;
+  }
+
+  :global(.shelf-sort-menu-item.current) {
+    background: var(--accent-soft);
+    color: var(--accent);
+  }
+
+  :global(.shelf-sort-menu-item[data-highlighted]) {
+    background: var(--focus-fill);
+    color: var(--ink-primary);
   }
 
   .sort-option {
@@ -2084,7 +2164,7 @@
     position: fixed;
     z-index: 42;
     left: max(248px, calc((100vw - 1480px) / 2 + 248px));
-    bottom: calc(24px + var(--safe-area-bottom));
+    bottom: calc(24px + var(--app-safe-area-bottom));
     display: flex;
     align-items: center;
     gap: 4px;
@@ -2233,7 +2313,7 @@
     }
 
     .shelf-section { margin-top: 18px; }
-    .toast-banner { top: auto; bottom: calc(82px + var(--safe-area-bottom)); }
+    .toast-banner { top: auto; bottom: calc(82px + var(--app-safe-area-bottom)); }
     .shelf-action { min-width: 0; }
     .group-action.shelf-action { background: var(--accent-soft); }
     .sort-strip { gap: 2px; }
@@ -2248,7 +2328,7 @@
       inset-inline: 0;
       bottom: 0;
       border-radius: var(--radius-lg) var(--radius-lg) 0 0;
-      padding: 8px calc(10px + var(--safe-area-right)) calc(10px + var(--safe-area-bottom)) calc(10px + var(--safe-area-left));
+      padding: 8px calc(10px + var(--app-safe-area-right)) calc(10px + var(--app-safe-area-bottom)) calc(10px + var(--app-safe-area-left));
     }
 
     .selection-options {
@@ -2282,7 +2362,4 @@
     .sort-arrow :global(svg) { width: 11px; }
   }
 
-  @media (max-width: 340px) {
-    .shelf-header { margin-inline: -6px; }
-  }
 </style>

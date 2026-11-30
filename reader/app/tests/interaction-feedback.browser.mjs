@@ -7,7 +7,7 @@ import { preview } from "vite";
 
 const primary = "a1b2c3d4e5f60718293a4b5c6d7e8f9011223344556677889900aabbccddeeff";
 const button = (page, name) => page.getByRole("button", { name, exact: true });
-const tab = (page, name) => page.getByRole("tab", { name, exact: true });
+const navButton = (page, name) => page.getByRole("navigation", { name: "主导航" }).getByRole("button", { name, exact: true });
 const visual = (locator) => locator.evaluate((node) => {
   const css = getComputedStyle(node);
   return {
@@ -90,7 +90,7 @@ async function feedback(browser, url, captures, theme) {
   page.on("pageerror", e => errors.push(e.message));
   try {
     await covers(page, captures, theme);
-    await tab(page, "设置").click();
+    await navButton(page, "设置").click();
     await page.locator('[data-setting="shelf"]').click();
     const column = button(page, "2 列");
     const idle = await visual(column);
@@ -110,7 +110,7 @@ async function feedback(browser, url, captures, theme) {
     assert.notEqual((await visual(column)).fill, active.fill);
     await page.screenshot({ path: join(captures, `feedback-settings-${theme}.png`) });
 
-    await tab(page, "记忆").click();
+    await navButton(page, "记忆").click();
     const hit = page.locator(".hit-open").first();
     await hit.waitFor();
     await button(page, "选择记忆").click();
