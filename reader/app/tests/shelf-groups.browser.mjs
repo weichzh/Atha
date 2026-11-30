@@ -6,6 +6,8 @@ import { chromium } from "playwright";
 import { preview } from "vite";
 import { seedBrowserShelf, shelfSortSeed, shelfSortSeries } from "./fixtures/shelf-sort.mjs";
 
+import { chooseShelfOrder, shelfOrderTrigger } from "./fixtures/shelf-toolbar.mjs";
+
 const catalog = ".shelf-catalog";
 const [a, b, c, d, e] = shelfSortSeed.map(({ title }) => title);
 const button = (root, name) => root.getByRole("button", { name, exact: true });
@@ -145,7 +147,6 @@ async function exercise(browser, url, width, captures) {
     await button(page, "全选").click();
     await page.getByText("已选 5 册").waitFor();
     assert.ok(await card(page, "周末", 0).isDisabled());
-    await button(page, "展开搜索").click();
     await search(page).fill("Alpha");
     await page.getByText("已选 2 册").waitFor();
     await search(page).fill("验收标签");
@@ -193,6 +194,10 @@ async function exercise(browser, url, width, captures) {
       await books(page).and(page.locator('[aria-pressed="true"]')).evaluateAll((nodes) => nodes.map((el) => el.title)),
       [a, c],
     );
+    await range(page, "全部藏书").click();
+    await page.getByText("已选 1 册").waitFor(); // Folder members are hidden in the root projection.
+    await range(page, "收藏").click();
+    assert.equal(await book(page, 1).getAttribute("aria-pressed"), "false");
     await button(page, "退出选择").click();
     assert.equal(await range(page, "收藏").getAttribute("aria-selected"), "true");
     await search(page).fill("Alpha 10");
@@ -202,10 +207,9 @@ async function exercise(browser, url, width, captures) {
     await button(page, "清空搜索").click();
     await page.screenshot({ path: join(captures, `mixed-${width}.png`) });
 
-    const added = page.getByRole("group", { name: "书架排序" }).getByRole("button", { name: "最近添加" });
-    await added.click();
+    await chooseShelfOrder(page, "最近添加");
     assert.deepEqual(await order(page), [e, d, c, "案头书", "周末", "稍后"]);
-    await added.click();
+    await chooseShelfOrder(page, "最近添加", "由旧到新");
     assert.deepEqual(await order(page), ["案头书", c, d, e, "周末", "稍后"]);
     await button(page, "清单列表").click();
     assert.deepEqual(await order(page), ["案头书", c, d, e, "周末", "稍后"]);
@@ -228,7 +232,7 @@ async function exercise(browser, url, width, captures) {
     await heading(page, "案头书").waitFor();
     await page.locator(".book-list").waitFor();
     assert.equal(await search(page).inputValue(), "验收标签");
-    assert.equal(await added.getAttribute("title"), "由旧到新");
+    assert.equal(await shelfOrderTrigger(page).getAttribute("aria-label"), "排序：最近添加 · 由旧到新");
     assert.deepEqual(await order(page), [a]);
     await book(page, 1).click();
     await page.locator(".reader-content-host").waitFor({ state: "visible" });

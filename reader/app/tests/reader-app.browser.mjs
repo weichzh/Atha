@@ -8,6 +8,7 @@ import { verifyMemorySourceFilter } from "./memory-source-filter.browser.mjs";
 import { verifyConversationEditor } from "./conversation-editor.browser.mjs";
 import { verifyReadingMemoryJump, verifyReaderViewportRelayout, verifyReaderWorkspaceNavigation } from "./reader-workspace-navigation.browser.mjs";
 
+import { chooseShelfOrder, shelfOrderItem, shelfOrderMenu, shelfOrderTrigger } from "./fixtures/shelf-toolbar.mjs";
 import { verifyMemoryPage, verifyMemorySnapshotImage } from "./memory-page.browser.mjs";
 
 const require = createRequire(import.meta.url);
@@ -198,14 +199,12 @@ async function verifyFootnotePreview(browser, previewUrl) {
 }
 
 async function verifyShelfToolbarGeometry(pages, previewUrl) {
-  const failures = [];
   for (const page of pages) {
     const width = page.viewportSize().width;
     await page.goto(previewUrl);
-    const pill = page.locator(".search-pill");
     const search = page.getByRole("searchbox");
     const importButton = page.getByRole("button", { name: "导入", exact: true });
-    const expand = page.getByRole("button", { name: "展开搜索" });
+    const allBooks = page.getByRole("tab", { name: "全部藏书", exact: true });
     const focused = (locator) => locator.evaluate(el => document.activeElement === el);
     for (const [layout, icon, next, target] of [
       ["grid", "layout-grid", "清单列表", "切换清单列表"],
@@ -213,22 +212,23 @@ async function verifyShelfToolbarGeometry(pages, previewUrl) {
     ]) {
       const section = page.locator(`.shelf-catalog.book-${layout}`);
       const card = section.locator("[data-shelf-open]").first();
-      const reduced = layout === "list";
-      if (reduced) {
-        await page.emulateMedia({ reducedMotion: "reduce" });
-        await search.fill("潮汐");
-      }
+      const query = layout === "list" ? "潮汐" : "";
+      await page.emulateMedia({ reducedMotion: layout === "list" ? "reduce" : "no-preference" });
+      if (query) await search.fill(query);
       await card.waitFor();
       const sample = () => card.evaluate(el => {
-        const rect = (selector) => document.querySelector(selector).getBoundingClientRect();
-        const row = el.closest(".book-card,.book-list-row");
-        return { id: el.dataset.shelfOpen, headerY: rect(".shelf-header").y,
-          headerHeight: rect(".shelf-header").height, sortY: rect(".sort-strip").y,
-          cardY: row.getBoundingClientRect().y, scrollY: window.scrollY };
+        const rect = (selector) => {
+          const { x, y, width, height } = document.querySelector(selector).getBoundingClientRect();
+          return [x, y, width, height];
+        };
+        return { id: el.dataset.shelfOpen, header: rect(".shelf-header"), second: rect(".shelf-sort-row"),
+          shelf: rect(".range-tabs"), search: rect(".search-pill input"), import: rect(".import-btn"),
+          cardY: el.closest(".book-card,.book-list-row").getBoundingClientRect().y, scrollY: window.scrollY };
       });
       const select = page.getByRole("button", { name: "选择", exact: true });
       const done = page.getByRole("button", { name: "退出选择" });
       const view = page.getByRole("button", { name: next });
+      const selectAll = page.getByRole("button", { name: "全选", exact: true });
       assert.equal(await select.textContent().then(text => text.trim()), "");
       assert.equal(await select.locator("svg.lucide-square-check-big").count(), 1);
       assert.equal(await view.locator(`svg.lucide-${icon}`).count(), 1);
@@ -237,73 +237,42 @@ async function verifyShelfToolbarGeometry(pages, previewUrl) {
         await section.locator("img.loaded").first().waitFor();
         await page.screenshot({ path: path.join(screenshotDir, `shelf-toolbar-${width}-browse.png`), animations: "disabled" });
       }
-      // Observe actual intermediate sizes instead of inferring animation from CSS syntax.
-      await pill.evaluate(el => {
-        el.dataset.shelfProbe = "";
-        el.addEventListener("transitionrun", event => {
-          if (event.propertyName !== "width") return;
-          requestAnimationFrame(() => {
-            el.dataset.shelfProbe = String(el.getBoundingClientRect().width);
-          });
-        });
-      });
       const before = await sample();
-      const openWidth = (await pill.boundingBox()).width;
       await view.focus();
       await page.keyboard.press("Tab");
       assert.ok(await focused(select), "the icon-only select button is in the tab order");
       await page.keyboard.press("Enter");
       await done.waitFor();
-      if (!reduced) {
-        await pill.locator(':scope[data-shelf-probe]:not([data-shelf-probe=""])').waitFor();
-        const middle = Number(await pill.getAttribute("data-shelf-probe"));
-        assert.ok(middle > 44 && middle < openWidth, `intermediate search width: ${middle}`);
-      } else {
-        assert.equal(await pill.evaluate(el => el.getBoundingClientRect().width), 44);
-        assert.equal(await pill.getAttribute("data-shelf-probe"), "");
-      }
-      await page.waitForFunction(() => document.querySelector(".search-pill").getBoundingClientRect().width === 44);
-      assert.ok(await search.evaluate(el => el.closest(".search-field").inert), "collapsed search is inert");
-      assert.equal(await importButton.count(), 0);
       assert.ok(await focused(done));
-      assert.equal(await view.locator(`svg.lucide-${icon}`).count(), 1);
-      for (const control of [done, view, expand, page.getByRole("button", { name: "全选", exact: true })]) {
+      assert.equal(await view.count(), 0);
+      assert.equal(await shelfOrderTrigger(page).count(), 0);
+      assert.equal(await allBooks.getAttribute("aria-selected"), "true");
+      assert.equal(await search.inputValue(), query);
+      assert.deepEqual(await sample(), before, "only controls in the second row change");
+      for (const control of [done, search, importButton, selectAll]) {
         const { width, height } = await control.boundingBox();
-        assert.ok(width >= 44 && height >= 44);
+        assert.ok(width >= 44 && height >= 44 && await control.isEnabled());
       }
       await page.screenshot({ path: path.join(screenshotDir, `shelf-toolbar-${width}-select-${layout}.png`), animations: "disabled" });
-      const during = await sample();
 
-      await expand.focus();
+      await importButton.focus();
       await page.keyboard.press("Tab");
-      assert.ok(await focused(page.getByRole("button", { name: "全选", exact: true })),
-        "the inert input must not intercept the next Tab");
-      await page.keyboard.press("Shift+Tab");
-      assert.ok(await focused(expand));
-      await page.keyboard.press("Space");
-      await search.waitFor();
-      assert.ok(await focused(search));
-      assert.equal(await search.inputValue(), reduced ? "潮汐" : "");
-      await assertBorderless(page, [".search-pill", ".search-field input"]);
+      assert.ok(await focused(selectAll), "tab from import to the contextual controls");
+      await search.focus();
+      await assertBorderless(page, [".search-pill", ".search-pill input"]);
       await page.keyboard.press("Escape");
-      assert.ok(await focused(expand));
-      assert.ok(await search.evaluate(el => el.closest(".search-field").inert));
+      assert.equal(await focused(search), false);
+      assert.ok(await done.isVisible(), "Escape first leaves the active search field");
       await done.press("Enter");
       assert.ok(await focused(select));
-      assert.equal(await search.inputValue(), reduced ? "潮汐" : "");
-      await importButton.waitFor();
-      const after = await sample();
-      console.log(`Shelf toolbar ${width} ${layout}: ${JSON.stringify({ before, during, after })}`);
-      if (JSON.stringify(before) !== JSON.stringify(during) || JSON.stringify(before) !== JSON.stringify(after)) {
-        failures.push({ width, layout, before, during, after });
-      }
+      assert.equal(await search.inputValue(), query);
+      assert.deepEqual(await sample(), before, "leaving selection must not move the shelf");
       await view.click();
     }
     await assertNoHorizontalOverflow(page, `shelf-toolbar-${width}`);
     await page.emulateMedia({ reducedMotion: null });
     await search.fill("");
   }
-  assert.deepEqual(failures, [], "Entering/exiting selection must not move the shelf");
 }
 
 async function verifyShelfSelection(browser, previewUrl) {
@@ -333,7 +302,6 @@ async function verifyShelfSelection(browser, previewUrl) {
     assert.equal(await group(desktop).getByRole("button", { name: "换封面" }).count(), 0);
     await desktop.screenshot({ path: path.join(screenshotDir, "15-shelf-selection-desktop.png") });
     const search = desktop.getByRole("searchbox");
-    await desktop.getByRole("button", { name: "展开搜索" }).click();
     await search.fill("江南纸坊");
     await selectionCount(desktop, 1);
     const confirm = desktop.getByRole("alertdialog");
@@ -419,10 +387,16 @@ async function verifyShelfSelection(browser, previewUrl) {
     await phone.getByRole("searchbox").fill("潮汐");
     await phone.getByRole("button", { name: "选择", exact: true }).tap();
     const selectionHeader = phone.getByRole("group", { name: "批量选择", exact: true });
-    await phone.getByRole("button", { name: "展开搜索" }).tap();
     assert.equal(await phone.getByRole("searchbox").inputValue(), "潮汐");
-    await phone.screenshot({ path: path.join(screenshotDir, "shelf-toolbar-360-search-expanded.png"), animations: "disabled" });
+    await phone.screenshot({ path: path.join(screenshotDir, "shelf-toolbar-360-selection-search.png"), animations: "disabled" });
     await selectionHeader.getByRole("button", { name: "全选", exact: true }).click();
+    await selectionCount(phone, 1);
+    assert.equal(await card(phone, primary).getAttribute("aria-pressed"), "true");
+    const booksBeforeImport = (await booksAt(phone)).length;
+    await phone.getByRole("button", { name: "导入", exact: true }).tap();
+    await phone.getByText("已导入新书至书架").waitFor();
+    assert.equal((await booksAt(phone)).length, booksBeforeImport + 1);
+    assert.equal(await phone.getByRole("searchbox").inputValue(), "潮汐");
     await selectionCount(phone, 1);
     assert.equal(await card(phone, primary).getAttribute("aria-pressed"), "true");
     await selectionHeader.getByRole("button", { name: "取消全选" }).click();
@@ -476,6 +450,102 @@ async function verifyShelfSelection(browser, previewUrl) {
   } finally {
     await desktop.close();
     await phone.close();
+  }
+}
+
+async function verifyShelfPickerSerialization(browser, previewUrl) {
+  const page = await browser.newPage({ viewport: { width: 360, height: 740 }, hasTouch: true });
+  const errors = [];
+  page.on("pageerror", error => errors.push(error.message));
+  try {
+    await page.addInitScript(() => {
+      const book = (number, title) => ({
+        id: String(number).repeat(64), registration: String(number).repeat(32),
+        title, authors: [], importedAt: number, hasCover: false, prepared: true,
+      });
+      let books = [book(1, "封面验收书")];
+      window.shelfPickerCalls = [];
+      window.__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener() {} };
+      window.__TAURI_INTERNALS__ = {
+        metadata: { currentWindow: { label: "main" }, currentWebview: { label: "main" } },
+        transformCallback: () => 1,
+        unregisterCallback() {},
+        async invoke(command) {
+          switch (command) {
+            case "list_library_shelf": return { books, grouping: { groups: [], members: [] } };
+            case "pending_library_book_deletions": return [];
+            case "pending_local_data_restore":
+            case "take_startup_import":
+            case "plugin:event|unlisten":
+              return null;
+            case "plugin:event|listen": return 1;
+            case "set_library_book_cover":
+            case "import_library_books":
+              window.shelfPickerCalls.push(command);
+              return new Promise((resolve, reject) => {
+                window.finishShelfPicker = (outcome) => {
+                  delete window.finishShelfPicker;
+                  if (outcome === "cancel") resolve(null);
+                  else if (outcome === "error") reject("fixture-picker-failure");
+                  else if (command === "set_library_book_cover") {
+                    books = [{ ...books[0], hasCustomCover: true }];
+                    resolve(books);
+                  } else {
+                    books = [...books, book(2, "导入验收书")];
+                    resolve({ books, failures: [] });
+                  }
+                };
+              });
+            default: throw new Error(`Unexpected invoke: ${command}`);
+          }
+        },
+      };
+    });
+    const button = (name) => page.getByRole("button", { name, exact: true });
+    const shelf = page.locator("main.library-shell");
+    const pending = () => page.waitForFunction(() => typeof window.finishShelfPicker === "function");
+    const finish = (result) => page.evaluate((result) => window.finishShelfPicker(result), result);
+    const existing = shelf.locator('.shelf-catalog [title="封面验收书"]');
+    const cover = button("换封面");
+    const add = button("导入");
+    await page.goto(previewUrl);
+    await existing.waitFor();
+    await button("选择").tap();
+    await existing.tap();
+    await cover.tap();
+    await pending();
+    assert.ok(await add.isDisabled(), "an unfinished cover picker must block the new inline import");
+    await finish("cancel");
+    await shelf.and(page.locator('[aria-busy="false"]')).waitFor();
+    assert.ok(await add.isEnabled());
+
+    await cover.tap();
+    await pending();
+    assert.ok(await add.isDisabled());
+    await finish("error");
+    await page.getByText("未能更换封面，请重试").waitFor();
+    assert.ok(await add.isEnabled());
+
+    await cover.tap();
+    await pending();
+    assert.ok(await add.isDisabled());
+    await finish("ok");
+    await page.getByText("已更换封面").waitFor();
+    await add.tap();
+    await pending();
+    assert.ok(await cover.isDisabled(), "an unfinished import must block starting another cover picker");
+    await finish("ok");
+    await shelf.locator('.shelf-catalog [title="导入验收书"]').waitFor();
+    assert.equal(await existing.getAttribute("aria-pressed"), "true");
+    assert.ok(await add.isEnabled() && await cover.isEnabled());
+    await button("编辑信息").tap();
+    await button("恢复默认封面").waitFor(); // Import's snapshot kept the earlier cover change.
+    assert.deepEqual(await page.evaluate(() => window.shelfPickerCalls), [
+      "set_library_book_cover", "set_library_book_cover", "set_library_book_cover", "import_library_books",
+    ]);
+    assert.deepEqual(errors, []);
+  } finally {
+    await page.close();
   }
 }
 
@@ -826,7 +896,7 @@ async function verifySettingsRemovalDuringBack(browser, previewUrl) {
 
 async function verifyCompactShelfToolbar(browser, previewUrl) {
   const phone = await browser.newPage({ viewport: { width: 360, height: 760 }, hasTouch: true });
-  const order = phone.getByRole("group", { name: "书架排序" });
+  const order = shelfOrderTrigger(phone);
   const search = phone.getByRole("searchbox");
   try {
     await phone.goto(previewUrl);
@@ -835,25 +905,24 @@ async function verifyCompactShelfToolbar(browser, previewUrl) {
     const searchBox = await search.boundingBox();
     const importBox = await phone.getByRole("button", { name: "导入", exact: true }).boundingBox();
     assert.ok(Math.abs(searchBox.y + searchBox.height / 2 - importBox.y - importBox.height / 2) < 2);
-    assert.equal(await order.getByRole("button").count(), 4);
-    assert.equal(await order.getByRole("tab").count(), 0);
+    assert.equal(await order.getAttribute("aria-label"), "排序：书名 · A–Z");
     await phone.screenshot({ path: path.join(screenshotDir, "shelf-toolbar-360.png"), animations: "disabled" });
 
     const cards = phone.locator(".shelf-catalog [data-shelf-open]");
     const first = await cards.first().getAttribute("title");
-    const title = order.getByRole("button", { name: "书名", exact: true });
-    assert.equal(await title.getAttribute("title"), "A–Z");
-    await title.press("Enter");
-    assert.equal(await title.getAttribute("title"), "Z–A");
+    await order.press("Enter");
+    await shelfOrderItem(phone, "Z–A").press("Enter");
+    await shelfOrderMenu(phone).waitFor({ state: "hidden" });
+    assert.equal(await order.getAttribute("aria-label"), "排序：书名 · Z–A");
     assert.notEqual(await cards.first().getAttribute("title"), first);
-    await title.click();
+    await chooseShelfOrder(phone, "书名", "A–Z");
     assert.equal(await cards.first().getAttribute("title"), first);
     const count = await cards.count();
     const favorite = phone.getByRole("tab", { name: "收藏", exact: true });
     await favorite.tap();
     assert.equal(await favorite.getAttribute("aria-selected"), "true");
     assert.ok(await cards.count() > 0 && await cards.count() < count);
-    assert.equal(await title.getAttribute("title"), "A–Z");
+    assert.equal(await order.getAttribute("aria-label"), "排序：书名 · A–Z");
     await search.fill("潮汐");
     assert.equal(await cards.count(), 1);
     assert.equal(await phone.evaluate(() => window.__athaHandleBack()), true);
@@ -869,7 +938,7 @@ async function verifyCompactShelfToolbar(browser, previewUrl) {
     assert.equal(await phone.evaluate(() => window.__athaHandleBack()), true);
     await favorite.waitFor();
     assert.equal(await favorite.getAttribute("aria-selected"), "true");
-    assert.equal(await title.getAttribute("title"), "A–Z");
+    assert.equal(await order.getAttribute("aria-label"), "排序：书名 · A–Z");
   } finally {
     await phone.close();
   }
@@ -1089,11 +1158,12 @@ async function run() {
     await page.goto(previewUrl, { waitUntil: "networkidle" });
     await page.waitForSelector(".book-card");
     if (shelfEntryOnly) {
+      await verifyShelfPickerSerialization(browser, previewUrl);
       await verifyDemoShelfEntry(page);
       await verifyShelfSelection(browser, previewUrl);
       await verifyRecentAndShelfLayout(browser, previewUrl);
       assert.deepEqual(pageErrors, []);
-      console.log("Demo shelf layout, selection toolbar, favorite range and recent reading entry passed.");
+      console.log("Shelf layout, selection toolbar, serialized cover/import IPC, favorite range and recent reading entry passed.");
       return;
     }
     await page.waitForTimeout(450);

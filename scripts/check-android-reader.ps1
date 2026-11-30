@@ -1269,11 +1269,20 @@ if ($null -ne $resolvedBook) {
         Wait-UiNode -XPath $bookXPath | Out-Null
 
         $shelfButton = "//node[@package='$package' and (@class='android.widget.Button' or @class='android.widget.ToggleButton') and @clickable='true']"
-        foreach ($sortName in @('进度', '作者', '书名')) {
-            $sortXPath = "$shelfButton[(@text='$sortName' or @content-desc='$sortName')]"
+        $sortTrigger = "$shelfButton[starts-with(@content-desc,'排序：') or starts-with(@text,'排序：')]"
+        foreach ($sort in @(
+            @{ Field = '进度'; Direction = '由高到低' },
+            @{ Field = '作者'; Direction = 'A–Z' },
+            @{ Field = '书名'; Direction = 'A–Z' }
+        )) {
+            $sortName = $sort.Field
+            $sortXPath = "//node[@package='$package' and @clickable='true' and (@text='$sortName' or @content-desc='$sortName')]"
+            Assert-UiNodeTouchTarget -XPath $sortTrigger
+            Invoke-UiNode -XPath $sortTrigger
             Assert-UiNodeTouchTarget -XPath $sortXPath
             Invoke-UiNode -XPath $sortXPath
-            Wait-UiNode -XPath "$sortXPath[@checked='true']" -Stage 'shelf-sort-selected' | Out-Null
+            $summary = "排序：$sortName · $($sort.Direction)"
+            Wait-UiNode -XPath "$sortTrigger[@content-desc='$summary' or @text='$summary']" -Stage 'shelf-sort-selected' | Out-Null
             Wait-UiNode -XPath $bookXPath | Out-Null
             Assert-AppHealthy -ExpectedProcessId $shelfLaunch.ProcessId
         }
@@ -1285,10 +1294,11 @@ if ($null -ne $resolvedBook) {
         $selectXPath = "$shelfButton[(@text='选择' or @content-desc='选择')]"
         $selectAllXPath = "$shelfButton[@text='全选']"
         $doneXPath = "$shelfButton[(@text='完成' or @text='退出选择' or @content-desc='退出选择')]"
-        $expandSearchXPath = "$shelfButton[(@text='展开搜索' or @content-desc='展开搜索')]"
+        $importXPath = "$shelfButton[(@text='导入' or @content-desc='导入')]"
         Assert-UiNodeTouchTarget -XPath $selectXPath
         Invoke-UiNode -XPath $selectXPath
-        Assert-UiNodeTouchTarget -XPath $expandSearchXPath
+        Assert-UiNodeTouchTarget -XPath $searchXPath
+        Assert-UiNodeTouchTarget -XPath $importXPath
         Wait-UiNode -XPath "//node[@package='$package' and @text='已选 0 册']" | Out-Null
         Assert-UiNodeTouchTarget -XPath $selectAllXPath
         Invoke-UiNode -XPath $selectAllXPath
@@ -1314,7 +1324,7 @@ if ($null -ne $resolvedBook) {
             throw 'Android shelf UI logs exposed picker, book, or search details.'
         }
         $libraryShelfUiResult = 'passed'
-        $libraryShelfOrderingResult = 'selected-control-verified-single-book'
+        $libraryShelfOrderingResult = 'field-and-direction-verified-single-book'
     }
 
     $evidenceDirectory = Join-Path $repoRoot 'artifacts/local/android'

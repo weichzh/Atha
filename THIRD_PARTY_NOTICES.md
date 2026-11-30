@@ -109,6 +109,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ## shadcn-svelte
 
 - `reader/app/src/lib/components/ui/` 中的 Button、Slider 和 RadioGroup 改编自 [shadcn-svelte Maia 注册表](https://github.com/huntabyte/shadcn-svelte/tree/23daf0e26e65e247e49a18b9757b19c4f95437e0/docs/static/registry/styles/maia)。保留控件结构和 Bits UI 交互，改用 Atha 的主题变量和局部 CSS。
+- `LibraryView.svelte` 的 Tabs、Input Group 与 `ShelfOrderMenu.svelte` 的 Dropdown Menu 也改编自同一 Maia 注册表。
 - 许可证：MIT；[上游版权及许可全文](LICENSES/shadcn-svelte-MIT.txt)。
 
 ## Microsoft Fluent System Icons

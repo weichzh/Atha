@@ -25,18 +25,25 @@ return true;' "$(jq -cn --arg selector "$selector" --arg value "$value" '[$selec
 }
 
 choose_shelf_sort() {
-  click_label '[aria-label="书架排序"] .sort-option' "$1"
+  local field=$1 direction=${2-}
+  webdriver_click_element '.sort-menu-trigger' || die 'could not open shelf sort menu'
+  click_label '.shelf-sort-menu [role=menuitemradio]' "$field"
+  if [[ -n $direction ]]; then
+    webdriver_click_element '.sort-menu-trigger' || die 'could not open shelf sort directions'
+    click_label '.shelf-sort-menu [role=menuitemradio]' "$direction"
+  fi
   [[ $(execute_sync '
-return [...document.querySelectorAll("[aria-label=书架排序] .sort-option[aria-pressed=true]")]
-  .some(button => button.textContent.trim() === arguments[0]);' "$(jq -cn --arg label "$1" '[$label]')") == true ]] ||
+const [field, direction] = arguments;
+const trigger = document.querySelector(".sort-menu-trigger");
+return trigger?.querySelector(".sort-field").textContent.trim() === field &&
+  (!direction || trigger.querySelector(".sort-direction").textContent.trim() === direction);'     "$(jq -cn --arg field "$field" --arg direction "$direction" '[$field,$direction]')") == true ]] ||
     die 'requested shelf sort did not activate'
 }
 
 choose_shelf_range() {
-  click_label '[aria-label="藏书范围"] [role=tab]' "$1"
+  webdriver_click_element "[aria-label=藏书范围] [role=tab][aria-label='$1']" || die 'could not change shelf range'
   [[ $(execute_sync '
-return document.querySelector("[aria-label=藏书范围] [aria-selected=true]")?.textContent.trim() === arguments[0];' \
-    "$(jq -cn --arg label "$1" '[$label]')") == true ]] || die 'requested shelf range did not activate'
+return document.querySelector("[aria-label=藏书范围] [aria-selected=true]")?.getAttribute("aria-label") === arguments[0];'     "$(jq -cn --arg label "$1" '[$label]')") == true ]] || die 'requested shelf range did not activate'
 }
 
 set_shelf_query() {
@@ -57,7 +64,7 @@ const valid = rows.every(row => {
     title.right <= outer.right + 1 && author.right <= outer.right + 1 &&
     title.top <= author.top && thumb.bottom <= outer.bottom + 1;
 });
-const controls = [...document.querySelectorAll(".search-pill input, .bar-controls button, .import-btn, .range-tab, [aria-label=书架排序] button")];
+const controls = [...document.querySelectorAll(".search-pill input, .bar-controls button, .import-btn, .range-tab, .sort-menu-trigger")];
 return { width: innerWidth, count: rows.length, valid, controls: controls.length,
   clipped: controls.some(el => el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 1),
   overflow: document.documentElement.scrollWidth > innerWidth };' \
@@ -229,8 +236,7 @@ return {titles: Array.from(document.querySelectorAll(".shelf-catalog [data-shelf
   set_shelf_query '原生验收系列'
   choose_shelf_range '收藏'
   choose_shelf_sort '最近添加'
-  choose_shelf_sort '书名'
-  choose_shelf_sort '书名'
+  choose_shelf_sort '书名' 'Z–A'
   webdriver_click_element 'button[aria-label="清单列表"]' || die 'could not switch to the searched list'
   wait_for_script '
 return {titles: [...document.querySelectorAll(".book-list [data-shelf-open]")].map(el => el.title)};' \
@@ -251,10 +257,10 @@ return {exact: [...document.querySelectorAll(".directory-dialog button")].some(e
   reader_back
   wait_for_script '
 const button = document.querySelector(".book-list [data-shelf-open][title=ShelfGateRoundTrip]");
-const order = document.querySelector("[aria-label=书架排序] .sort-option[aria-pressed=true]");
+const order = document.querySelector(".sort-menu-trigger");
 return {query: document.querySelector("main[aria-label=书架] input[type=search]")?.value,
-  range: document.querySelector("[aria-label=藏书范围] [aria-selected=true]")?.textContent.trim(),
-  sort: order?.textContent.trim(), direction: order?.title,
+  range: document.querySelector("[aria-label=藏书范围] [aria-selected=true]")?.getAttribute("aria-label"),
+  sort: order?.querySelector(".sort-field").textContent.trim(), direction: order?.querySelector(".sort-direction").textContent.trim(),
   focused: Boolean(button && document.activeElement === button),
   cards: document.querySelectorAll(".book-list [data-shelf-open]").length};' \
     '.query == "原生验收系列" and .range == "收藏" and .sort == "书名" and .direction == "Z–A" and .focused and .cards == 1' \
@@ -280,8 +286,7 @@ return {focused: Boolean(button && document.activeElement === button), closed: !
 
   choose_shelf_range '全部藏书'
   webdriver_click_element 'button[aria-label="清空搜索"]' || die 'could not clear the shelf search'
-  # The active title sort is reversed; clicking it again restores A–Z.
-  choose_shelf_sort '书名'
+  choose_shelf_sort '书名' 'A–Z'
   webdriver_click_element 'button[aria-label="封面网格"]' || die 'could not restore the grid'
   long_press_shelf_book "$card"
   click_label '.selection-options button' '删除'
@@ -300,7 +305,7 @@ return {count: document.querySelectorAll(".shelf-catalog [data-shelf-open]").len
     'local deletion did not restore the original shelf' >/dev/null
   [[ ! -e $library_root/Library/$fixture_id.json && ! -e $library_root/ImportedBooks/$fixture_id &&
     ! -e $library_root/SourceBooks/$fixture_source ]] || die 'fixture files survived local deletion'
-  continuous_shelf_evidence='{"savedOrganization":true,"organizationAfterReload":true,"scopedSearch":true,"expandedSearch":true,"realReaderContent":true,"returnedQuerySortDirectionViewFocus":true,"recentReadingDrawerResume":true,"contextSelection":true,"keyboardSelection":true,"syntheticTouchLongPressSelection":true,"fixtureDeleted":true}'
+  continuous_shelf_evidence='{"savedOrganization":true,"organizationAfterReload":true,"scopedSearch":true,"realReaderContent":true,"returnedQuerySortDirectionViewFocus":true,"recentReadingDrawerResume":true,"contextSelection":true,"keyboardSelection":true,"syntheticTouchLongPressSelection":true,"fixtureDeleted":true}'
 }
 
 nav_tab() {
