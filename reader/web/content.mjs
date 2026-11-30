@@ -1404,14 +1404,22 @@ export function createContent({
     const nativeImage = document.createElement("img");
     nativeImage.width = 598;
     nativeImage.height = 130;
+    // WebKitGTK can scale a replaced element's intrinsic containment under
+    // fractional desktop scaling. Measure the CSS reference in the same column
+    // rather than comparing the used width with the unscaled size hint.
+    const nativeImageReference = nativeImage.cloneNode();
+    nativeImageReference.style.cssText =
+      "contain:size;contain-intrinsic-size:598px 130px;width:auto;height:auto";
+    book.append(nativeImageReference);
+    const referenceWidth = parseFloat(getComputedStyle(nativeImageReference).width);
+    nativeImageReference.replaceWith(nativeImage);
     nativeImage.dataset.athaNativeSize = "";
-    book.append(nativeImage);
     nativeImageStyle.textContent = nativeImageHintCss(book);
     const nativeDefaultStyle = getComputedStyle(nativeImage);
     const nativeDefaultWidth = parseFloat(nativeDefaultStyle.width);
     ensure(
       nativeDefaultWidth > 0 &&
-        nativeDefaultWidth <= 598 &&
+        Math.abs(nativeDefaultWidth - referenceWidth) < 0.1 &&
         Math.abs(parseFloat(nativeDefaultStyle.height) - (nativeDefaultWidth * 130) / 598) < 0.2,
       "image-load",
     );
