@@ -10,7 +10,7 @@ accepted
 
 ## Scope
 
-用户要求试用 shadcn/ui。先在实际「设置 → 全书默认排版」接入适用于本项目的 shadcn-svelte Button、Slider 和 Radio Group，展示窄屏和桌面效果。保留 Atha 色板和无框线状态反馈、原选项和值域、保存失败回退、恢复确认及书内双向读写。其他界面不迁移；不推送、不部署。
+仅在「设置 → 全书默认排版」接入 shadcn-svelte Button、Slider 和 Radio Group。保留 Atha 色板和无框线状态反馈、原选项和值域、保存失败回退、恢复确认及书内双向读写。与[移动界面审查修复](mobile-ui-audit.md)一并提审；其他界面不迁移。
 
 ## Architecture Impact
 
@@ -53,7 +53,7 @@ Svelte 类型、前端构建、Chromium 排版专项与工作流差异门；以�
 
 ## Review
 
-本地试用先交用户看效果；推送和提审不在当前授权范围。
+与移动界面修复使用同一 PR 审查，包含试用滑杆的触摸取消回归。
 
 ## Evidence And Residual Risks
 
