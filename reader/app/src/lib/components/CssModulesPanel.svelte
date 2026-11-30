@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { EditorView as CmEditorView } from "codemirror";
-  import { AlertCircle, CheckCircle2, Download, Plus, Trash2, Upload } from "@lucide/svelte";
+  import FluentIcon from "./ui/FluentIcon.svelte";
   import { Switch } from "bits-ui";
   import { onDestroy, onMount } from "svelte";
   import type { ReaderEngine } from "../engine/reader-engine.svelte.ts";
@@ -188,15 +188,15 @@
 
   <div class="module-actions-row">
     <button type="button" class="pill-btn" onclick={() => void addModule()}>
-      <Plus size={14} />
+      <FluentIcon name="add" size={14} />
       <span>新建模块</span>
     </button>
     <button type="button" class="pill-btn" onclick={exportModules} disabled={modules.length === 0}>
-      <Download size={14} />
+      <FluentIcon name="arrow-download" size={14} />
       <span>导出 JSON</span>
     </button>
     <button type="button" class="pill-btn" onclick={() => importInputEl?.click()}>
-      <Upload size={14} />
+      <FluentIcon name="arrow-upload" size={14} />
       <span>导入 JSON</span>
     </button>
     <input bind:this={importInputEl} type="file" accept=".json" hidden onchange={handleImportFile} />
@@ -253,7 +253,7 @@
             aria-label="删除模块"
             onclick={() => void removeModule(activeModule.id)}
           >
-            <Trash2 size={15} />
+            <FluentIcon name="delete" size={15} />
           </button>
         </div>
 
@@ -261,10 +261,10 @@
 
         <div class="validation-status" class:invalid={Boolean(validationError)} aria-live="polite">
           {#if validationError}
-            <AlertCircle size={14} />
+            <FluentIcon name="error-circle" size={14} />
             <span>{validationError}</span>
           {:else}
-            <CheckCircle2 size={14} />
+            <FluentIcon name="checkmark-circle" size={14} />
             <span>CSS 校验通过并已实时生效</span>
           {/if}
         </div>

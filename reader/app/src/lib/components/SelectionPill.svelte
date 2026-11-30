@@ -1,6 +1,6 @@
 <script lang="ts">
   import { autoUpdate, computePosition, flip, offset, shift } from "@floating-ui/dom";
-  import { BookOpen, Copy, Highlighter, Languages, MessageSquarePlus, Trash2 } from "@lucide/svelte";
+  import FluentIcon from "./ui/FluentIcon.svelte";
   import { prefersReducedMotion as reducedMotion } from "svelte/motion";
   import { scale } from "svelte/transition";
   import { cubicOut } from "svelte/easing";
@@ -74,29 +74,29 @@
 >
   {#if !selection.existingRootId}
     <button type="button" class="cap-btn" aria-label="标注" title="标注" onclick={onHighlight}>
-      <Highlighter size={18} aria-hidden="true" />
+      <FluentIcon name="highlight" size={18} />
     </button>
   {/if}
   <button type="button" class="cap-btn" aria-label="对话" title="对话" onclick={onDiscuss}>
-    <MessageSquarePlus size={18} aria-hidden="true" />
+    <FluentIcon name="comment-add" size={18} />
   </button>
   <button type="button" class="cap-btn" aria-label="查词" title="查词" onclick={onLookup}>
-    <BookOpen size={18} aria-hidden="true" />
+    <FluentIcon name="book-open" size={18} />
   </button>
   {#if selection.existingRootId}
     {#if onDelete}
       <button type="button" class="cap-btn danger" aria-label="删除" title="删除" onclick={onDelete}>
-        <Trash2 size={18} aria-hidden="true" />
+        <FluentIcon name="delete" size={18} />
       </button>
     {/if}
   {:else}
     <button type="button" class="cap-btn" aria-label="翻译" title="翻译" aria-haspopup="dialog"
       onclick={onTranslate} onpointerdown={preserveSelectionOnPress}>
-      <Languages size={18} aria-hidden="true" />
+      <FluentIcon name="translate" size={18} />
     </button>
     <button type="button" class="cap-btn" aria-label="复制" title="复制" onclick={onCopy}
       onpointerdown={preserveSelectionOnPress}>
-      <Copy size={18} aria-hidden="true" />
+      <FluentIcon name="copy" size={18} />
     </button>
   {/if}
 </div>

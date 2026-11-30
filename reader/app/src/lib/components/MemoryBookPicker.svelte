@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { ArrowDown, ArrowUp, BookOpen, Check, ChevronDown, LibraryBig, Search } from "@lucide/svelte";
+  import FluentIcon from "./ui/FluentIcon.svelte";
   import { Dialog } from "bits-ui";
   import type { LibraryBook } from "../../library.ts";
   import { bookSorts, browseShelf, indexShelf, recentReadingSort } from "../../shelf-browse.ts";
@@ -91,7 +91,7 @@
 <Dialog.Root bind:open {onOpenChange}>
   <Dialog.Trigger type="button" class={`memory-picker-trigger pill-btn${currentBook ? " scoped" : ""}`}
     aria-label={currentBook ? `挑书：${currentBook.title}` : "挑书"} title={currentBook ? `挑书：${currentBook.title}` : "挑书"}>
-    <LibraryBig size={18} aria-hidden="true" />
+    <FluentIcon name="library" size={18} />
     <span class="trigger-caption">挑书</span>
   </Dialog.Trigger>
   <Dialog.Portal>
@@ -105,7 +105,7 @@
       <Dialog.Title class="picker-title">挑书</Dialog.Title>
       <div class="picker-tools">
         <label class="picker-search well-input">
-          <Search size={16} aria-hidden="true" />
+          <FluentIcon name="search" size={16} />
           <input type="search" aria-label="查找书名或作者" placeholder="查找书名或作者" bind:value={query} />
         </label>
         <div class="picker-order">
@@ -117,11 +117,11 @@
                 <option value={field}>{label}</option>
               {/each}
             </select>
-            <ChevronDown size={14} aria-hidden="true" />
+            <FluentIcon name="chevron-down" size={14} />
           </label>
           <button type="button" class="pill-btn direction" aria-label={`反转挑书排序：当前${directionLabel}`}
             onclick={() => (order = { ...order, reversed: !order.reversed })}>
-            {#if order.reversed}<ArrowUp size={15} aria-hidden="true" />{:else}<ArrowDown size={15} aria-hidden="true" />{/if}
+            {#if order.reversed}<FluentIcon name="arrow-up" size={15} />{:else}<FluentIcon name="arrow-down" size={15} />{/if}
             {directionLabel}
           </button>
         </div>
@@ -129,9 +129,9 @@
       <div class="picker-list" role="radiogroup" aria-label="记忆书籍范围">
         <label class="picker-row app-field-focus" class:chosen={choice === null}>
           <input type="radio" name={radioName} value="" checked={choice === null} disabled={checking} onchange={() => choose(null)} />
-          <span class="picker-cover all-books"><BookOpen size={17} aria-hidden="true" /></span>
+          <span class="picker-cover all-books"><FluentIcon name="book-open" size={17} /></span>
           <span class="picker-book"><strong>全部书籍</strong></span>
-          {#if choice === null}<Check size={18} aria-hidden="true" />{/if}
+          {#if choice === null}<FluentIcon name="checkmark" size={18} />{/if}
         </label>
         {#each matches as entry, index (entry.book.id)}
           {@const { book, author, fact } = entry}
@@ -149,7 +149,7 @@
             {:else if order.field === "progress" && fact?.percent != null}
               <span class="picker-fact tabular">{fact.percent}%</span>
             {/if}
-            {#if checked}<Check size={18} aria-hidden="true" />{/if}
+            {#if checked}<FluentIcon name="checkmark" size={18} />{/if}
           </label>
         {:else}
           <p class="picker-empty" role="status">{query.trim() ? "没有找到符合条件的书。" : "书架上还没有书。"}</p>

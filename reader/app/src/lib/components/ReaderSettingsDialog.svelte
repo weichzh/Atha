@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Check, Code2, RotateCcw, SlidersHorizontal, Sun } from "@lucide/svelte";
+  import FluentIcon from "./ui/FluentIcon.svelte";
   import { Dialog, Slider, Switch, Tabs } from "bits-ui";
   import { fade, scale } from "svelte/transition";
   import { prefersReducedMotion as reducedMotion } from "svelte/motion";
@@ -113,9 +113,9 @@
 
             <Tabs.Root class="settings-scopes" bind:value={activeTab}>
               <Tabs.List class="scope-tabs" aria-label="设置作用域">
-                <Tabs.Trigger value="global" class="scope-tab"><Sun size={15} />默认</Tabs.Trigger>
-                <Tabs.Trigger value="book" class="scope-tab"><SlidersHorizontal size={15} />本书</Tabs.Trigger>
-                <Tabs.Trigger value="css" class="scope-tab"><Code2 size={15} />CSS</Tabs.Trigger>
+                <Tabs.Trigger value="global" class="scope-tab"><FluentIcon name="weather-sunny" size={15} />默认</Tabs.Trigger>
+                <Tabs.Trigger value="book" class="scope-tab"><FluentIcon name="slide-settings" size={15} />本书</Tabs.Trigger>
+                <Tabs.Trigger value="css" class="scope-tab"><FluentIcon name="code" size={15} />CSS</Tabs.Trigger>
               </Tabs.List>
 
               <Tabs.Content value="global" class="scope-panel" tabindex={-1}>
@@ -210,12 +210,12 @@
                         <button type="button" class="pill-btn chrome-choice" class:active={uiPrefs.state.readerChromeStyle === "classic"}
                           aria-pressed={uiPrefs.state.readerChromeStyle === "classic"}
                           onclick={() => uiPrefs.update({ readerChromeStyle: "classic" })}>
-                          <span class="chrome-choice-mark" aria-hidden="true"><Check size={14} /></span>经典
+                          <span class="chrome-choice-mark" aria-hidden="true"><FluentIcon name="checkmark" size={14} /></span>经典
                         </button>
                         <button type="button" class="pill-btn chrome-choice" class:active={uiPrefs.state.readerChromeStyle === "minimal"}
                           aria-pressed={uiPrefs.state.readerChromeStyle === "minimal"}
                           onclick={() => uiPrefs.update({ readerChromeStyle: "minimal" })}>
-                          <span class="chrome-choice-mark" aria-hidden="true"><Check size={14} /></span>极简
+                          <span class="chrome-choice-mark" aria-hidden="true"><FluentIcon name="checkmark" size={14} /></span>极简
                         </button>
                       </div>
                     </div>
@@ -333,7 +333,7 @@
 
                     <div class="book-reset-row full-row">
                       <button type="button" class="pill-btn" onclick={() => (confirmResetBook = true)}>
-                        <RotateCcw size={14} />
+                        <FluentIcon name="arrow-reset" size={14} />
                         <span>恢复本书默认覆盖</span>
                       </button>
                     </div>

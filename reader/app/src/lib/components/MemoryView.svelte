@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { ArrowUpRight, Check, ChevronDown, ChevronLeft, ChevronRight, Ellipsis, History, List, Rows2, Search, Sparkles, SquareCheckBig, X } from "@lucide/svelte";
+  import FluentIcon from "./ui/FluentIcon.svelte";
   import { Dialog, DropdownMenu } from "bits-ui";
   import { onMount, tick, untrack } from "svelte";
   import { openFailureMessage, type LibraryBook, type ReadingMemoryJump } from "../../library.ts";
@@ -347,10 +347,10 @@
             aria-expanded={searchOpen} aria-controls={searchId}
             title={searchOpen ? "收起搜索" : "展开搜索"}
             bind:this={searchToggle} onclick={toggleSelectionSearch}>
-            {#if searchOpen}<ChevronLeft size={18} />{:else}<Search size={17} />{/if}
+            {#if searchOpen}<FluentIcon name="chevron-left" size={18} />{:else}<FluentIcon name="search" size={17} />{/if}
           </button>
         {:else}
-          <span class="search-mark" aria-hidden="true"><Search size={16} strokeWidth={1.8} /></span>
+          <span class="search-mark" aria-hidden="true"><FluentIcon name="search" size={16} /></span>
         {/if}
         <div class="search-field" id={searchId} inert={!searchOpen}>
           <input type="search" aria-label={filter === "source" ? "搜索原文" : "搜索笔记与回复"}
@@ -359,7 +359,7 @@
           {#if query}
             <button type="button" class="icon-btn clear-search" aria-label="清空搜索"
               onclick={() => { handleSearchInput(""); searchInput.focus({ preventScroll: true }); }}>
-              <X size={14} />
+              <FluentIcon name="dismiss" size={14} />
             </button>
           {/if}
         </div>
@@ -369,12 +369,12 @@
           aria-label={compact ? "切换到详细视图" : "切换到简约视图"}
           title={compact ? "切换到详细视图" : "切换到简约视图"}
           onclick={() => (compact = !compact)}>
-          {#if compact}<List size={17} />{:else}<Rows2 size={17} />{/if}
+          {#if compact}<FluentIcon name="list" size={17} />{:else}<FluentIcon name="layout-row-two" size={17} />{/if}
         </button>
         <button type="button" class="select-trigger" class:icon-btn={!selecting} class:accent-btn={selecting}
           aria-label={selecting ? "退出选择" : "选择记忆"} title={selecting ? "完成选择" : "选择记忆"}
           bind:this={selectionToggle} onclick={() => setSelecting(!selecting)}>
-          {#if selecting}完成{:else}<SquareCheckBig size={18} />{/if}
+          {#if selecting}完成{:else}<FluentIcon name="checkmark-square" size={18} />{/if}
         </button>
       </div>
     </div>
@@ -404,7 +404,7 @@
           <option value="recent">最近</option>
           <option value="relevance" disabled={!relevanceAvailable}>相关</option>
         </select>
-        {#if relevanceAvailable}<ChevronDown size={14} aria-hidden="true" />{/if}
+        {#if relevanceAvailable}<FluentIcon name="chevron-down" size={14} />{/if}
       </label>
     </div>
     {#if selecting && !searchOpen}
@@ -443,7 +443,7 @@
       <div class="empty-memory">正在读取记忆…</div>
     {:else if hits.length === 0}
       <div class="empty-memory">
-        <Sparkles size={24} strokeWidth={1.6} />
+        <FluentIcon name="sparkle" size={24} />
         <p>{recentQuery && filter === "all" && !scopedBook ? "还没有记忆。" : "没有符合条件的记忆。"}</p>
       </div>
     {:else}
@@ -476,7 +476,7 @@
                   <input type="checkbox" checked={selectedIds.has(hit.messageId)}
                     aria-label={`选择 ${hit.title}：${snippet}`}
                     disabled={loading || copying} onchange={() => toggleHit(hit.messageId)} />
-                  <span class="hit-check" aria-hidden="true"><Check size={14} strokeWidth={2.5} /></span>
+                  <span class="hit-check" aria-hidden="true"><FluentIcon name="checkmark" size={14} /></span>
                 </span>
                 <span class="hit-copy">{@render summary()}</span>
               </label>
@@ -485,7 +485,7 @@
                 aria-label={`查看记忆：${hit.title}，${snippet}`}
                 onclick={(event) => openEntry(hit, event.currentTarget)}>
                 <span class="hit-copy">{@render summary()}</span>
-                <ChevronRight class="hit-chevron" size={16} aria-hidden="true" />
+                <FluentIcon name="chevron-right" class="hit-chevron" size={16} />
               </button>
             {/if}
           </article>
@@ -514,7 +514,7 @@
         <div class="entry-head">
           {#if showingSnapshot}
             <button type="button" class="icon-btn" aria-label="返回条目详情" onclick={returnFromSnapshot}>
-              <ChevronLeft size={20} />
+              <FluentIcon name="chevron-left" size={20} />
             </button>
           {/if}
           <div class="entry-identity">
@@ -533,17 +533,17 @@
           {#if !showingSnapshot}
             <DropdownMenu.Root bind:open={moreOpen}>
               <DropdownMenu.Trigger class="icon-btn" aria-label="更多操作" bind:ref={moreTrigger}>
-                <Ellipsis size={20} />
+                <FluentIcon name="more-horizontal" size={20} />
               </DropdownMenu.Trigger>
               <DropdownMenu.Content class="entry-menu" align="end" sideOffset={6} collisionPadding={8}
                 onCloseAutoFocus={(event) => { if (showingSnapshot) event.preventDefault(); }}>
                 <DropdownMenu.Item class="entry-menu-item" onSelect={() => void openSnapshot(hit)}>
-                  <History size={16} aria-hidden="true" />
+                  <FluentIcon name="history" size={16} />
                   历史快照
                 </DropdownMenu.Item>
               </DropdownMenu.Content>
             </DropdownMenu.Root>
-            <Dialog.Close class="icon-btn" aria-label="关闭条目详情"><X size={20} /></Dialog.Close>
+            <Dialog.Close class="icon-btn" aria-label="关闭条目详情"><FluentIcon name="dismiss" size={20} /></Dialog.Close>
           {/if}
         </div>
 
@@ -557,7 +557,7 @@
                     <button type="button" class="hit-quote source-link" aria-disabled={launchBlocked}
                       onclick={() => void handleJumpToBook(hit)}>
                       <span>{hit.selectedText}</span>
-                      <span class="source-action">跳回原书 <ArrowUpRight size={15} aria-hidden="true" /></span>
+                      <span class="source-action">跳回原书 <FluentIcon name="arrow-up-right" size={15} /></span>
                     </button>
                   </blockquote>
                   {#if entryJumpError}<p class="source-status" role="alert">{entryJumpError}</p>{/if}

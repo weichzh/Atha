@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Heart } from "@lucide/svelte";
+  import FluentIcon from "./ui/FluentIcon.svelte";
   import { coverGlyph, coverTone, type LibraryBook } from "../../library.ts";
   import { resolveBookCoverUrl } from "../data/library-adapter.ts";
 
@@ -73,7 +73,7 @@
       {/if}
       {#if favorite}
         <span class="favorite-pip" role="img" aria-label="已收藏">
-          <Heart size={11} fill="currentColor" strokeWidth={2} />
+          <FluentIcon name="heart-filled" size={11} />
         </span>
       {/if}
     </div>

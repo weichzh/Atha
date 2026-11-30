@@ -22,7 +22,6 @@ export default defineConfig({
       "svelte",
       "bits-ui",
       "@floating-ui/dom",
-      "@lucide/svelte",
       "@tauri-apps/api",
       "@tiptap/core",
       "@tiptap/pm",
@@ -42,9 +41,6 @@ export default defineConfig({
           }
           if (id.includes("node_modules/bits-ui") || id.includes("node_modules/@internationalized")) {
             return "vendor-ui";
-          }
-          if (id.includes("node_modules/@lucide")) {
-            return "vendor-icons";
           }
           return undefined;
         },

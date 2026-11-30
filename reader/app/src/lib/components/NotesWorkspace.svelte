@@ -1,18 +1,5 @@
 <script lang="ts">
-  import {
-    ArrowLeft,
-    ArrowUpRight,
-    Check,
-    ChevronDown,
-    Columns2,
-    Download,
-    History,
-    MessageSquare,
-    MoreHorizontal,
-    Reply,
-    Search,
-    X,
-  } from "@lucide/svelte";
+  import FluentIcon from "./ui/FluentIcon.svelte";
   import { Dialog, DropdownMenu, Popover, Select } from "bits-ui";
   import { tick } from "svelte";
   import { MediaQuery } from "svelte/reactivity";
@@ -654,12 +641,12 @@
           <div class="pane-actions">
             <Popover.Root>
               <Popover.Trigger class="icon-btn" aria-label="导出笔记">
-                <Download size={16} />
+                <FluentIcon name="arrow-download" size={16} />
               </Popover.Trigger>
               <Popover.Portal>
                 <Popover.Content sideOffset={8} align="end" class="glass-popover export-popover">
                   <button type="button" class="menu-item" onclick={() => handleExport(null)}>
-                    <Download size={14} />
+                    <FluentIcon name="arrow-download" size={14} />
                     <span>导出全书笔记</span>
                   </button>
                   {#if activeConversation}
@@ -668,7 +655,7 @@
                       class="menu-item"
                       onclick={() => handleExport(activeConversation.id)}
                     >
-                      <MessageSquare size={14} />
+                      <FluentIcon name="comment" size={14} />
                       <span>导出当前对话</span>
                     </button>
                   {/if}
@@ -676,14 +663,14 @@
               </Popover.Portal>
             </Popover.Root>
             <button type="button" class="icon-btn" aria-label="关闭笔记工作区" onclick={onClose}>
-              <X size={17} />
+              <FluentIcon name="dismiss" size={17} />
             </button>
           </div>
         </div>
 
         <div class="pane-b-controls">
           <div class="well-input pane-search">
-            <Search size={14} class="search-icon" />
+            <FluentIcon name="search" size={14} class="search-icon" />
             <input
               type="search"
               aria-label="搜索笔记"
@@ -704,7 +691,7 @@
             />
             {#if notesInput}
               <button type="button" class="clear-search" aria-label="清空搜索" onclick={clearSearch}>
-                <X size={15} aria-hidden="true" />
+                <FluentIcon name="dismiss" size={15} />
               </button>
             {/if}
           </div>
@@ -725,7 +712,7 @@
           >
             <Select.Trigger class="pill-btn chapter-select-trigger" aria-label="按章节筛选">
               <span>{selectedChapterLabel}</span>
-              <ChevronDown size={14} />
+              <FluentIcon name="chevron-down" size={14} />
             </Select.Trigger>
             <Select.Portal>
               <Select.Content sideOffset={6} class="glass-popover notes-chapter-menu">
@@ -735,7 +722,7 @@
                       {#snippet children({ selected })}
                         <span>{opt.label}</span>
                         {#if selected}
-                          <Check size={14} />
+                          <FluentIcon name="checkmark" size={14} />
                         {/if}
                       {/snippet}
                     </Select.Item>
@@ -857,7 +844,7 @@
               aria-label={isCompact ? "返回笔记列表" : "收起对话线程"}
               onclick={handleBackToB}
             >
-              <ArrowLeft size={17} />
+              <FluentIcon name="arrow-left" size={17} />
             </button>
             <h2>对话</h2>
           </div>
@@ -871,12 +858,12 @@
                 aria-pressed={focusThread}
                 onclick={onToggleFocusThread}
               >
-                <Columns2 size={14} />
+                <FluentIcon name="layout-column-two" size={14} />
                 <span>{focusThread ? "退出专注" : "专注对话"}</span>
               </button>
             {/if}
             <button type="button" class="icon-btn" aria-label="关闭笔记工作区" onclick={onClose}>
-              <X size={17} />
+              <FluentIcon name="dismiss" size={17} />
             </button>
           </div>
         </div>
@@ -957,7 +944,7 @@
                           onclick={() => onJumpToSource(source.canonicalLocator)}
                         >
                           <span>{source.selectedText}</span>
-                          <ArrowUpRight size={16} aria-hidden="true" />
+                          <FluentIcon name="arrow-up-right" size={16} />
                         </button>
                       </p>
                     </blockquote>
@@ -973,7 +960,7 @@
                         class="quote-more"
                         aria-label="更多原文操作"
                       >
-                        <MoreHorizontal size={18} aria-hidden="true" />
+                        <FluentIcon name="more-horizontal" size={18} />
                       </DropdownMenu.Trigger>
                       <DropdownMenu.Portal>
                         <DropdownMenu.Content
@@ -984,7 +971,7 @@
                           onCloseAutoFocus={(event) => { if (snapshotOpen) event.preventDefault(); }}
                         >
                           <DropdownMenu.Item class="quote-menu-item" onSelect={() => void openSnapshotForRoot(rootMsg.id)}>
-                            <History size={16} aria-hidden="true" />
+                            <FluentIcon name="history" size={16} />
                             历史快照
                           </DropdownMenu.Item>
                         </DropdownMenu.Content>
@@ -1019,7 +1006,7 @@
                                   title="跳到被回复的消息"
                                   onclick={(event) => focusReplyTarget(event.currentTarget, parent.id)}
                                 >
-                                  <Reply size={14} aria-hidden="true" />
+                                  <FluentIcon name="arrow-reply" size={14} />
                                   <span>回复：{parent.text}</span>
                                 </button>
                               {:else if parent.deleted}
@@ -1054,7 +1041,7 @@
                             aria-haspopup="menu"
                             onclick={(e) => (activeMenu = { message: msg, anchor: e.currentTarget, rootId: rootMsg.id })}
                           >
-                            <MoreHorizontal size={16} />
+                            <FluentIcon name="more-horizontal" size={16} />
                           </button>
                         </article>
                       {/each}
@@ -1166,7 +1153,7 @@
                 </Dialog.Description>
               </div>
               <button type="button" class="icon-btn" aria-label="关闭" onclick={() => (snapshotOpen = false)}>
-                <X size={18} />
+                <FluentIcon name="dismiss" size={18} />
               </button>
             </div>
             {#if snapshotLoading}
@@ -1209,7 +1196,7 @@
             <div class="modal-head">
               <Dialog.Title class="dialog-heading">消息修订历史</Dialog.Title>
               <button type="button" class="icon-btn" aria-label="关闭" onclick={() => (revisionsOpen = false)}>
-                <X size={18} />
+                <FluentIcon name="dismiss" size={18} />
               </button>
             </div>
             {#if revisionsLoading}

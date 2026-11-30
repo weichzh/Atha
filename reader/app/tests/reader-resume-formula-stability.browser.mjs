@@ -7,6 +7,7 @@ const content = await readFile(new URL("../../web/content.mjs", import.meta.url)
 const conversations = await readFile(new URL("../../web/conversations.mjs", import.meta.url));
 const layout = await readFile(new URL("../src/styles/book-reader.css", import.meta.url));
 const placeholder = await readFile(new URL("../src/assets/formula-placeholder.svg", import.meta.url));
+const warning = await readFile(new URL("../../assets/fluent-warning.svg", import.meta.url));
 const svg = (width, height) =>
   `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}">
 <rect width="${width}" height="${height}"/></svg>`;
@@ -31,6 +32,7 @@ const files = {
   "/theme.css": ["text/css", ".book{--reader-col-w:270px;--book-line-height:1.5;column-gap:24px}"],
   "/layout.css": ["text/css", layout],
   "/placeholder.svg": ["image/svg+xml", placeholder],
+  "/fluent-warning.svg": ["image/svg+xml", warning],
   "/chapter.xhtml": ["application/xhtml+xml", chapter],
   "/inline.svg": ["image/svg+xml", svg(52, 19)],
   "/display.svg": ["image/svg+xml", svg(110, 46)],
@@ -56,9 +58,11 @@ try {
     const file = url.origin === base && files[url.pathname];
     return file ? route.fulfill({ contentType: file[0], body: file[1] }) : route.abort();
   });
+  const loadedWarningIcon = page.waitForResponse(`${base}/fluent-warning.svg`, { timeout: 15000 });
   await page.goto(base);
   const start = await page.evaluate(async () => {
     const { createContent } = await import("/content.mjs");
+    document.documentElement.style.setProperty("--atha-warning-icon", 'url("/fluent-warning.svg")');
     const view = createContent({
       reader: document.querySelector("main"),
       host: document.querySelector("#host"),
@@ -107,10 +111,14 @@ try {
     window.failureState = () => {
       const image = inBook("#unavailable");
       const failure = inBook('.atha-image-error[data-label="Unavailable equation"]');
+      const marker = failure && getComputedStyle(failure, "::after");
       return {
         pending: image?.classList.contains("atha-resource-pending"),
         visible: failure && getComputedStyle(failure).visibility === "visible",
-        indicator: failure && getComputedStyle(failure, "::after").content,
+        marker: marker && {
+          mask: marker.maskImage,
+          hasBox: parseFloat(marker.width) > 0 && parseFloat(marker.height) > 0,
+        },
         rejected: Boolean(inBook('.atha-image-error[data-label="Rejected equation"]')),
       };
     };
@@ -162,7 +170,9 @@ try {
     pending: false, hasSource: true, visibility: "visible",
   }));
   assert.deepEqual(actual.after, start.before, "Decoding must not move the text or the saved-position marker");
-  assert.equal(failure.indicator, '"⚠"', "A late native error must show the reader's visible failure indicator");
+  assert.deepEqual(failure.marker, { mask: `url("${base}/fluent-warning.svg")`, hasBox: true },
+    "A late native error must show the visible Fluent failure indicator");
+  assert.ok((await loadedWarningIcon).ok(), "The failure marker must load the Fluent mask");
   assert.equal(failure.rejected, true, "An invalid SVG must not be presented for decoding");
   console.log("Reader resume formulas: pending paint and loaded geometry verified.");
 } finally {

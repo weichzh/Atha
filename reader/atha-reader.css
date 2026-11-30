@@ -1750,21 +1750,22 @@ textarea:focus-visible,
   border-radius: var(--radius-md);
 }
 
-.fluent-icon {
-  display: inline-block;
-  font-family: "Segoe Fluent Icons", "Segoe MDL2 Assets";
-  font-size: var(--text-2xl);
-  font-style: normal;
-  line-height: 1;
+.fluent-icon-sprite {
+  position: absolute;
+  pointer-events: none;
 }
 
-.bookmark-icon {
+.fluent-icon {
   display: inline-block;
-  width: 24px;
-  height: 24px;
-  background: currentColor;
-  -webkit-mask: url("assets/bookmark-24-regular.svg") center / contain no-repeat;
-  mask: url("assets/bookmark-24-regular.svg") center / contain no-repeat;
+  width: 1em;
+  height: 1em;
+  flex: none;
+  font-size: var(--text-2xl);
+}
+
+#add-bookmark:not([aria-pressed="true"]) .bookmark-filled,
+#add-bookmark[aria-pressed="true"] .bookmark-regular {
+  display: none;
 }
 
 #add-bookmark[aria-pressed="true"] {
@@ -2385,8 +2386,7 @@ textarea:focus-visible,
   background: var(--ui-surface-muted);
 }
 
-.notes-actions-menu svg,
-.notes-actions-menu .fluent-icon {
+.notes-actions-menu svg {
   width: 19px;
   height: 19px;
   font-size: var(--text-xl);
@@ -3017,8 +3017,7 @@ textarea:focus-visible,
   grid-template-columns: 24px minmax(0, 1fr) 28px;
 }
 
-.brightness-row svg,
-.brightness-row .fluent-icon {
+.brightness-row svg {
   width: 20px;
   height: 20px;
   color: var(--ui-muted);
@@ -3428,8 +3427,7 @@ textarea:focus-visible,
   background: var(--ui-input-bg);
 }
 
-.module-search-field svg,
-.module-search-field .fluent-icon {
+.module-search-field svg {
   position: absolute;
   z-index: 1;
   top: 50%;
@@ -3483,14 +3481,13 @@ textarea:focus-visible,
 }
 
 .module-list-indicator {
-  width: 8px;
-  height: 8px;
-  background: var(--ui-border);
-  border-radius: 50%;
+  width: 12px;
+  height: 12px;
+  color: var(--ui-muted);
 }
 
 .module-list-indicator[data-enabled="true"] {
-  background: var(--reader-accent);
+  color: var(--reader-accent);
 }
 
 .module-list-copy {
@@ -3560,8 +3557,7 @@ textarea:focus-visible,
   background: var(--ui-surface-muted);
 }
 
-.quiet-icon-text svg,
-.quiet-icon-text .fluent-icon {
+.quiet-icon-text svg {
   width: 16px;
   height: 16px;
   font-size: var(--text-lg);
@@ -4132,8 +4128,7 @@ textarea:focus-visible,
   background: var(--ui-surface-muted);
 }
 
-.content-dialog-icon-button svg,
-.content-dialog-icon-button .fluent-icon {
+.content-dialog-icon-button svg {
   width: 22px;
   height: 22px;
   font-size: var(--text-xl);

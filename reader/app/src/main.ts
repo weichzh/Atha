@@ -1,3 +1,4 @@
+import fluentWarningUrl from "../../assets/fluent-warning.svg?url&no-inline";
 import "./styles/tokens.css";
 import "./styles/app.css";
 import { mount } from "svelte";
@@ -58,6 +59,8 @@ if (isTauriRuntime()) {
 }
 
 const root = document.documentElement;
+// Book and snapshot shadow roots inherit this same-origin mask.
+root.style.setProperty("--atha-warning-icon", `url("${new URL(fluentWarningUrl, location.href).href}")`);
 const readerRoute = hasReaderLaunchParams();
 const hasLibraryReturn = readerRoute && consumeLibraryReturn();
 if (!readerRoute) trackLibraryDeparture();

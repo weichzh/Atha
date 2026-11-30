@@ -1,5 +1,8 @@
 # 当前工作
 
+- `change`：Atha 0.1.2 发版 → `docs/changes/release-0-1-2.md`
+- `change`：全应用统一 Fluent 图标 → `docs/changes/fluent-app-icons.md`
+- `change`：紧凑书架工具栏 → `docs/changes/shelf-toolbar-controls.md`
 - `change`：移动界面审查修复 → `docs/changes/mobile-ui-audit.md`
 - `change`：全书默认排版的 shadcn-svelte 试用 → `docs/changes/shadcn-reader-defaults.md`
 - `change`：记忆与设置根页工具栏 → `docs/changes/root-memory-settings-toolbars.md`

@@ -1,19 +1,6 @@
 <script lang="ts">
   import { Editor, type JSONContent } from "@tiptap/core";
-  import {
-    ArrowUp,
-    Bold,
-    Code2,
-    Heading2,
-    Italic,
-    Link2,
-    List,
-    Maximize2,
-    Minimize2,
-    Quote,
-    Type,
-    X,
-  } from "@lucide/svelte";
+  import FluentIcon from "./ui/FluentIcon.svelte";
   import { Dialog } from "bits-ui";
   import { onDestroy, onMount, untrack } from "svelte";
   import { fade, scale } from "svelte/transition";
@@ -307,7 +294,7 @@
           <span>正在编辑 · {editingLabel}</span>
           {#if onCancelEdit}
             <button type="button" aria-label="取消编辑" onclick={onCancelEdit}>
-              <X size={12} />
+              <FluentIcon name="dismiss" size={12} />
             </button>
           {/if}
         </span>
@@ -317,7 +304,7 @@
           <span>回复 · {replyChipLabel}</span>
           {#if onClearReply}
             <button type="button" aria-label="取消回复" onclick={onClearReply}>
-              <X size={12} />
+              <FluentIcon name="dismiss" size={12} />
             </button>
           {/if}
         </span>
@@ -327,7 +314,7 @@
           <span>引用 · {ref.label}</span>
           {#if onRemoveReference}
             <button type="button" aria-label="移除引用" onclick={() => onRemoveReference(ref.id)}>
-              <X size={12} />
+              <FluentIcon name="dismiss" size={12} />
             </button>
           {/if}
         </span>
@@ -350,7 +337,7 @@
         disabled={editingLocked}
         onclick={() => (showFormatBar = !showFormatBar)}
       >
-        <Type size={19} />
+        <FluentIcon name="text-font" size={19} />
       </button>
       <div class="editor-area">
         {#if mode === "visual" && !hasContent}
@@ -382,7 +369,7 @@
       disabled={!hasContent || submitting}
       onclick={() => void handleSend()}
     >
-      <ArrowUp size={20} />
+      <FluentIcon name="arrow-up" size={20} />
     </button>
   </div>
 
@@ -398,7 +385,7 @@
         title="标题"
         onclick={() => editor?.chain().focus().toggleHeading({ level: 2 }).run()}
       >
-        <Heading2 size={15} />
+        <FluentIcon name="text-header-2" size={15} />
       </button>
       <button
         type="button"
@@ -410,7 +397,7 @@
         title="粗体"
         onclick={() => editor?.chain().focus().toggleBold().run()}
       >
-        <Bold size={15} />
+        <FluentIcon name="text-bold" size={15} />
       </button>
       <button
         type="button"
@@ -422,7 +409,7 @@
         title="斜体"
         onclick={() => editor?.chain().focus().toggleItalic().run()}
       >
-        <Italic size={15} />
+        <FluentIcon name="text-italic" size={15} />
       </button>
       <button
         type="button"
@@ -434,7 +421,7 @@
         title="引用"
         onclick={() => editor?.chain().focus().toggleBlockquote().run()}
       >
-        <Quote size={15} />
+        <FluentIcon name="text-quote" size={15} />
       </button>
       <button
         type="button"
@@ -446,7 +433,7 @@
         title="无序列表"
         onclick={() => editor?.chain().focus().toggleBulletList().run()}
       >
-        <List size={15} />
+        <FluentIcon name="text-bullet-list" size={15} />
       </button>
       <button
         type="button"
@@ -457,7 +444,7 @@
         title="插入安全链接"
         onclick={openLinkModal}
       >
-        <Link2 size={15} />
+        <FluentIcon name="link" size={15} />
       </button>
     </div>
 
@@ -470,7 +457,7 @@
         aria-label="切换 Markdown 源码模式"
         onclick={toggleMode}
       >
-        <Code2 size={14} />
+        <FluentIcon name="code" size={14} />
         <span>{mode === "markdown" ? "可视化" : "Markdown"}</span>
       </button>
       <button
@@ -481,9 +468,9 @@
         onclick={() => (expanded = !expanded)}
       >
         {#if expanded}
-          <Minimize2 size={14} />
+          <FluentIcon name="arrow-minimize" size={14} />
         {:else}
-          <Maximize2 size={14} />
+          <FluentIcon name="arrow-maximize" size={14} />
         {/if}
       </button>
     </div>

@@ -9,6 +9,8 @@ import { promisify } from "node:util";
 import { chromium } from "playwright";
 import { preview } from "vite";
 
+import { chooseShelfOrder, shelfOrderTrigger } from "./fixtures/shelf-toolbar.mjs";
+
 const appRoot = fileURLToPath(new URL("../", import.meta.url));
 const pickerScript = fileURLToPath(new URL("../../../scripts/lib/submit-library-shelf-picker.ps1", import.meta.url));
 const cardSelector = ".shelf-catalog [data-shelf-open]";
@@ -19,7 +21,6 @@ const shelf = (page) => page.locator("main.library-shell[aria-busy=false]");
 const search = (page) => shelf(page).getByRole("searchbox");
 const range = (page, name) => shelf(page).getByRole("tablist", { name: "藏书范围" })
   .getByRole("tab", { name, exact: true });
-const sort = (page) => shelf(page).getByRole("group", { name: "书架排序" });
 const selectionHeader = (page) => shelf(page).getByRole("group", { name: "批量选择", exact: true });
 const select = (page) => shelf(page).getByRole("group", { name: "选中书籍操作" });
 const card = (page, id) => shelf(page).locator(`${cardSelector}[data-shelf-open="${id}"]`);
@@ -117,8 +118,8 @@ async function importBook(page, knownBooks, pick) {
 
 export async function exerciseShelf(page, target, control, { native = false } = {}) {
   const ascending = await stage("title order", async () => {
-    const title = button(sort(page), "书名");
-    assert.equal(await title.getAttribute("title"), "A–Z");
+    const order = shelfOrderTrigger(page);
+    assert.equal(await order.getAttribute("aria-label"), "排序：书名 · A–Z");
     const books = await readBooks(page);
     assert.equal(books.length, 2);
     assert.notEqual(target.title, control.title, "distinct titles are required for ordering");
@@ -126,10 +127,9 @@ export async function exerciseShelf(page, target, control, { native = false } = 
     // The browser fixture has fixed titles; the Windows input may be any
     // authored EPUB, so compare the two identities before and after reversing.
     if (!native) assert.deepEqual(asc, [target.id, control.id]);
-    assert.equal(await title.getAttribute("aria-pressed"), "true");
-    await title.click();
+    await chooseShelfOrder(page, "书名", "Z–A");
     await waitForOrder(page, [...asc].reverse());
-    assert.equal(await title.getAttribute("title"), "Z–A");
+    assert.equal(await order.getAttribute("aria-label"), "排序：书名 · Z–A");
     await button(shelf(page), "清单列表").click();
     await shelf(page).locator(".book-list.shelf-catalog").waitFor();
     await waitForOrder(page, [...asc].reverse());
@@ -139,16 +139,16 @@ export async function exerciseShelf(page, target, control, { native = false } = 
   await stage("author and latest-added order", async () => {
     if (native) {
       // The EPUB has a named author; the isolated TXT has none. Named authors sort first.
-      await button(sort(page), "作者").click();
+      await chooseShelfOrder(page, "作者");
       await waitForOrder(page, [target.id, control.id]);
     }
-    await button(sort(page), "最近添加").click();
+    await chooseShelfOrder(page, "最近添加");
     await waitForOrder(page, [control.id, target.id]);
-    await button(sort(page), "最近添加").click();
+    await chooseShelfOrder(page, "最近添加", "由旧到新");
     await waitForOrder(page, [target.id, control.id]);
-    await button(sort(page), "书名").click();
+    await chooseShelfOrder(page, "书名");
     await waitForOrder(page, ascending);
-    await button(sort(page), "书名").click();
+    await chooseShelfOrder(page, "书名", "Z–A");
     await waitForOrder(page, [...ascending].reverse());
   });
 
@@ -197,7 +197,7 @@ export async function exerciseShelf(page, target, control, { native = false } = 
     await waitForOrder(page, [...ascending].reverse());
     await favorite.click();
     await waitForOrder(page, [target.id]);
-    assert.equal(await button(sort(page), "书名").getAttribute("title"), "Z–A");
+    assert.equal(await shelfOrderTrigger(page).getAttribute("aria-label"), "排序：书名 · Z–A");
   });
 
   await stage("open book and return to shelf", async () => {
@@ -224,8 +224,7 @@ export async function exerciseShelf(page, target, control, { native = false } = 
     await page.waitForFunction((id) => document.activeElement?.dataset.shelfOpen === id, target.id, { timeout });
     assert.equal(await search(page).inputValue(), target.title);
     assert.equal(await range(page, "收藏").getAttribute("aria-selected"), "true");
-    assert.equal(await button(sort(page), "书名").getAttribute("aria-pressed"), "true");
-    assert.equal(await button(sort(page), "书名").getAttribute("title"), "Z–A");
+    assert.equal(await shelfOrderTrigger(page).getAttribute("aria-label"), "排序：书名 · Z–A");
     if (native) assert.equal(page.url(), "https://tauri.localhost/");
   });
 
@@ -289,7 +288,7 @@ async function verifyResponsive(page, screenshots) {
   const openGeometry = () => page.evaluate(() => {
     const grid = document.querySelector(".book-grid.shelf-catalog");
     const controls = [...document.querySelectorAll(
-      ".range-tab, .search-pill, .shelf-layout-toggle, .select-trigger, .import-btn, .sort-option",
+      ".range-tab, .search-pill, .shelf-layout-toggle, .select-trigger, .import-btn, .sort-menu-trigger",
     )];
     const sizes = controls.map((element) => {
       const rect = element.getBoundingClientRect();
@@ -297,7 +296,7 @@ async function verifyResponsive(page, screenshots) {
     });
     return {
       withinViewport: document.documentElement.scrollWidth <= innerWidth + 1,
-      controlsValid: sizes.length === 10 && sizes.every(Boolean),
+      controlsValid: sizes.length === 7 && sizes.every(Boolean),
       columns: getComputedStyle(grid).gridTemplateColumns.split(" ").length,
       books: grid.querySelectorAll("[data-shelf-open]").length,
     };

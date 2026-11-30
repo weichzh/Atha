@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { BookOpen, X } from "@lucide/svelte";
+  import FluentIcon from "./ui/FluentIcon.svelte";
   import { fly } from "svelte/transition";
   import { cubicOut } from "svelte/easing";
   import type { DictionaryFontScale, DictionaryLookup } from "../../dictionary.ts";
@@ -45,7 +45,7 @@
 >
   <div class="dict-head">
     <div class="dict-badge">
-      <BookOpen size={14} />
+      <FluentIcon name="book-open" size={14} />
       <span>离线词典</span>
     </div>
     <div class="dict-controls">
@@ -69,7 +69,7 @@
         A+
       </button>
       <button type="button" class="icon-btn" aria-label="关闭词典" onclick={onClose}>
-        <X size={16} />
+        <FluentIcon name="dismiss" size={16} />
       </button>
     </div>
   </div>

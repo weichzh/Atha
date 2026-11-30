@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Check } from "@lucide/svelte";
+  import FluentIcon from "./ui/FluentIcon.svelte";
   import { uiPrefs } from "../data/ui-prefs.svelte.ts";
   import { ANNOTATION_HIGHLIGHT_PALETTE as palette } from "../engine/annotation-highlight-style.ts";
 
@@ -29,7 +29,7 @@
     <input type="radio" {name} {checked} onclick={choose} />
     <span class="choice-face">
       <mark style:--highlight-day={day} style:--highlight-night={night}>{label}</mark>
-      <span class="choice-check" aria-hidden="true"><Check size={13} /></span>
+      <span class="choice-check" aria-hidden="true"><FluentIcon name="checkmark" size={13} /></span>
     </span>
   </label>
 {/snippet}

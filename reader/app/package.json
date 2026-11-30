@@ -1,7 +1,7 @@
 {
   "name": "@atha/reader-app",
   "private": true,
-  "version": "0.1.1",
+  "version": "0.1.2",
   "license": "AGPL-3.0-or-later",
   "type": "module",
   "scripts": {
@@ -18,7 +18,6 @@
     "@codemirror/lint": "6.9.7",
     "@floating-ui/dom": "1.8.0",
     "@lezer/highlight": "1.2.3",
-    "@lucide/svelte": "1.28.0",
     "@tauri-apps/api": "2.11.1",
     "@tiptap/core": "3.29.2",
     "@tiptap/pm": "3.29.2",
