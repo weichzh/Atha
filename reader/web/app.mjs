@@ -360,6 +360,7 @@ const pagination = createPagination({
   previous: document.querySelector("#previous"),
   next: document.querySelector("#next"),
   fontSizeControl: document.querySelector("#font-size"),
+  onLayout: content.invalidateImageGeometry,
   onPageShown: (includeNextPage, beforeLayoutChange) =>
     content.loadVisible(includeNextPage, beforeLayoutChange),
   assert,
@@ -841,7 +842,7 @@ async function start() {
     });
   }
   navigation.bindControls();
-  pagination.bindResize(() => navigation.resize());
+  pagination.bindResize(() => navigation.resizeFromViewport());
   await annotations.restore();
   await readerState.restore();
   readerState.bind();

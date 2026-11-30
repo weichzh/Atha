@@ -32,6 +32,13 @@ return [...document.querySelectorAll("[aria-label=书架排序] .sort-option[ari
     die 'requested shelf sort did not activate'
 }
 
+choose_shelf_range() {
+  click_label '[aria-label="藏书范围"] [role=tab]' "$1"
+  [[ $(execute_sync '
+return document.querySelector("[aria-label=藏书范围] [aria-selected=true]")?.textContent.trim() === arguments[0];' \
+    "$(jq -cn --arg label "$1" '[$label]')") == true ]] || die 'requested shelf range did not activate'
+}
+
 set_shelf_query() {
   set_text_input 'main[aria-label="书架"] input[type=search]' "$1"
 }
@@ -50,7 +57,7 @@ const valid = rows.every(row => {
     title.right <= outer.right + 1 && author.right <= outer.right + 1 &&
     title.top <= author.top && thumb.bottom <= outer.bottom + 1;
 });
-const controls = [...document.querySelectorAll(".search-pill input, .bar-controls button, .import-btn, [aria-label=书架排序] button")];
+const controls = [...document.querySelectorAll(".search-pill input, .bar-controls button, .import-btn, .range-tab, [aria-label=书架排序] button")];
 return { width: innerWidth, count: rows.length, valid, controls: controls.length,
   clipped: controls.some(el => el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 1),
   overflow: document.documentElement.scrollWidth > innerWidth };' \
@@ -200,16 +207,10 @@ return {favorite: Boolean(document.querySelector(".book-card:has([title=ShelfGat
   wait_for_script '
 return {favorite: Boolean(document.querySelector(".book-card:has([title=ShelfGateRoundTrip]) [aria-label=已收藏]"))};' \
     '.favorite' 'favorite did not survive reload' >/dev/null
-  choose_shelf_sort '收藏'
+  choose_shelf_range '收藏'
   wait_for_script '
-const cards = [...document.querySelectorAll(".shelf-catalog [data-shelf-open]")];
-return {count: cards.length, first: cards[0]?.title};' \
-    ".count == $((expected_books + 1)) and .first == \"ShelfGateRoundTrip\"" 'favorite order excluded or misplaced a book' >/dev/null
-  choose_shelf_sort '收藏'
-  wait_for_script '
-const cards = [...document.querySelectorAll(".shelf-catalog [data-shelf-open]")];
-return {count: cards.length, last: cards.at(-1)?.title};' \
-    ".count == $((expected_books + 1)) and .last == \"ShelfGateRoundTrip\"" 'reversed favorite order excluded or misplaced a book' >/dev/null
+return {titles: Array.from(document.querySelectorAll(".shelf-catalog [data-shelf-open]"), el => el.title)};' \
+    '.titles == ["ShelfGateRoundTrip"]' 'favorite range should only show the favorited book' >/dev/null
   for term in 原生验收标签 原生验收主题 原生验收系列; do
     set_shelf_query "$term"
     wait_for_script '
@@ -220,8 +221,14 @@ return {titles: [...document.querySelectorAll(".shelf-catalog [data-shelf-open]"
   wait_for_script '
 return {titles: [...document.querySelectorAll(".shelf-catalog [data-shelf-open]")].map(el => el.title),
   conditions: document.querySelectorAll(".search-chip").length};' \
-    '.titles == ["Atha FB2 Gate"] and .conditions == 1' 'favorite sort must not hide other search results' >/dev/null
+    '.titles == [] and .conditions == 1' 'a non-favorite leaked into the favorite search' >/dev/null
+  choose_shelf_range '全部藏书'
+  wait_for_script '
+return {titles: Array.from(document.querySelectorAll(".shelf-catalog [data-shelf-open]"), el => el.title)};' \
+    '.titles == ["Atha FB2 Gate"]' 'all books did not keep the search query' >/dev/null
   set_shelf_query '原生验收系列'
+  choose_shelf_range '收藏'
+  choose_shelf_sort '最近添加'
   choose_shelf_sort '书名'
   choose_shelf_sort '书名'
   webdriver_click_element 'button[aria-label="清单列表"]' || die 'could not switch to the searched list'
@@ -246,11 +253,12 @@ return {exact: [...document.querySelectorAll(".directory-dialog button")].some(e
 const button = document.querySelector(".book-list [data-shelf-open][title=ShelfGateRoundTrip]");
 const order = document.querySelector("[aria-label=书架排序] .sort-option[aria-pressed=true]");
 return {query: document.querySelector("main[aria-label=书架] input[type=search]")?.value,
+  range: document.querySelector("[aria-label=藏书范围] [aria-selected=true]")?.textContent.trim(),
   sort: order?.textContent.trim(), direction: order?.title,
   focused: Boolean(button && document.activeElement === button),
   cards: document.querySelectorAll(".book-list [data-shelf-open]").length};' \
-    '.query == "原生验收系列" and .sort == "书名" and .direction == "Z–A" and .focused and .cards == 1' \
-    'return did not preserve query, list, sort direction and focus' >/dev/null
+    '.query == "原生验收系列" and .range == "收藏" and .sort == "书名" and .direction == "Z–A" and .focused and .cards == 1' \
+    'return did not preserve range, query, list, sort direction and focus' >/dev/null
 
   local recent='button[data-shelf-recent-return][aria-haspopup=dialog]'
   wait_for_script '
@@ -270,6 +278,7 @@ const button = document.querySelector("[data-shelf-recent-return]");
 return {focused: Boolean(button && document.activeElement === button), closed: !document.querySelector(".recent-drawer[open]")};' \
     '.focused and .closed' 'return from recent reading did not restore the drawer trigger' >/dev/null
 
+  choose_shelf_range '全部藏书'
   webdriver_click_element 'button[aria-label="清空搜索"]' || die 'could not clear the shelf search'
   # The active title sort is reversed; clicking it again restores A–Z.
   choose_shelf_sort '书名'
@@ -321,14 +330,40 @@ return {theme: document.documentElement.dataset.appTheme,
     'application theme did not save independently of book appearance' >/dev/null
   capture_public_ui settings
   click_label '.settings-shell [role=radio]' '跟随系统'
-  settings_section typography
   execute_sync '
 globalThis.__appearanceBeforeReset = localStorage.getItem("atha.app.appearance.v1");
 localStorage.setItem("atha.reader.application.v1", JSON.stringify({
-  schema: 1, preferences: {theme: "paper", brightness: 90, fontSize: 24, fontFamily: "serif", density: "compact"}
+  schema: 1, preferences: {theme: "paper", brightness: 93, fontSize: 24, fontFamily: "serif", density: "compact"}
 }));
 return true;' >/dev/null
-  click_label '.settings-detail button' '恢复默认'
+  settings_section typography
+  wait_for_script '
+const detail = document.querySelector(".settings-detail");
+return {ranges: [...detail.querySelectorAll("input[type=range]")].map(el => el.value),
+  brightnessText: detail.querySelector("#app-typography-brightness")?.getAttribute("aria-valuetext"),
+  choices: [...detail.querySelectorAll("input[type=radio]:checked")].map(el => el.value)};' \
+    '.ranges == ["24","93"] and .brightnessText == "93%" and .choices == ["serif","compact"]' \
+    'reading defaults did not load into settings' >/dev/null
+  [[ $(execute_sync 'const input = document.querySelector("#app-typography-fontSize"); input.focus(); return document.activeElement === input;') == true ]] ||
+    die 'could not focus the application font-size slider'
+  webdriver_key $'\uE014' || die 'could not increase the application font size'
+  click_label '.settings-detail label' '现代无衬线'
+  click_label '.settings-detail label' '舒展'
+  [[ $(execute_sync 'const input = document.querySelector("#app-typography-brightness"); input.focus(); return document.activeElement === input;') == true ]] ||
+    die 'could not focus the application brightness slider'
+  webdriver_key $'\uE012' || die 'could not decrease the application brightness'
+  wait_for_script '
+const { theme, fontSize, fontFamily, density, brightness } =
+  JSON.parse(localStorage.getItem("atha.reader.application.v1") || "null")?.preferences ?? {};
+return { theme, fontSize, fontFamily, density, brightness };' \
+    '.theme == "paper" and .fontSize == 25 and .fontFamily == "sans" and .density == "comfortable" and .brightness == 92' \
+    'application settings did not save the four reading defaults independently of book theme' >/dev/null
+  capture_public_ui settings-typography
+  execute_sync '
+const reset = document.querySelector(".settings-detail .typography-reset");
+reset?.scrollIntoView({block:"center"});
+return Boolean(reset);' >/dev/null
+  webdriver_click_element '.settings-detail .typography-reset' || die 'could not click typography reset'
   click_label '.confirm-dialog button' '确认恢复'
   wait_for_script '
 const preferences = JSON.parse(localStorage.getItem("atha.reader.application.v1") || "null")?.preferences;
@@ -362,6 +397,138 @@ return {usage: [...scope?.querySelectorAll(".legend-name") ?? []].map(el => el.t
   webdriver_click_element 'button[aria-label="退出选择"]' || die 'could not exit long-press selection'
 }
 
+verify_memory_book_picker() {
+  local picker='.memory-picker-trigger' panel='.memory-book-picker'
+  local books_state='
+const panel = document.querySelector(".memory-book-picker");
+return {
+  ids: [...panel?.querySelectorAll("input[type=radio]") ?? []].map(el => el.value),
+  titles: [...panel?.querySelectorAll(".picker-book strong") ?? []].map(el => el.textContent),
+  sort: panel?.querySelector("[aria-label=挑书排序]")?.value,
+  fits: Boolean(panel && panel.getBoundingClientRect().right <= innerWidth),
+};'
+  local both='.titles == ["全部书籍","Atha FB2 Gate","Zebra Shelf Sample"]'
+  webdriver_click_element "$picker" || die 'could not open the memory book picker'
+  wait_for_script "$books_state" "$both and .sort == \"lastRead\" and .fits" \
+    'book picker did not default to recent reading with the unread sample last' >/dev/null
+  # A native select opens system UI; dispatch its value change and verify the rendered order.
+  execute_sync '
+const select = document.querySelector(".memory-book-picker select");
+select.value = "title";
+select.dispatchEvent(new Event("change", {bubbles:true}));
+return true;' >/dev/null
+  wait_for_script "$books_state" "$both and .sort == \"title\"" 'book picker did not apply title order' >/dev/null
+  webdriver_click_element "$panel .direction" || die 'could not reverse title order'
+  wait_for_script "$books_state" '.titles == ["全部书籍","Zebra Shelf Sample","Atha FB2 Gate"]' \
+    'reversing title order did not reorder the books' >/dev/null
+  set_text_input "$panel input[type=search]" 'Ada Lin'
+  wait_for_script "$books_state" \
+    ".ids == [\"\",\"$public_id\"] and .titles == [\"全部书籍\",\"Atha FB2 Gate\"]" \
+    'author search did not resolve to the registered Edition' >/dev/null
+  webdriver_click_element "$panel label.picker-row:has(input[value=\"$public_id\"])" ||
+    die 'could not draft a book scope'
+  click_label "$panel button" '取消'
+  wait_for_script '
+return {focus: document.activeElement?.matches(".memory-picker-trigger"),
+  query: document.querySelector(".memory-shell input[type=search]")?.value,
+  hits: document.querySelectorAll(".hit-row").length};' \
+    '.focus and .query == "公共记忆" and .hits == 2' 'picker cancel lost the search or trigger focus' >/dev/null
+  webdriver_click_element "$picker" || die 'could not reopen the memory book picker'
+  webdriver_click_element "$panel label.picker-row:has(input[value=\"$public_id\"])" ||
+    die 'could not choose the registered Edition'
+  click_label "$panel button" '确认'
+  wait_for_script '
+const results = document.querySelector(".memory-hits");
+return {query: document.querySelector(".memory-shell input[type=search]")?.value,
+  ready: results?.getAttribute("aria-busy") === "false",
+  closed: !document.querySelector(".memory-book-picker"),
+  focused: document.activeElement?.matches(".memory-picker-trigger"),
+  note: results?.querySelector(".hit-row .hit-note")?.textContent.trim(),
+  hits: results?.querySelectorAll(".hit-row").length};' \
+    '.query == "公共记忆" and .ready and .closed and .focused and .hits == 1 and .note == "公共记忆中的可跳转笔记"' \
+    'choosing a book did not exclude its same-title missing Edition' >/dev/null
+}
+
+verify_typography_reader_roundtrip() {
+  nav_tab '设置'
+  settings_section typography
+  [[ $(execute_sync 'const input = document.querySelector("#app-typography-brightness"); input.focus(); return document.activeElement === input;') == true ]] ||
+    die 'could not focus the brightness control before opening the book'
+  webdriver_key $'\uE014' || die 'could not raise the shared brightness'
+  wait_for_script 'return {value: Number(document.querySelector("#app-typography-brightness")?.value)};' \
+    '.value == 101' 'application did not set brightness to 101%' >/dev/null
+  nav_tab '书架'
+  webdriver_click_element '.shelf-catalog [data-shelf-open][title="Atha FB2 Gate"]' || die 'could not open the typography fixture'
+  reader_ready
+  wait_for_script '
+const reader = document.querySelector(".reader-frame .reader");
+return {filter: reader ? getComputedStyle(reader).filter : null};' \
+    '.filter == "brightness(1.01)"' 'opened book did not render the shared brightness' >/dev/null
+  reader_chrome keyboard
+  webdriver_click_element 'button[aria-label="排版与主题设置"]' || die 'could not open book typography'
+  click_label '.reader-settings-dialog [role=tab]' '默认'
+  click_label '.reader-settings-dialog button' '舒展'
+  wait_for_script '
+return JSON.parse(localStorage.getItem("atha.reader.application.v1") || "null")?.preferences;' \
+    '.density == "comfortable" and .brightness == 101' 'book did not update shared line spacing' >/dev/null
+  webdriver_click_element '.reader-settings-dialog button[aria-label="收起排版设置"]' || die 'could not close book typography'
+  reader_back
+  nav_tab '设置'
+  settings_section typography
+  wait_for_script '
+return {brightness: document.querySelector("#app-typography-brightness")?.value,
+  density: document.querySelector(".settings-detail input[value=comfortable]")?.checked};' \
+    '.brightness == "101" and .density' 'application settings did not read back the book defaults' >/dev/null
+}
+
+open_memory_entry_by_note() {
+  local entry
+  entry=$(execute_sync '
+const button = [...document.querySelectorAll(".hit-row")].find(row =>
+  row.querySelector(".hit-note")?.textContent.includes(arguments[0]))?.querySelector(".hit-open");
+button?.scrollIntoView({block:"center", inline:"nearest"});
+return button || null;' "$(jq -cn --arg note "$1" '[$note]')" |
+    jq -er '.["element-6066-11e4-a52e-4f735466cecf"]') || die 'matching memory entry not found'
+  webdriver_click_element_ref "$entry" || die 'could not open matching memory entry'
+}
+
+open_memory_snapshot() {
+  webdriver_click_element '.entry-dialog button[aria-label="更多操作"]' || die 'could not open reading memory actions'
+  click_label '.entry-dialog [role=menuitem]' '历史快照'
+}
+
+wait_memory_filter_count() {
+  local label=$1 count=$2
+  wait_for_script '
+const results = document.querySelector(".memory-hits");
+return {scope:document.querySelector("[aria-label=记忆筛选] [aria-pressed=true]")?.textContent.trim(),
+  ready:results?.getAttribute("aria-busy") === "false" && !results.querySelector(".empty-memory button"),
+  count:results?.querySelectorAll(".hit-row").length};' \
+    ".scope == $(jq -cn --arg label "$label" '$label') and .ready and .count == $count" \
+    "native memory filter $label did not return $count rows" >/dev/null
+}
+
+verify_memory_source_filter() {
+  local search='.memory-shell input[type=search]' filters='[aria-label="记忆筛选"] button'
+  click_label "$filters" '原文'
+  wait_memory_filter_count '原文' 2
+  set_text_input "$search" '正文'
+  wait_memory_filter_count '原文' 1
+  set_text_input "$search" '正文重点'
+  wait_memory_filter_count '原文' 0
+  set_text_input "$search" '第二节正文'
+  wait_memory_filter_count '原文' 1
+  click_label "$filters" '全部'
+  wait_memory_filter_count '全部' 3
+  set_text_input "$search" '公共记忆'
+  wait_memory_filter_count '全部' 2
+  click_label "$filters" '对话'
+  wait_memory_filter_count '对话' 2
+  click_label "$filters" '原文'
+  wait_memory_filter_count '原文' 0
+  click_label "$filters" '全部'
+}
+
 verify_reading_memory() {
   # A restarted automation session may use fresh site storage. Seed the
   # public recent-reading record after setting the requested viewport.
@@ -377,45 +544,59 @@ return {heading: results?.querySelector("h2")?.textContent,
   ready: results?.getAttribute("aria-busy") === "false",
   failed: Boolean(results?.querySelector(".empty-memory button")),
   hits: results?.querySelectorAll(".hit-row").length,
-  recent: [...document.querySelectorAll(".recent-chip .chip-title")].map(el => el.textContent),
+  picker: Boolean(document.querySelector(".memory-picker-trigger")),
   overflow: document.documentElement.scrollWidth > innerWidth};'
-  recent_predicate='.heading == "最近记忆片段" and .ready and (.failed | not) and .hits == 4 and .recent == ["Atha FB2 Gate"] and (.overflow | not)'
+  recent_predicate='.heading == "最近记忆片段" and .ready and (.failed | not) and .hits == 4 and .picker and (.overflow | not)'
   nav_tab '记忆'
   wait_for_script "$recent_state" "$recent_predicate" \
     'opening native reading memory did not show the four recent fragments' >/dev/null
   set_text_input '.memory-shell input[type=search]' '公共记忆'
   wait_for_script '
 const rows = [...document.querySelectorAll(".hit-row")];
-return {count: rows.length, jump: document.querySelectorAll(".hit-row .jump-btn").length,
-  snapshots: rows.filter(row => row.querySelector(".hit-actions button")).length,
-  missing: document.querySelectorAll(".missing-edition-note").length,
+return {count: rows.length, entries: rows.filter(row => row.querySelector("button[aria-haspopup=dialog]") &&
+  row.querySelectorAll("button").length === 1).length,
+  sameTitle: rows.every(row => row.querySelector(".hit-book")?.textContent === "Atha FB2 Gate"),
   overflow: document.documentElement.scrollWidth > innerWidth};' \
-    '.count == 2 and .jump == 1 and .snapshots == 2 and .missing == 1 and (.overflow | not)' \
-    'seeded memory did not distinguish available from missing source editions' >/dev/null
+    '.count == 2 and .entries == 2 and .sameTitle and (.overflow | not)' \
+    'seeded memory did not offer just the entry action for each match' >/dev/null
   webdriver_click_element '.memory-shell button[aria-label="清空搜索"]' || die 'could not clear the native memory search'
   wait_for_script "$recent_state" "$recent_predicate" \
-    'clearing a native search did not restore recent memory and the recent book' >/dev/null
+    'clearing a native search did not restore recent memory' >/dev/null
   say 'native reading memory showed four recent fragments on entry and after clearing search'
+  verify_memory_source_filter
   set_text_input '.memory-shell input[type=search]' '公共记忆'
   wait_for_script 'return {hits: document.querySelectorAll(".hit-row").length};' \
     '.hits == 2' 'restored memory query did not produce the two seeded hits' >/dev/null
-  local snapshot_button
-  snapshot_button=$(execute_sync '
-const row = [...document.querySelectorAll(".hit-row")].find(el => el.querySelector(".jump-btn"));
-const button = row?.querySelector(".hit-actions button:not(.jump-btn)");
-button?.scrollIntoView({block:"center", inline:"nearest"});
-return button || null;' |
-    jq -er '.["element-6066-11e4-a52e-4f735466cecf"]') || die 'snapshot control missing'
-  webdriver_click_element_ref "$snapshot_button" || die 'could not open reading memory snapshots'
+  open_memory_entry_by_note '公共记忆中的缺书笔记'
+  wait_for_script '
+const dialog = document.querySelector(".entry-dialog");
+return {quote: dialog?.querySelector(".hit-quote")?.textContent.trim(),
+  status: dialog?.querySelector(".source-status")?.textContent.trim(),
+  jump: Boolean(dialog?.querySelector(".source-link"))};' \
+    '.quote == "缺失原书引用" and .status == "原书不在书架" and (.jump | not)' \
+    'missing Edition advertised a jump or lost its original quote' >/dev/null
+  open_memory_snapshot
+  wait_for_script '
+return {quote: document.querySelector(".snapshot-dialog .snapshot-shadow-host > div")?.shadowRoot?.querySelector(".book")?.textContent.trim()};' \
+    '.quote == "缺失原书引用"' 'source snapshot for the missing Edition did not render its own quote' >/dev/null
+  webdriver_click_element '.snapshot-dialog button[aria-label="返回条目详情"]' || die 'could not return to the missing Edition detail'
+  wait_for_script 'return {focused: document.activeElement?.getAttribute("aria-label")};' \
+    '.focused == "更多操作"' 'snapshot return did not restore its menu trigger' >/dev/null
+  webdriver_click_element '.entry-dialog button[aria-label="关闭条目详情"]' || die 'could not dismiss the missing Edition detail'
+  wait_for_script 'return {note: document.activeElement?.querySelector(".hit-note")?.textContent};' \
+    '.note == "公共记忆中的缺书笔记"' 'list return did not restore its entry trigger' >/dev/null
+  verify_memory_book_picker
+  open_memory_entry_by_note '公共记忆中的可跳转笔记'
+  open_memory_snapshot
   wait_for_script '
 return {versions: [...document.querySelectorAll(".capture-badge")].map(el => el.textContent.trim()).sort(),
-  rendered: [...document.querySelectorAll(".snapshot-dialog .snapshot-shadow-host")].filter(el =>
-    el.querySelector("div") || el.shadowRoot?.querySelector(".book")).length,
+  rendered: [...document.querySelectorAll(".snapshot-dialog .snapshot-shadow-host > div")].map(el =>
+    el.shadowRoot?.querySelector(".book")?.textContent.trim()).sort(),
   overflow: document.documentElement.scrollWidth > innerWidth};' \
-    '.versions == ["历史捕获版本","当前版本快照"] and .rendered == 2 and (.overflow | not)' \
+    '.versions == ["历史捕获版本","当前版本快照"] and .rendered == ["正文重点","第二节正文"] and (.overflow | not)' \
     'both current and historical snapshots did not render' >/dev/null
-  webdriver_click_element '.snapshot-dialog button[aria-label="关闭快照"]' || die 'could not dismiss snapshots'
-  webdriver_click_element '.hit-row .jump-btn' || die 'could not jump back to the seeded original'
+  webdriver_click_element '.snapshot-dialog button[aria-label="返回条目详情"]' || die 'could not return to detail from snapshots'
+  webdriver_click_element '.entry-dialog .source-link' || die 'could not jump back to the seeded original'
   reader_ready
   current_book_kind=public
   wait_for_script '
@@ -426,8 +607,21 @@ return {edition: new URL(location.href).searchParams.get("version")?.length,
   reader_back
   wait_for_script '
 return {query: document.querySelector(".memory-shell input[type=search]")?.value,
+  scope: document.querySelector(".memory-picker-trigger")?.getAttribute("aria-label"),
   hits: document.querySelectorAll(".hit-row").length};' \
-    '.query == "公共记忆" and .hits == 2' 'reader return did not preserve memory search' >/dev/null
+    '.query == "公共记忆" and .scope == "挑书：Atha FB2 Gate" and .hits == 1' \
+    'reader return did not preserve memory search and Edition scope' >/dev/null
+  webdriver_click_element '.memory-picker-trigger' || die 'could not reopen the picker after source return'
+  webdriver_click_element '.memory-book-picker label.picker-row:has(input[value=""])' ||
+    die 'could not choose all books after source return'
+  click_label '.memory-book-picker button' '确认'
+  wait_for_script '
+return {query: document.querySelector(".memory-shell input[type=search]")?.value,
+  closed: !document.querySelector(".memory-book-picker"),
+  focused: document.activeElement?.matches(".memory-picker-trigger"),
+  hits: document.querySelectorAll(".hit-row").length};' \
+    '.query == "公共记忆" and .closed and .focused and .hits == 2' \
+    'restoring all books did not restore the same-title historical result and picker focus' >/dev/null
   nav_tab '书架'
 }
 
@@ -653,7 +847,7 @@ return {progress: Number(document.querySelector(".scrubber-wrap [role=slider]")?
     webdriver_click_element 'button[aria-label="排版与主题设置"]' || die 'could not open reading settings'
     capture_public_ui reader-quick-settings
     if ((width == 1000)); then
-      click_label '.reader-settings-dialog [role=tab]' '本书覆盖'
+      click_label '.reader-settings-dialog [role=tab]' '本书'
       click_label '.reader-settings-dialog [aria-label="阅读方式"] button' '连续滚动'
       wait_for_script '
 const r = document.querySelector(".reader");
@@ -670,7 +864,7 @@ return {scroll: r?.dataset.readingMode === "scroll",
 return {paged: document.querySelector(".reader")?.dataset.readingMode === "paged",
   changeReady: [...document.querySelectorAll("[aria-label=阅读方式] button")].every(button => !button.disabled)};' \
         '.paged and .changeReady' 'could not restore paged reading' >/dev/null
-      click_label '.reader-settings-dialog [role=tab]' '全书阅读默认'
+      click_label '.reader-settings-dialog [role=tab]' '默认'
     fi
     local size
     size=$(execute_sync 'const slider = document.querySelector("[aria-label=页面字号] [role=slider]"); slider?.focus(); return Number(slider?.getAttribute("aria-valuenow"));')
@@ -679,7 +873,7 @@ return {paged: document.querySelector(".reader")?.dataset.readingMode === "paged
     wait_for_script '
 return {size: JSON.parse(localStorage.getItem("atha.reader.application.v1") || "null")?.preferences?.fontSize};' \
       ".size == $((size + 1))" 'font-size change did not save' >/dev/null
-    click_label '.reader-settings-dialog [role=radio]' '夜间'
+    webdriver_click_element '[aria-label="当前书页色调"] [role=radio][aria-label="深色"]' || die 'could not select the current dark theme'
     wait_for_script '
 return {tone: document.querySelector(".reader-root")?.dataset.readerTheme,
   saved: JSON.parse(localStorage.getItem("atha.reader.application.v1") || "null")?.preferences?.theme};' \
@@ -700,6 +894,47 @@ return true;' "$(jq -cn --argjson value "$saved" '[$value]')" >/dev/null
     [[ $after == "$saved" ]] || die 'failed to restore the original reader preferences'
   done
   say 'current reader chrome, navigation, bookmark, and theme persistence passed'
+}
+
+verify_reader_themes() {
+  set_window_size 360 760
+  open_book public
+  reader_chrome keyboard
+  webdriver_click_element 'button[aria-label="排版与主题设置"]' || die 'could not open reading settings'
+  webdriver_click_element '[aria-label="当前书页色调"] [role=radio][aria-label="浅白"]' || die 'could not set explicit light theme'
+  wait_for_script '
+return {theme: JSON.parse(localStorage.getItem("atha.reader.application.v1"))?.preferences?.theme};
+' '.theme == "light"' 'explicit light theme did not save' >/dev/null
+  webdriver_click_element '[aria-label="日间默认"] [role=radio][aria-label="暖纸"]' || die 'could not set day default'
+  webdriver_click_element '[aria-label="夜间默认"] [role=radio][aria-label="暖暗"]' || die 'could not set night default'
+  wait_for_script '
+const p = JSON.parse(localStorage.getItem("atha.reader.application.v1"))?.preferences;
+return {day: p?.dayTheme, night: p?.nightTheme, current: document.querySelector(".reader-root")?.dataset.readerTheme};
+' '.day == "paper" and .night == "warm-dark" and .current == "light"' 'defaults changed the current explicit theme' >/dev/null
+  capture_public_ui reader-theme-defaults
+  webdriver_click_element '.reader-settings-dialog :is([aria-label="关闭设置"], [aria-label="收起排版设置"])' ||
+    die 'could not close reading settings'
+  wait_for_script 'return {closed: !document.querySelector(".reader-settings-dialog")};' \
+    '.closed' 'reader settings did not close' >/dev/null
+  local palette_probe='
+const reader = document.querySelector(".reader-root"), frame = reader?.querySelector(".reader-frame");
+const p = JSON.parse(localStorage.getItem("atha.reader.application.v1"))?.preferences;
+return {palette: reader?.dataset.readerTheme, tone: reader?.dataset.readerTone,
+  background: frame && getComputedStyle(frame).backgroundColor, saved: p?.theme,
+  day: p?.dayTheme, night: p?.nightTheme};'
+  local warm='.palette == "warm-dark" and .tone == "dark" and .saved == "warm-dark" and .background == "rgb(43, 34, 28)"'
+  webdriver_click_element 'button[aria-label="切换夜间模式"]' || die 'could not toggle to night'
+  wait_for_script "$palette_probe" "$warm" 'night shortcut did not apply the saved warm palette' >/dev/null
+  capture_public_ui reader-theme-warm
+  webdriver_value POST "/session/$session_id/refresh" '{}' >/dev/null
+  reader_ready
+  wait_for_script "$palette_probe" "$warm"' and .day == "paper" and .night == "warm-dark"' \
+    'warm palette or defaults did not survive reload' >/dev/null
+  reader_chrome keyboard
+  webdriver_click_element 'button[aria-label="切换日间模式"]' || die 'could not toggle to day'
+  wait_for_script "$palette_probe" \
+    '.palette == "paper" and .tone == "light" and .saved == "paper" and .background == "rgb(244, 239, 228)"' \
+    'day shortcut did not apply the saved paper palette' >/dev/null
 }
 
 verify_original_image_preview() {
@@ -812,7 +1047,7 @@ verify_native_clipboard() {
   select_original_source
   center=$(jq -c '{x: ((.x + .endX) / 2), y: .y}' <<<"$original_source_point")
   perform_pointer_action "$center" context || die 'trusted context click failed on the selected text'
-  click_label '.selection-capsule button' '复制'
+  webdriver_click_element '.selection-capsule button[aria-label="复制"]' || die 'could not click selection copy'
   wait_for_script '
 return {copied: document.querySelector(".reader-toast")?.textContent?.trim() === "已复制",
   selection: Boolean(document.querySelector(".selection-capsule"))};' \
@@ -827,8 +1062,89 @@ return {copied: document.querySelector(".reader-toast")?.textContent?.trim() ===
     die 'native clipboard did not contain the exact selected text'
 }
 
+verify_annotation_highlight_style() {
+  local match_args action before after reopened
+  set_window_size 360 760
+  select_original_source
+  match_args=$(jq -cn --arg anchor "$original_source_anchor" '[["atha-highlights"],$anchor]')
+  action=$(execute_sync '
+return [...document.querySelectorAll(".selection-capsule button")].find(el =>
+  (el.getAttribute("aria-label") ?? el.textContent.trim()) === "标注") ?? null;' |
+    jq -er '.["element-6066-11e4-a52e-4f735466cecf"]') || die 'could not find the annotation action'
+  webdriver_click_element_ref "$action" || die 'could not save the original EPUB annotation'
+  wait_for_script 'return {cleared: !document.querySelector(".selection-capsule")};' \
+    '.cleared' 'selection was not cleared' >/dev/null
+  # Search was used to find the text; a reload removes its temporary blue
+  # highlight so the screenshots measure the stored annotation alone.
+  webdriver_value POST "/session/$session_id/refresh" '{}' >/dev/null
+  reader_ready
+  before=$(wait_for_script "$reader_highlight_script" "$visible_source_highlight" 'default annotation was not visible' "$match_args")
+  capture_public_ui annotation-default
+
+  reader_chrome keyboard
+  webdriver_click_element 'button[aria-label="排版与主题设置"]' || die 'could not open reading settings'
+  click_label '.highlight-choice' '青绿'
+  click_label '.highlight-choice' '清晰'
+  wait_for_script 'return {style: document.querySelector(".reader-content-host")?.dataset.annotationHighlight};' \
+    '.style == "teal-clear"' 'annotation style did not apply' >/dev/null
+  webdriver_click_element '.reader-settings-dialog :is([aria-label="关闭设置"], [aria-label="收起排版设置"])' ||
+    die 'could not close reading settings'
+  wait_for_script 'return {closed: !document.querySelector(".reader-settings-dialog")};' \
+    '.closed' 'reading settings did not close' >/dev/null
+  if [[ $(execute_sync 'return Boolean(document.querySelector(".reader-controls"));') == true ]]; then
+    webdriver_key h || die 'could not return to the running page footer'
+  fi
+  wait_for_script "$reader_position_script" "$valid_reader_position" 'running page position was not restored' >/dev/null
+  after=$(wait_for_script "$reader_highlight_script" "$visible_source_highlight" 'restyled annotation was not visible' "$match_args")
+  same_reader_position "$original_source_position" "$(execute_sync "$reader_position_script")" ||
+    die 'restyling an annotation changed the reading position'
+  capture_public_ui annotation-teal
+
+  webdriver_value POST "/session/$session_id/refresh" '{}' >/dev/null
+  reader_ready
+  reopened=$(wait_for_script "$reader_highlight_script" "$visible_source_highlight" 'annotation was not visible after reopen' "$match_args")
+  wait_for_script 'return {style: document.querySelector(".reader-content-host")?.dataset.annotationHighlight};' \
+    '.style == "teal-clear"' 'annotation style did not survive reopen' >/dev/null
+  same_reader_position "$original_source_position" "$(execute_sync "$reader_position_script")" ||
+    die 'reopen did not restore the annotation position'
+  capture_public_ui annotation-reopened
+  annotation_highlight_evidence=$(jq -cn --arg dir "$repo_root/artifacts/local/reader-linux-ui/$unit" \
+    --argjson before "$before" --argjson after "$after" --argjson reopened "$reopened" \
+    '{positionUnchanged:true,style:"teal-clear",imageDir:$dir,
+      before:($before|{rects,width,height}),after:($after|{rects,width,height}),
+      reopened:($reopened|{rects,width,height})}')
+}
+
+verify_selection_translation() {
+  local dismissal
+  set_window_size 360 760
+  select_original_source
+  for dismissal in close escape; do
+    webdriver_click_element '.selection-capsule button[aria-label="翻译"]' || die 'could not open selection translation'
+    wait_for_script '
+const panel = document.querySelector(".translation-panel");
+return {title: panel?.querySelector(".translation-title")?.textContent,
+  status: panel?.querySelector(".translation-status")?.textContent,
+  toolboxHidden: !document.querySelector(".selection-capsule")};' \
+      '.title == "翻译" and .status == "暂未接入翻译" and .toolboxHidden' \
+      'translation did not open its honest empty state' >/dev/null
+    if [[ $dismissal == close ]]; then
+      capture_public_ui translation-shell
+      webdriver_click_element '.translation-panel [aria-label="关闭翻译"]' || die 'could not click translation close'
+    else
+      webdriver_key $'\uE00C' || die 'could not send Escape to translation'
+    fi
+    wait_for_script '
+return {panelClosed: !document.querySelector(".translation-panel"),
+  copyAvailable: Boolean(document.querySelector(".selection-capsule [aria-label=复制]"))};' \
+      '.panelClosed and .copyAvailable' 'closing translation did not restore the selection' >/dev/null
+    same_reader_position "$original_source_position" "$(execute_sync "$reader_position_script")" ||
+      die 'closing translation moved the original reading position'
+  done
+}
+
 verify_authoring_cycle() {
-  local marker reply edition section quote source_position restored
+  local marker reply edition section quote source_position restored before_quote
   local anchor_json note_args row width height jump viewports='[]' wrong_page_rejected=false
   marker="atha-linux-original-cycle-$BASHPID-$RANDOM"
   printf '%s\n' "$marker" >>"$privacy_file"
@@ -851,11 +1167,11 @@ return {heading: results?.querySelector("h2")?.textContent,
   source_position=$original_source_position
   edition=$(jq -er .book <<<"$source_position")
   section=$(jq -er .locator.start.section <<<"$source_position")
-  click_label '.selection-capsule button' '查词'
+  webdriver_click_element '.selection-capsule button[aria-label="查词"]' || die 'could not click selection lookup'
   wait_for_script 'return {word: document.querySelector(".dict-body")?.textContent.trim().match(/“([^”]+)”/)?.[1]};' \
     ".word == $anchor_json" 'trusted drag did not select the exact unique EPUB anchor' >/dev/null
   webdriver_click_element 'button[aria-label="关闭词典"]' || die 'could not dismiss lookup'
-  click_label '.selection-capsule button' '对话'
+  webdriver_click_element '.selection-capsule button[aria-label="对话"]' || die 'could not click selection conversation'
   quote=$(wait_for_script '
 return {source: document.querySelector(".pane-c .source-quote p")?.textContent,
   editor: Boolean(document.querySelector(".pane-c .ProseMirror"))};' \
@@ -900,12 +1216,8 @@ return {count: rows.length, sameBook: rows.every(el => el.querySelector(".hit-bo
     # Eliminate ordinary progress restoration as the reason the right section opens.
     execute_sync 'localStorage.removeItem(arguments[0]); return true;' \
       "$(jq -cn --arg key "atha.reader.progress.${edition:0:16}.v1" '[$key]')" >/dev/null
-    row=$(execute_sync '
-const button = [...document.querySelectorAll(".hit-row")].find(el => el.querySelector(".hit-note")?.textContent.includes(arguments[0]))?.querySelector(".jump-btn");
-button?.scrollIntoView({block:"center", inline:"nearest"});
-return button || null;' "$(jq -cn --arg reply "$marker-reply" '[$reply]')" |
-      jq -er '.["element-6066-11e4-a52e-4f735466cecf"]') || die 'long reply had no source jump'
-    webdriver_click_element_ref "$row" || die 'could not jump to the EPUB source'
+    open_memory_entry_by_note "$marker-reply"
+    webdriver_click_element '.entry-dialog .source-link' || die 'could not jump from the long reply to the EPUB source'
     reader_ready
     wait_for_script 'return {dialog: Boolean(document.querySelector(".pane-c .send-btn"))};' \
       '.dialog' 'restored thread did not initialize its composer' >/dev/null
@@ -919,7 +1231,7 @@ const scroll = scope?.querySelector(".thread-scroll");
 const send = scope?.querySelector(".send-btn")?.getBoundingClientRect();
 if (scroll) scroll.scrollTop = scroll.scrollHeight;
 return {width:innerWidth, edition: saved?.contentVersion, section: loc?.start?.section,
-  quote: scope?.querySelector(".source-quote p")?.textContent,
+  quote: scope?.querySelector(".quote-jump > span")?.textContent,
   messages: scope?.querySelectorAll(".message-node").length,
   scrolled: scroll?.scrollTop > 0,
   threadRect: scope?.getBoundingClientRect().toJSON(),
@@ -943,13 +1255,62 @@ return {width:innerWidth, edition: saved?.contentVersion, section: loc?.start?.s
       reader_chrome keyboard
       webdriver_click_element 'button[aria-label="进度"]' || die 'could not open reading progress'
       webdriver_click_element 'button[aria-label="下一页"]' || die 'could not exercise the same-chapter wrong-page control'
-      wait_for_script "$reader_position_script" \
+      before_quote=$(wait_for_script "$reader_position_script" \
         "($valid_reader_position) and .locator.start.section == \"$section\" and .page == $(jq '.page + 1' <<<"$restored")" \
-        'wrong-page control did not move one page within the original chapter' >/dev/null
+        'wrong-page control did not move one page within the original chapter')
       wait_for_script "$reader_highlight_script" '.matches == 1 and .rectCount > 0 and (.visible | not)' \
         'the same-chapter wrong page did not leave the registered original text off-page' "$note_args" >/dev/null
       webdriver_click_element 'button[aria-label="关闭阅读进度"]' || die 'could not close reading progress'
       wrong_page_rejected=true
+      execute_sync 'document.querySelector(".reader-shell").focus(); return true;' >/dev/null
+      webdriver_key n || die 'could not open notes from the wrong page'
+      wait_for_script 'return {count:document.querySelectorAll(".pane-b .note-index-row").length};' \
+        '.count == 1' 'original conversation was not in the notes list' >/dev/null
+      webdriver_click_element '.pane-b .note-index-row' || die 'could not reopen the original conversation from notes'
+      wait_for_script '
+return {quote:document.querySelector(".pane-c .quote-jump span")?.textContent,
+  menus:document.querySelectorAll(".pane-c button[aria-label=更多原文操作]").length};' \
+        ".quote == $quote and .menus == 1" 'saved quote and its separate menu did not appear' >/dev/null
+      # Compact notes hide the page footer; compare the stored locator until the reader is visible again.
+      local same_quote_locator
+      same_quote_locator=$(jq -r '".book == \(.book | @json) and .locator == \(.locator | tojson)"' <<<"$before_quote")
+      wait_for_script "$reader_position_script" "$same_quote_locator" \
+        'opening notes moved away from the wrong-page control' >/dev/null
+      webdriver_click_element '.pane-c button[aria-label="更多原文操作"]' || die 'could not open the quote actions'
+      click_label '[role=menu] [role=menuitem]' '历史快照'
+      wait_for_script '
+const dialog = [...document.querySelectorAll("[role=dialog]")].find(el => el.querySelector(".dialog-heading")?.textContent === "原文历史快照");
+return {snapshot:Boolean(dialog?.querySelector(".snapshot-shadow-host")?.firstElementChild)};' \
+        '.snapshot' 'quote menu did not render the saved history' >/dev/null
+      capture_public_ui authoring-quote-history
+      webdriver_key $'\uE00C' || die 'could not dismiss quote history with Escape'
+      wait_for_script '
+return {menu:document.activeElement?.getAttribute("aria-label") === "更多原文操作",
+  modal:Boolean(document.querySelector("[role=dialog] .snapshot-shadow-host"))};' \
+        '.menu and (.modal | not)' 'closing quote history did not return focus to its trigger' >/dev/null
+      wait_for_script "$reader_position_script" "$same_quote_locator" \
+        'viewing quote history moved the reader' >/dev/null
+      local unsent_quote_reply="$marker-未发送"
+      open_markdown_editor
+      set_text_input '.pane-c .markdown-textarea' "$unsent_quote_reply"
+      webdriver_click_element '.pane-c .quote-jump' || die 'could not click the saved quote'
+      wait_for_script '
+return {closed:!document.querySelector(".pane-c")?.getClientRects().length,
+  focus:document.activeElement === document.querySelector(".reader-shell")};' \
+        '.closed and .focus' 'quote jump did not reveal the compact reader and return its focus' >/dev/null
+      wait_for_script "$reader_highlight_script" "$visible_source_highlight" \
+        'clicking the quote did not return to the visible source text' "$note_args" >/dev/null
+      capture_public_ui authoring-quote-return
+      webdriver_key n || die 'could not resume notes after reading the quoted source'
+      wait_for_script '
+const draft = document.querySelector(".pane-c .markdown-textarea");
+return {restored:draft?.value === arguments[0] && draft.getClientRects().length > 0};' \
+        '.restored' 'quote jump did not preserve the unsent Markdown reply' \
+        "$(jq -cn --arg draft "$unsent_quote_reply" '[$draft]')" >/dev/null
+      webdriver_click_element '.pane-c button[aria-label="关闭笔记工作区"]' || die 'could not close the resumed conversation'
+      wait_for_script "$reader_highlight_script" "$visible_source_highlight" \
+        'closing the resumed conversation hid the original text' "$note_args" >/dev/null
+      say 'saved quote returned from a different page; history restored focus, and notes resumed the draft'
     fi
     viewports=$(jq -cn --argjson prior "$viewports" --argjson requestedWidth "$width" \
       --argjson actualWidth "$(jq .width <<<"$jump")" --argjson page "$(jq .page <<<"$restored")" \
@@ -966,20 +1327,23 @@ return {memory: Boolean(document.querySelector(".memory-shell")), results: docum
     '{fixture:"original EPUB", imagePreview:true, trustedMouseSelection:true, noteSaved:true, replySent:true, reopened:true,
       freshMemoryEmpty:true, selectedPage:$selectedPage, wrongPageRejected:$wrongPageRejected,
       searchHits:2, jumpToSource:true, sameEdition:true, sameSection:true, viewports:$viewports,
-      mediumSingleParagraphReply:true, followUpSent:true}')
+      mediumSingleParagraphReply:true, followUpSent:true, nativeNoteSearchHit:true,
+      compactQuoteReturn:true, quoteHistoryKeptPositionAndFocus:true, compactQuoteDraftResumed:true}')
 }
 
 verify_single_paragraph_reply() {
-  local marker=$1 stress followup
+  local marker=$1 stress followup old_reply
   stress="$marker-单段 $(printf '长内容片段。长内容片段。长内容片段。长内容片段。%.0s' {1..67})"
   followup="$marker-继续发送"
+  old_reply="$marker-朱砂边注"
   open_library "$expected_books"
   set_window_size 1000 760
   nav_tab '记忆'
   set_text_input '.memory-shell input[type=search]' "$marker"
-  wait_for_script 'return {hits: document.querySelectorAll(".hit-row .jump-btn").length};' \
+  wait_for_script 'return {hits: document.querySelectorAll(".hit-row .hit-open").length};' \
     '.hits == 2' 'the single-reply stress case could not find its two saved messages' >/dev/null
-  webdriver_click_element '.hit-row .jump-btn' || die 'could not open the thread for the single-paragraph stress case'
+  webdriver_click_element '.hit-row .hit-open' || die 'could not open the entry for the single-paragraph stress case'
+  webdriver_click_element '.entry-dialog .source-link' || die 'could not open the thread for the single-paragraph stress case'
   reader_ready
   open_markdown_editor
   set_text_input '.pane-c .markdown-textarea' "$stress"
@@ -998,6 +1362,14 @@ return {width: innerWidth, threadWidth: box?.width, threadRight: box?.right,
     "$(jq -cn --arg stress "$stress" '[$stress]')" >/dev/null
   capture_public_ui authoring-single-reply
   open_markdown_editor
+  set_text_input '.pane-c .markdown-textarea' "$old_reply"
+  click_label_or_aria_send '发送'
+  wait_for_script '
+return {saved:[...document.querySelectorAll(".pane-c .msg-content")].some(el => el.textContent === arguments[0]),
+  ready:document.querySelector(".pane-c .composer-card")?.getAttribute("aria-busy") === "false"};' \
+    '.saved and .ready' 'could not save the earlier native reply' \
+    "$(jq -cn --arg text "$old_reply" '[$text]')" >/dev/null
+  open_markdown_editor
   set_text_input '.pane-c .markdown-textarea' "$followup"
   click_label_or_aria_send '发送'
   wait_for_script '
@@ -1005,6 +1377,37 @@ return {sent: [...document.querySelectorAll(".pane-c .msg-content")].some(el => 
     '.sent' 'the user could not send another reply after the long paragraph' \
     "$(jq -cn --arg followup "$followup" '[$followup]')" >/dev/null
   say 'a single long native reply fit the medium conversation and a follow-up was sent'
+  verify_native_notes_search "$old_reply"
+}
+
+verify_native_notes_search() {
+  local old_reply=$1 search='.pane-b input[aria-label="搜索笔记"]'
+  webdriver_click_element '.pane-c button[aria-label="收起对话线程"]' || die 'could not return to notes'
+  wait_for_script 'return {ready:Boolean(document.querySelector(".pane-b input[aria-label=搜索笔记]"))};' \
+    '.ready' 'native notes search did not initialize' >/dev/null
+  set_text_input "$search" '朱砂边注'
+  wait_for_script '
+const rows = [...document.querySelectorAll(".pane-b .search-result")];
+return {matches:rows.map(row => row.querySelector("mark")?.textContent)};' \
+    '.matches == ["朱砂边注"]' 'native search did not find exactly one earlier reply' >/dev/null
+  webdriver_click_element '.pane-b .search-result' || die 'could not open the matched reply'
+  wait_for_script '
+const match = document.querySelector(".pane-c .message-node[data-notes-match]");
+const rect = match?.getBoundingClientRect();
+const frame = match?.closest(".thread-scroll").getBoundingClientRect();
+return {text: match?.querySelector(".msg-content")?.textContent,
+  focus: document.activeElement === match,
+  visible:Boolean(rect && frame && rect.top >= frame.top - 1 && rect.bottom <= frame.bottom + 1)};' \
+    ".text == $(jq -cn --arg text "$old_reply" '$text') and .focus and .visible" \
+    'native search opened a thread without revealing and focusing the specified message' >/dev/null
+  capture_public_ui authoring-note-search-hit
+  webdriver_key $'\uE00C' || die 'could not return to the native note search'
+  wait_for_script '
+return {query:document.querySelector(".pane-b input[aria-label=搜索笔记]")?.value,
+  focused:document.activeElement?.querySelector("mark")?.textContent === "朱砂边注",
+  closed:!document.querySelector(".pane-c")};' \
+    '.query == "朱砂边注" and .focused and .closed' 'native note search lost the query or result focus on return' >/dev/null
+  say 'native notes search landed on the exact earlier reply and restored the result focus'
 }
 
 open_markdown_editor() {

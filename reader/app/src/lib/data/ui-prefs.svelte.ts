@@ -1,3 +1,10 @@
+import {
+  normalizeHighlightColor,
+  normalizeHighlightStrength,
+  type AnnotationHighlightColor,
+  type AnnotationHighlightStrength,
+} from "../engine/annotation-highlight-style.ts";
+
 export type ShelfMobileColumns = 2 | 3 | 4;
 export type ShelfDesktopDensity = "comfortable" | "standard" | "compact";
 export type PageTurnStyle = "slide" | "cover" | "curl" | "scroll";
@@ -11,6 +18,8 @@ export interface UiPreferences {
   readerChromeStyle: ReaderChromeStyle;
   gesturePullBookmark: boolean;
   gestureSwipeUpNotes: boolean;
+  annotationHighlightColor: AnnotationHighlightColor;
+  annotationHighlightStrength: AnnotationHighlightStrength;
 }
 
 const STORAGE_KEY = "atha.ui.prefs.v1";
@@ -23,6 +32,8 @@ const DEFAULTS: UiPreferences = {
   readerChromeStyle: "classic",
   gesturePullBookmark: true,
   gestureSwipeUpNotes: true,
+  annotationHighlightColor: "yellow",
+  annotationHighlightStrength: "soft",
 };
 
 function sanitize(raw: unknown): UiPreferences {
@@ -44,6 +55,8 @@ function sanitize(raw: unknown): UiPreferences {
       : DEFAULTS.readerChromeStyle,
     gesturePullBookmark:
       typeof obj.gesturePullBookmark === "boolean" ? obj.gesturePullBookmark : DEFAULTS.gesturePullBookmark,
+    annotationHighlightColor: normalizeHighlightColor(obj.annotationHighlightColor),
+    annotationHighlightStrength: normalizeHighlightStrength(obj.annotationHighlightStrength),
     gestureSwipeUpNotes:
       typeof obj.gestureSwipeUpNotes === "boolean" ? obj.gestureSwipeUpNotes : DEFAULTS.gestureSwipeUpNotes,
   };
@@ -65,10 +78,26 @@ class UiPrefsStore {
   update(patch: Partial<UiPreferences>): void {
     const next = sanitize({ ...this.state, ...patch });
     this.state = next;
+    this.persist(next);
+  }
+
+  setAnnotationHighlight(patch: Partial<Pick<UiPreferences, "annotationHighlightColor" | "annotationHighlightStrength">>): boolean {
+    const next = sanitize({ ...this.state, ...patch });
+    if (
+      next.annotationHighlightColor === this.state.annotationHighlightColor &&
+      next.annotationHighlightStrength === this.state.annotationHighlightStrength
+    ) return true;
+    if (!this.persist(next)) return false;
+    this.state = next;
+    return true;
+  }
+
+  private persist(next: UiPreferences): boolean {
     try {
       window.localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+      return true;
     } catch {
-      // Ignore quota/storage errors safely
+      return false;
     }
   }
 

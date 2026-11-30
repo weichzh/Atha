@@ -2,16 +2,20 @@ import type { LibraryBook } from "./library";
 import type { ShelfReading } from "./shelf-reading";
 
 // Each option names its default and reversed direction independently of its label.
-export const shelfSorts = [
+export const bookSorts = [
   ["title", "书名", "A–Z", "Z–A"],
   ["author", "作者", "A–Z", "Z–A"],
   ["progress", "进度", "由高到低", "由低到高"],
   ["added", "最近添加", "由新到旧", "由旧到新"],
-  ["favorite", "收藏", "收藏在前", "未收藏在前"],
 ] as const;
+export const shelfSorts = bookSorts;
 export type ShelfSort = (typeof shelfSorts)[number][0];
 export type ShelfOrder = { field: ShelfSort; reversed: boolean };
 export type ShelfLayout = "grid" | "list";
+export const recentReadingSort = ["lastRead", "最近阅读", "由新到旧", "由旧到新"] as const;
+export type ShelfBrowseOrder = { field: ShelfSort | typeof recentReadingSort[0]; reversed: boolean };
+export const shelfRanges = [["all", "全部藏书"], ["favorites", "收藏"]] as const;
+export type ShelfRange = (typeof shelfRanges)[number][0];
 
 export function chooseShelfSort(current: ShelfOrder, field: ShelfSort): ShelfOrder {
   return { field, reversed: current.field === field && !current.reversed };
@@ -57,6 +61,10 @@ export function indexShelf(books: LibraryBook[], reading: ReadonlyMap<string, Sh
 }
 export type ShelfEntry = ReturnType<typeof indexShelf>[number];
 
+export function shelfRangeEntries(entries: ShelfEntry[], range: ShelfRange): ShelfEntry[] {
+  return range === "favorites" ? entries.filter(({ book }) => book.favorite) : entries;
+}
+
 function titleOrder(left: ShelfEntry, right: ShelfEntry): number {
   return shelfLetters.indexOf(left.initial) - shelfLetters.indexOf(right.initial)
     || collator.compare(left.title, right.title);
@@ -74,14 +82,24 @@ function recentOrder(left: ShelfEntry, right: ShelfEntry): number {
 }
 
 export function recentShelf(entries: ShelfEntry[]): ShelfEntry[] {
-  return entries.filter(({ fact }) => fact?.lastReadAt != null || fact?.lastReadDate != null)
+  return entries.filter(hasRead)
     .sort((left, right) => recentOrder(left, right) || stableTitleOrder(left, right)).slice(0, 12);
 }
 
-export function browseShelf(entries: ShelfEntry[], query: string, order: ShelfOrder) {
+function hasRead({ fact }: ShelfEntry): boolean {
+  return fact?.lastReadAt != null || fact?.lastReadDate != null;
+}
+
+export function browseShelf(entries: ShelfEntry[], query: string, order: ShelfBrowseOrder, titleAndAuthorOnly = false) {
   const words = query.trim().normalize("NFKC").toLocaleLowerCase().split(/\s+/u).filter(Boolean);
   const direction = order.reversed ? -1 : 1;
-  return entries.filter((entry) => words.every((word) => entry.searchable.includes(word)))
+  return entries.filter((entry) => {
+    if (!words.length) return true;
+    const searchable = titleAndAuthorOnly
+      ? [entry.book.title, ...entry.book.authors].join("\n").normalize("NFKC").toLocaleLowerCase()
+      : entry.searchable;
+    return words.every((word) => searchable.includes(word));
+  })
     .sort((left, right) => {
       let primary: number;
       switch (order.field) {
@@ -103,7 +121,12 @@ export function browseShelf(entries: ShelfEntry[], query: string, order: ShelfOr
           break;
         }
         case "added": primary = right.book.importedAt - left.book.importedAt; break;
-        case "favorite": primary = Number(Boolean(right.book.favorite)) - Number(Boolean(left.book.favorite)); break;
+        case "lastRead": {
+          const missing = Number(!hasRead(left)) - Number(!hasRead(right));
+          if (missing) return missing;
+          primary = recentOrder(left, right);
+          break;
+        }
       }
       // Reversing a field never reverses its tie-breaks.
       return primary * direction || stableTitleOrder(left, right);

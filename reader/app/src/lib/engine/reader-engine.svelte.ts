@@ -5,6 +5,7 @@ import { createInteraction } from "../../../../web/interaction.mjs";
 import { createLocator } from "../../../../web/locator.mjs";
 import { createMessageStore } from "../../../../web/message-store.mjs";
 import { createNavigation } from "../../../../web/navigation.mjs";
+import { resolveReaderPalette } from "../../../../web/reader-themes.mjs";
 import { createPagination } from "../../../../web/pagination.mjs";
 import { createReaderState, createReadingStatistics } from "../../../../web/reader-state.mjs";
 import { createReadingSession } from "../../../../web/session.mjs";
@@ -15,6 +16,7 @@ import type { ReadingMemoryTarget } from "../../library.ts";
 import type { ConversationView, RichTextInput, SourceAnchorInput, SourceSnapshotInput } from "../../messages.ts";
 import bookReaderCssUrl from "../../styles/book-reader.css?url";
 import bookThemeCssUrl from "../../styles/book-theme.css?url";
+import { ANNOTATION_HIGHLIGHT_CSS } from "./annotation-highlight-style.ts";
 import type PageTurnStage from "../components/PageTurnStage.svelte";
 import { copyAppText } from "../data/desktop-clipboard.ts";
 import { uiPrefs } from "../data/ui-prefs.svelte.ts";
@@ -31,7 +33,8 @@ import type {
   TocEntry,
 } from "../types.ts";
 import { ensureKernelGlobals } from "./kernel-globals.ts";
-import { createReaderPreferences, DEFAULT_APPLICATION_PREFS, DEFAULT_BOOK_PREFS } from "./preferences.ts";
+import { DEFAULT_APPLICATION_PREFS } from "../data/reader-application-preferences.ts";
+import { createReaderPreferences, DEFAULT_BOOK_PREFS } from "./preferences.ts";
 
 export interface ReaderEngineCallbacks {
   getPageTurnStage?: () => Pick<PageTurnStage, "preview" | "commit" | "captureNativeSpread" | "cancel" | "stop"> | undefined;
@@ -165,19 +168,93 @@ function markedTextRectAt(range: Range, x: number, y: number): DOMRect | undefin
 
 function resolveAnchorRange(
   { segments, fullText }: ReturnType<typeof collectTextSegments>,
-  text: string,
+  selectedText: string,
   start: number,
   end: number,
 ): Range | null {
-  if (!text) return null;
-  if (start >= 0 && end <= fullText.length && fullText.slice(start, end) === text) {
-    return offsetRangeToDomRange(segments, start, end);
+  if (!selectedText) return null;
+  const matchAt = (from: number, to: number) => {
+    const text = fullText.slice(from, to);
+    if (text === selectedText) return offsetRangeToDomRange(segments, from, to);
+    // XHTML CR references survive in the live book, but HTML fragment parsing
+    // can turn them into LF in the saved text. Check that projection at the
+    // candidate Range; don't fold other whitespace or shift UTF-16 offsets.
+    if (!text.includes("\r") || text.replaceAll("\r", "\n") !== selectedText) return null;
+    const range = offsetRangeToDomRange(segments, from, to);
+    if (!range) return null;
+    const wrapper = document.createElement("div");
+    wrapper.append(range.cloneContents());
+    return extractPlainTextFromMarkup(wrapper.innerHTML) === selectedText ? range : null;
+  };
+  if (start >= 0 && end <= fullText.length) {
+    const exact = matchAt(start, end);
+    if (exact) return exact;
   }
   // A stale offset may still refer to unique text. Never mark a guess among
   // duplicates: both the painted mark and its click action use this Range.
-  const match = fullText.indexOf(text);
-  return match >= 0 && fullText.indexOf(text, match + 1) === -1
-    ? offsetRangeToDomRange(segments, match, match + text.length) : null;
+  const comparable = selectedText.includes("\n") && !selectedText.includes("\r")
+    ? fullText.replaceAll("\r", "\n") : fullText;
+  let unique: Range | null = null;
+  for (let match = comparable.indexOf(selectedText); match >= 0; match = comparable.indexOf(selectedText, match + 1)) {
+    const range = matchAt(match, match + selectedText.length);
+    if (!range) continue;
+    if (unique) return null;
+    unique = range;
+  }
+  return unique;
+}
+
+function extractPlainTextFromMarkup(fragmentHtml: string): string {
+  const template = document.createElement("template");
+  template.innerHTML = fragmentHtml;
+  return template.content.textContent ?? "";
+}
+
+function renderedAnchorTarget(book: HTMLElement, segments: TextSegment[], range: Range, reader: HTMLElement) {
+  const hasArea = (rect: DOMRect) => rect.width > 0 && rect.height > 0;
+  const fragment = document.createRange();
+  const first = segments.findIndex(({ node }) => node === range.startContainer);
+  for (let i = first; i >= 0 && i < segments.length; i += 1) {
+    const { node, start } = segments[i];
+    const from = i === first ? range.startOffset : 0;
+    const last = node === range.endContainer;
+    const to = last ? range.endOffset : node.length;
+    const parent = node.parentElement;
+    if (parent && getComputedStyle(parent).visibility === "visible") {
+      let transparent = false;
+      for (let element: HTMLElement | SVGElement | null = parent; element; element = element.parentElement) {
+        if (Number(getComputedStyle(element).opacity) === 0) {
+          transparent = true;
+          break;
+        }
+        if (element === book) break;
+      }
+      fragment.setStart(node, from);
+      fragment.setEnd(node, to);
+      if (!transparent && Array.from(fragment.getClientRects()).some(hasArea)) {
+        // Navigate to a rendered glyph from this Range, not the next paragraph
+        // when its leading whitespace or markup has no layout box.
+        const part = node.data.slice(from, to);
+        for (const { 0: glyph, index } of part.matchAll(/\S/gu)) {
+          fragment.setStart(node, from + index);
+          fragment.setEnd(node, from + index + glyph.length);
+          if (Array.from(fragment.getClientRects()).some(hasArea)) {
+            return {
+              offset: start + from + index,
+              isVisible: () => {
+                const viewport = reader.getBoundingClientRect();
+                return Array.from(fragment.getClientRects()).some(rect => hasArea(rect) &&
+                  rect.left < viewport.right && rect.right > viewport.left &&
+                  rect.top < viewport.bottom && rect.bottom > viewport.top);
+              },
+            };
+          }
+        }
+      }
+    }
+    if (last) break;
+  }
+  return null;
 }
 
 const READER_HIGHLIGHTS = ["atha-annotations", "atha-highlights", "atha-active-annotation", "atha-search"] as const;
@@ -274,6 +351,7 @@ export class ReaderEngine {
     streakDays: 0,
   });
   preferences = $state<PreferencesSnapshot>({
+    palette: resolveReaderPalette(DEFAULT_APPLICATION_PREFS),
     application: { ...DEFAULT_APPLICATION_PREFS },
     book: { ...DEFAULT_BOOK_PREFS, styleModules: [] },
     effective: { ...DEFAULT_APPLICATION_PREFS, ...DEFAULT_BOOK_PREFS, styleModules: [] },
@@ -459,6 +537,9 @@ export class ReaderEngine {
 
     const { frame, reader, page, host, bridgeRoot, isBodyVisible, manifestPath, initialJump } = elements;
     this.mountReaderEl = reader;
+    // After a failed memory jump, merely opening/resizing the fallback reader
+    // must not record a new position. Normal saves resume when the user reads.
+    let preserveProgress = Boolean(initialJump);
 
     // Build hidden bridge elements required by pure kernel modules
     const makeEl = <K extends keyof HTMLElementTagNameMap>(tag: K, attrs: Record<string, string> = {}) => {
@@ -552,6 +633,11 @@ export class ReaderEngine {
       },
     });
 
+    // Presentation only: this style stays out of the captured reader stylesheet.
+    const highlightStyle = document.createElement("style");
+    highlightStyle.textContent = ANNOTATION_HIGHLIGHT_CSS;
+    this.content.book.before(highlightStyle);
+
     this.prefController = createReaderPreferences({
       content: this.content,
       reader,
@@ -601,6 +687,7 @@ export class ReaderEngine {
       previous,
       next,
       fontSizeControl,
+      onLayout: this.content.invalidateImageGeometry,
       onPageShown: async (includeNext: boolean, beforeLayoutChange: () => unknown) => {
         return this.content.loadVisible(includeNext, beforeLayoutChange);
       },
@@ -660,7 +747,11 @@ export class ReaderEngine {
         return this.readerState.savePreferences(scope);
       },
       onStable: (active: boolean, reachedEnd: boolean, movedAt: number | null) => {
-        if (this.firstScreenReady) {
+        if (this.firstScreenReady && (!preserveProgress || active)) {
+          if (preserveProgress) {
+            preserveProgress = false;
+            this.readerState.activateShelfReading();
+          }
           (this.readerState?.scheduleProgress as
             | ((a: boolean, b: boolean, c: number | null) => void)
             | undefined)?.(active, reachedEnd, movedAt);
@@ -816,7 +907,7 @@ export class ReaderEngine {
       });
 
       this.captureDomBindings(() => this.navigation.bindControls());
-      this.cleanups.push(this.pagination.bindResize(() => this.navigation.resize()));
+      this.cleanups.push(this.pagination.bindResize(() => this.navigation.resizeFromViewport()));
       this.captureDomBindings(() => this.interaction.bind(), true);
       this.captureDomBindings(() => this.readerState.bind());
       this.captureDomBindings(() => this.statistics!.bind());
@@ -824,6 +915,15 @@ export class ReaderEngine {
 
       await this.readerState.restore(() => this.disposed);
       if (this.disposed) return;
+      const systemTheme = window.matchMedia("(prefers-color-scheme: dark)");
+      const refreshSystemTheme = () => {
+        void this.navigation.refreshSystemTheme().catch(() => {
+          if (!this.disposed) this.showToast("未能随系统调整阅读主题");
+        });
+      };
+      systemTheme.addEventListener("change", refreshSystemTheme);
+      this.cleanups.push(() => systemTheme.removeEventListener("change", refreshSystemTheme));
+      if (this.preferences.palette !== resolveReaderPalette(this.preferences.application)) refreshSystemTheme();
       if (!initialJump) {
         this.readerState.activateShelfReading();
         this.statistics.setStable(true);
@@ -843,15 +943,21 @@ export class ReaderEngine {
               candidate.id === initialJump.rootMessageId &&
               candidate.conversationId === initialJump.conversationId)
           : null;
-        this.initialJumpLocated = Boolean(root && await this.navigation.goTo(root.sourceAnchor.canonicalLocator));
+        this.initialJumpLocated = Boolean(root && await this.jumpToInitialSource(root, reader));
         if (this.disposed) return;
-        this.readerState.activateShelfReading();
+        if (this.initialJumpLocated) {
+          preserveProgress = false;
+          this.readerState.activateShelfReading();
+        } else {
+          this.showToast("未找到原文位置，可返回记忆查看历史快照");
+        }
         this.statistics.setStable(true);
-        if (!this.initialJumpLocated) this.showToast("未找到原文位置，可返回记忆查看历史快照");
       }
 
-      this.readerState.scheduleProgress(false, false, null);
-      this.readerState.flushProgress();
+      if (!preserveProgress) {
+        this.readerState.scheduleProgress(false, false, null);
+        this.readerState.flushProgress();
+      }
 
       this.syncHighlights();
       this.syncSnapshots();
@@ -962,6 +1068,31 @@ export class ReaderEngine {
     this.syncHighlights();
   }
 
+  private async jumpToInitialSource(root: RootNoteItem, reader: HTMLElement): Promise<boolean> {
+    const { canonicalLocator, selectedText } = root.sourceAnchor;
+    let parsed: { start: { section: string; offset: number }; end?: { offset: number } };
+    try {
+      parsed = this.locator.parse(this.session.describe(), canonicalLocator);
+    } catch {
+      return false;
+    }
+    if (!parsed.end || parsed.end.offset <= parsed.start.offset) return false;
+    const { start, end } = parsed;
+    const resolve = (body: HTMLElement) => {
+      const text = collectTextSegments(body);
+      return { segments: text.segments, range: resolveAnchorRange(text, selectedText, start.offset, end.offset) };
+    };
+    return this.navigation.goToSource(start.section, {
+      matchesPreview: (body: HTMLElement) => !this.disposed && Boolean(resolve(body).range),
+      resolveLive: () => {
+        if (this.disposed) return null;
+        const book = this.content.book;
+        const { segments, range } = resolve(book);
+        return range ? renderedAnchorTarget(book, segments, range, reader) : null;
+      },
+    });
+  }
+
   syncHighlights() {
     if (this.disposed || !this.content || !this.session) return;
     let currentSection = "";
@@ -1020,14 +1151,6 @@ export class ReaderEngine {
     this.syncHighlights();
   }
 
-  private extractPlainTextFromMarkup(fragmentHtml: string): string {
-    if (!fragmentHtml) return "";
-    const tpl = document.createElement("template");
-    tpl.innerHTML = fragmentHtml;
-    return tpl.content.textContent ?? "";
-  }
-
-
   private async buildAnchorFromRange(range: Range, fragmentHtml?: string): Promise<SourceAnchorInput> {
     const description = this.session.describe();
     const sectionId = this.session.snapshot().currentSection || description.sections[0].id;
@@ -1043,7 +1166,7 @@ export class ReaderEngine {
       }
     }
     const domSelectedText = fullText.slice(startOffset, endOffset);
-    const markupText = fragmentHtml ? this.extractPlainTextFromMarkup(fragmentHtml) : "";
+    const markupText = fragmentHtml ? extractPlainTextFromMarkup(fragmentHtml) : "";
     const selectedText = markupText.length > 0 ? markupText : domSelectedText;
     const prefixText = fullText.slice(Math.max(0, startOffset - 32), startOffset);
     const suffixText = fullText.slice(endOffset, Math.min(fullText.length, endOffset + 32));
@@ -1336,7 +1459,11 @@ export class ReaderEngine {
 
   async resizeLayout() {
     if (this.disposed || !this.ready) return;
-    await this.navigation.resize();
+    await this.navigation.resizeFromViewport();
+  }
+
+  invalidateViewportLayout() {
+    this.pagination.invalidateViewportLayout();
   }
 
   validateCss(css: string): { valid: boolean; error: string | null } {
@@ -1356,6 +1483,14 @@ export class ReaderEngine {
 
   getEditionId(): string {
     return this.contentVersion;
+  }
+
+  getSectionLabel(sectionId: string): string {
+    const sections = this.session.describe().sections as readonly { id: string; href: string }[];
+    const index = sections.findIndex((section) => section.id === sectionId);
+    if (index < 0) return sectionId;
+    const href = sections[index].href;
+    return this.toc.find((entry) => entry.href.split("#", 1)[0] === href)?.label ?? `第 ${index + 1} 节`;
   }
 
   flushOnExit() {

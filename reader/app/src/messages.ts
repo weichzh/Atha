@@ -112,9 +112,17 @@ export interface MessageSearchHit {
   section: string;
   selectedText: string;
   text: string;
+  target?: MessageSearchTarget;
 }
 
-export type ReadingMemoryFilter = "all" | "annotation" | "conversation";
+export interface MessageSearchTarget {
+  kind: "source" | "message";
+  rootMessageId: string;
+  versionId: string;
+  updatedAt: number;
+}
+
+export type ReadingMemoryFilter = "all" | "source" | "annotation" | "conversation";
 export type ReadingMemorySort = "relevance" | "recent";
 
 export interface ReadingMemoryHit {
@@ -199,8 +207,8 @@ export const messageClient = Object.freeze({
     invoke<{ messageId: string; revisionId: string }>("message_reply", { draft }),
   remove: (messageId: string, expectedRevisionId: string) =>
     invoke<void>("message_delete", { messageId, expectedRevisionId }),
-  search: (editionId: string, text: string, section: string | null = null) =>
-    invoke<MessageSearchHit[]>("message_search", { search: { editionId, text, section } }),
+  search: (editionId: string, text: string, section: string | null = null, matchTargets?: true) =>
+    invoke<MessageSearchHit[]>("message_search", { search: { editionId, text, section }, matchTargets }),
   relationships: (messageId: string) =>
     invoke<{ references: string[]; referencedBy: string[] }>("message_relationships", {
       messageId,
@@ -228,8 +236,8 @@ export const messageClient = Object.freeze({
 });
 
 export const readingMemoryClient = Object.freeze({
-  search: (query: string, filter?: ReadingMemoryFilter, sort?: ReadingMemorySort) =>
-    invoke<ReadingMemoryHit[]>("reading_memory_search", { query, filter, sort }),
+  search: (query: string, filter?: ReadingMemoryFilter, sort?: ReadingMemorySort, editionId?: string) =>
+    invoke<ReadingMemoryHit[]>("reading_memory_search", { query, filter, sort, editionId }),
   sourceCaptures: (rootMessageId: string) =>
     invoke<SourceCaptureView[]>("reading_memory_source_captures", { rootMessageId }),
   snapshotResource: (sourceId: string, sourcePath: string) =>

@@ -22,12 +22,18 @@ pub(crate) async fn reading_memory_search(
     query: String,
     filter: Option<ReadingMemoryFilter>,
     sort: Option<ReadingMemorySort>,
+    edition_id: Option<String>,
 ) -> Result<Vec<ReadingMemoryHit>, String> {
     require_library_window(&window)?;
     let _operation = begin_local_data_operation(&runtime)?;
     runtime
         .messages
-        .reading_memory_search_with(&query, filter.unwrap_or_default(), sort.unwrap_or_default())
+        .reading_memory_search_scoped(
+            &query,
+            filter.unwrap_or_default(),
+            sort.unwrap_or_default(),
+            edition_id.as_deref(),
+        )
         .map_err(message_error("reading-memory-search"))
 }
 
@@ -201,13 +207,16 @@ pub(crate) async fn message_search(
     window: WebviewWindow,
     runtime: State<'_, ReaderRuntime>,
     search: MessageSearch,
+    match_targets: Option<bool>,
 ) -> Result<Vec<MessageSearchHit>, String> {
     require_reader_window(&window)?;
     let _operation = begin_local_data_operation(&runtime)?;
-    runtime
-        .messages
-        .search(search)
-        .map_err(message_error("search"))
+    if match_targets == Some(true) {
+        runtime.messages.search_note_targets(search)
+    } else {
+        runtime.messages.search(search)
+    }
+    .map_err(message_error("search"))
 }
 
 #[tauri::command]

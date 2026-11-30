@@ -35,7 +35,7 @@ async function setToolbar(page, open) {
 async function mode(page, name) {
   await setToolbar(page, true);
   await page.getByRole("button", { name: "排版与主题设置" }).click();
-  await page.getByRole("tab", { name: "本书覆盖" }).click();
+  await page.getByRole("tab", { name: "本书", exact: true }).click();
   const option = page.getByRole("group", { name: "阅读方式" }).getByRole("button", { name, exact: true });
   await option.click();
   await page.waitForFunction((label) => Array.from(document.querySelectorAll(".reader-settings-dialog button"))
@@ -237,7 +237,7 @@ async function verifyFacingPages(browser, base) {
       const gl = canvas.getContext("webgl");
       const program = gl.getParameter(gl.CURRENT_PROGRAM);
       const read = name => gl.getUniform(program, gl.getUniformLocation(program, name));
-      const paper = root.closest(".reader-frame").querySelector(".page").getBoundingClientRect();
+      const paper = root.closest(".region-a").querySelector(".reader-frame .page").getBoundingClientRect();
       const spine = (paper.left + paper.right) / 2 - root.getBoundingClientRect().left;
       return { pinned: Math.abs(read("u_spine") - spine) <= 1, folded: read("u_radius") > 0, back: read("u_incoming") };
     });

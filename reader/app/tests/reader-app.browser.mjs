@@ -4,10 +4,11 @@ import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { preview as startPreview } from "vite";
+import { verifyMemorySourceFilter } from "./memory-source-filter.browser.mjs";
 import { verifyConversationEditor } from "./conversation-editor.browser.mjs";
-import { verifyReadingMemoryJump, verifyReaderWorkspaceNavigation } from "./reader-workspace-navigation.browser.mjs";
+import { verifyReadingMemoryJump, verifyReaderViewportRelayout, verifyReaderWorkspaceNavigation } from "./reader-workspace-navigation.browser.mjs";
 
-import { verifyMemoryPage } from "./memory-page.browser.mjs";
+import { verifyMemoryPage, verifyMemorySnapshotImage } from "./memory-page.browser.mjs";
 
 const require = createRequire(import.meta.url);
 const { chromium } = require("playwright");
@@ -240,7 +241,7 @@ async function verifyShelfToolbarGeometry(pages, previewUrl) {
       await pill.evaluate(el => {
         el.dataset.shelfProbe = "";
         el.addEventListener("transitionrun", event => {
-          if (event.propertyName !== "flex-grow") return;
+          if (event.propertyName !== "width") return;
           requestAnimationFrame(() => {
             el.dataset.shelfProbe = String(el.getBoundingClientRect().width);
           });
@@ -273,8 +274,12 @@ async function verifyShelfToolbarGeometry(pages, previewUrl) {
       await page.screenshot({ path: path.join(screenshotDir, `shelf-toolbar-${width}-select-${layout}.png`), animations: "disabled" });
       const during = await sample();
 
+      await expand.focus();
       await page.keyboard.press("Tab");
-      assert.ok(await focused(expand), "the inert input must not intercept the next Tab");
+      assert.ok(await focused(page.getByRole("button", { name: "全选", exact: true })),
+        "the inert input must not intercept the next Tab");
+      await page.keyboard.press("Shift+Tab");
+      assert.ok(await focused(expand));
       await page.keyboard.press("Space");
       await search.waitFor();
       assert.ok(await focused(search));
@@ -310,7 +315,7 @@ async function verifyShelfSelection(browser, previewUrl) {
   const first = "宋版书刻与江南纸坊考";
   const second = "建筑的现象学与安静空间";
   const third = "海风集：二十四节气散文选";
-  const selectionCount = (page, count) => page.getByRole("toolbar", { name: "批量选择" }).getByText(`已选 ${count} 册`, { exact: true }).waitFor();
+  const selectionCount = (page, count) => page.getByRole("group", { name: "批量选择", exact: true }).getByText(`已选 ${count} 册`, { exact: true }).waitFor();
   const booksAt = (page) => page.evaluate(() => JSON.parse(localStorage.getItem("atha.demo.books.v1")));
 
   try {
@@ -413,7 +418,7 @@ async function verifyShelfSelection(browser, previewUrl) {
     await shelfNav.waitFor();
     await phone.getByRole("searchbox").fill("潮汐");
     await phone.getByRole("button", { name: "选择", exact: true }).tap();
-    const selectionHeader = phone.getByRole("toolbar", { name: "批量选择" });
+    const selectionHeader = phone.getByRole("group", { name: "批量选择", exact: true });
     await phone.getByRole("button", { name: "展开搜索" }).tap();
     assert.equal(await phone.getByRole("searchbox").inputValue(), "潮汐");
     await phone.screenshot({ path: path.join(screenshotDir, "shelf-toolbar-360-search-expanded.png"), animations: "disabled" });
@@ -454,6 +459,13 @@ async function verifyShelfSelection(browser, previewUrl) {
     await phone.screenshot({ path: path.join(screenshotDir, "shelf-toolbar-360-deep.png"), animations: "disabled" });
     await phone.touchscreen.tap(doneBox.x + doneBox.width / 2, doneBox.y + doneBox.height / 2);
     await shelfNav.waitFor();
+    assert.equal(await phone.evaluate(() => window.scrollY), deepScroll);
+    assert.equal((await lastCard.boundingBox()).y, deep.y);
+    assert.ok(await lastCard.evaluate(el => document.activeElement === el));
+    await lastCard.tap();
+    await waitForReaderEntry(phone);
+    assert.equal(await phone.evaluate(() => window.__athaHandleBack()), true);
+    await lastCard.waitFor();
     assert.equal(await phone.evaluate(() => window.scrollY), deepScroll);
     assert.equal((await lastCard.boundingBox()).y, deep.y);
     assert.ok(await lastCard.evaluate(el => document.activeElement === el));
@@ -550,6 +562,46 @@ async function verifyRecentAndShelfLayout(browser, previewUrl) {
   }
 }
 
+async function verifyRootSettingsToolbar(browser, url, evidenceDir) {
+  for (const width of [320, 360, 1440]) {
+    const page = await browser.newPage({ viewport: { width, height: 800 }, reducedMotion: "reduce" });
+    try {
+      await page.goto(url);
+      await page.getByRole("tab", { name: "设置", exact: true }).click();
+      const settings = page.getByRole("region", { name: "设置", exact: true });
+      const title = settings.getByRole("heading", { level: 1, name: "设置" });
+      assert.equal(await title.evaluate(el => getComputedStyle(el).clipPath), "inset(50%)");
+      const index = settings.getByRole("navigation", { name: "设置项目" });
+      const toggle = index.getByRole("button", { name: "搜索设置项" });
+      const group = index.getByRole("heading", { name: "界面与书架" });
+      assert.equal((await toggle.boundingBox()).y, (await group.boundingBox()).y);
+      await assertNoHorizontalOverflow(page, `root-settings-${width}`);
+      await page.screenshot({ path: path.join(evidenceDir, `${width}-root-settings.png`), animations: "disabled" });
+      await toggle.focus();
+      await page.keyboard.press("Enter");
+      const search = settings.getByRole("searchbox", { name: "搜索设置" });
+      assert.ok(await search.evaluate(el => el === document.activeElement));
+      await search.fill("亮度");
+      const entry = index.getByRole("button", { name: /全书默认排版/ });
+      assert.equal(await index.locator("[data-setting]").count(), 1);
+      await entry.click();
+      await settings.getByRole("button", { name: "恢复默认", exact: true }).waitFor();
+      if (width < 900) {
+        await settings.getByRole("heading", { level: 1, name: "全书默认排版" }).waitFor();
+        await page.screenshot({ path: path.join(evidenceDir, `${width}-settings-typography.png`), animations: "disabled" });
+        assert.equal(await page.evaluate(() => window.__athaHandleBack()), true);
+        assert.equal(await search.inputValue(), "亮度");
+        assert.ok(await entry.evaluate(el => el === document.activeElement));
+      }
+      await toggle.click();
+      assert.equal(await search.count(), 0);
+      assert.ok(await toggle.evaluate(el => el === document.activeElement));
+    } finally {
+      await page.close();
+    }
+  }
+}
+
 async function verifySettingsSections(browser, previewUrl) {
   const phone = await browser.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true });
   const index = phone.getByRole("navigation", { name: "设置项目" });
@@ -642,9 +694,9 @@ async function verifySettingsSections(browser, previewUrl) {
     await waitForReaderEntry(phone);
     await phone.keyboard.press("h");
     await phone.getByRole("button", { name: "更多阅读操作" }).click();
-    await phone.getByRole("button", { name: "排版与主题设置" }).click();
+    await phone.getByRole("button", { name: "样式设置", exact: true }).click();
     const readerSettings = phone.getByRole("dialog", { name: "阅读排版设置" });
-    await readerSettings.getByRole("tab", { name: "本书覆盖" }).click();
+    await readerSettings.getByRole("tab", { name: "本书", exact: true }).click();
     assert.equal(await readerSettings.getByRole("button", { name: "覆盖", exact: true }).getAttribute("aria-pressed"), "true");
     assert.equal(await phone.locator(".reader").getAttribute("data-reading-mode"), "paged");
   } finally {
@@ -783,7 +835,7 @@ async function verifyCompactShelfToolbar(browser, previewUrl) {
     const searchBox = await search.boundingBox();
     const importBox = await phone.getByRole("button", { name: "导入", exact: true }).boundingBox();
     assert.ok(Math.abs(searchBox.y + searchBox.height / 2 - importBox.y - importBox.height / 2) < 2);
-    assert.equal(await order.getByRole("button").count(), 5);
+    assert.equal(await order.getByRole("button").count(), 4);
     assert.equal(await order.getByRole("tab").count(), 0);
     await phone.screenshot({ path: path.join(screenshotDir, "shelf-toolbar-360.png"), animations: "disabled" });
 
@@ -797,12 +849,11 @@ async function verifyCompactShelfToolbar(browser, previewUrl) {
     await title.click();
     assert.equal(await cards.first().getAttribute("title"), first);
     const count = await cards.count();
-    const favorite = order.getByRole("button", { name: "收藏", exact: true });
+    const favorite = phone.getByRole("tab", { name: "收藏", exact: true });
     await favorite.tap();
-    assert.equal(await favorite.getAttribute("title"), "收藏在前");
-    await favorite.tap();
-    assert.equal(await favorite.getAttribute("title"), "未收藏在前");
-    assert.equal(await cards.count(), count);
+    assert.equal(await favorite.getAttribute("aria-selected"), "true");
+    assert.ok(await cards.count() > 0 && await cards.count() < count);
+    assert.equal(await title.getAttribute("title"), "A–Z");
     await search.fill("潮汐");
     assert.equal(await cards.count(), 1);
     assert.equal(await phone.evaluate(() => window.__athaHandleBack()), true);
@@ -817,7 +868,8 @@ async function verifyCompactShelfToolbar(browser, previewUrl) {
     await waitForReaderEntry(phone);
     assert.equal(await phone.evaluate(() => window.__athaHandleBack()), true);
     await favorite.waitFor();
-    assert.equal(await favorite.getAttribute("title"), "未收藏在前");
+    assert.equal(await favorite.getAttribute("aria-selected"), "true");
+    assert.equal(await title.getAttribute("title"), "A–Z");
   } finally {
     await phone.close();
   }
@@ -881,7 +933,7 @@ async function verifyReadingMemoryRecent(browser, previewUrl) {
     const ready = page.locator('.memory-hits[aria-busy="false"]');
     const recentTitle = results.getByRole("heading", { name: "最近记忆片段" });
     const notes = results.locator(".hit-note");
-    const recentNotes = ["跨书检索夹具", "仅原文标注"];
+    const recentNotes = ["跨书检索夹具"];
 
     await page.goto(previewUrl);
     await tab.click();
@@ -895,7 +947,7 @@ async function verifyReadingMemoryRecent(browser, previewUrl) {
       window.dispatchEvent(new PageTransitionEvent("pagehide", { persisted: true }));
       window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true }));
     });
-    await notes.nth(1).waitFor();
+    await results.locator(".hit-open").nth(1).waitFor();
     assert.deepEqual(await notes.allTextContents(), recentNotes);
     await page.screenshot({
       path: path.join(screenshotDir, "06-memory-recent-ipc-1100.png"),
@@ -932,14 +984,15 @@ async function verifyDemoShelfEntry(page) {
   const byTitle = await cardIds();
   assert.ok(byTitle.length > 1);
 
-  const sort = page.getByRole("group", { name: "书架排序" });
-  const favorite = sort.getByRole("button", { name: "收藏", exact: true });
-  for (let i = 0; i < 2; i++) {
-    await favorite.click();
-    assert.equal(await favorite.getAttribute("aria-pressed"), "true");
-    assert.deepEqual((await cardIds()).sort(), [...byTitle].sort(), "收藏排序不隐藏任何藏书");
-  }
-  await sort.getByRole("button", { name: "书名", exact: true }).click();
+  const ranges = page.getByRole("tablist", { name: "藏书范围" });
+  const favorite = ranges.getByRole("tab", { name: "收藏", exact: true });
+  const favorites = await page.evaluate(() => JSON.parse(localStorage.getItem("atha.demo.books.v1"))
+    .filter((book) => book.favorite).map((book) => book.id));
+  assert.ok(favorites.length > 0 && favorites.length < byTitle.length);
+  await favorite.click();
+  assert.equal(await favorite.getAttribute("aria-selected"), "true");
+  assert.deepEqual(await cardIds(), byTitle.filter((id) => favorites.includes(id)));
+  await ranges.getByRole("tab", { name: "全部藏书" }).click();
   assert.deepEqual(await cardIds(), byTitle);
 
   await page.getByRole("button", { name: "清单列表" }).click();
@@ -955,6 +1008,8 @@ async function verifyDemoShelfEntry(page) {
 async function run() {
   const shelfEntryOnly = process.argv.includes("--shelf-entry");
   const memoryOnly = process.argv.includes("--memory");
+  const rootToolbarsOnly = process.argv.includes("--root-toolbars");
+  const readerWorkspaceOnly = process.argv.includes("--reader-workspace");
   await fs.mkdir(screenshotDir, { recursive: true });
 
   // 1. Verify production dist/index.html has zero inline scripts (CSP compliance)
@@ -978,16 +1033,35 @@ async function run() {
       args: ["--no-sandbox", "--disable-gpu"],
     });
 
-    if (memoryOnly) {
+    if (process.argv.includes("--settings-sections")) {
+      await verifySettingsSections(browser, previewUrl);
+      console.log("Application settings sections, Back, and scoped reader controls passed.");
+      return;
+    }
+
+    if (memoryOnly || rootToolbarsOnly) {
+      const evidenceDir = path.join(repoRoot, rootToolbarsOnly
+        ? "artifacts/local/root-memory-settings-toolbars"
+        : "artifacts/local/memory-page-selection-search");
+      await verifyMemorySourceFilter(browser, previewUrl, evidenceDir);
       await verifyReadingMemoryRecent(browser, previewUrl);
-      await verifyMemoryPage(browser, previewUrl, path.join(repoRoot, "artifacts/local/memory-page-selection-search"));
+      await verifyMemoryPage(browser, previewUrl, evidenceDir);
+      if (rootToolbarsOnly) await verifyRootSettingsToolbar(browser, previewUrl, evidenceDir);
       await verifyReadingMemoryJump(browser, previewUrl);
       console.log("Memory page: query, selection, clipboard, snapshots, geometry, IME and original passage passed");
       return;
     }
 
+    if (readerWorkspaceOnly) {
+      await verifyReaderViewportRelayout(browser, previewUrl);
+      await verifyReaderWorkspaceNavigation(browser, previewUrl);
+      console.log("Reader workspace: viewport relayout and original-passage navigation passed");
+      return;
+    }
+
     if (!shelfEntryOnly) {
       await verifyReadingMemoryRecent(browser, previewUrl);
+      await verifyReaderViewportRelayout(browser, previewUrl);
       await verifyReaderWorkspaceNavigation(browser, previewUrl);
       await verifyConversationEditor(browser, previewUrl, screenshotDir);
     }
@@ -1019,7 +1093,7 @@ async function run() {
       await verifyShelfSelection(browser, previewUrl);
       await verifyRecentAndShelfLayout(browser, previewUrl);
       assert.deepEqual(pageErrors, []);
-      console.log("Demo shelf layout, selection toolbar, bidirectional favorites and recent reading entry passed.");
+      console.log("Demo shelf layout, selection toolbar, favorite range and recent reading entry passed.");
       return;
     }
     await page.waitForTimeout(450);
@@ -1101,16 +1175,16 @@ async function run() {
     // Open C2 Reader Settings Dialog + verify Paper theme + CSS Modules lazy CodeMirror
     await page.getByRole("button", { name: "排版与主题设置" }).click();
     await page.waitForSelector(".reader-settings-dialog");
-    await page.getByRole("radio", { name: "暖纸" }).click();
+    await page.getByRole("radiogroup", { name: "当前书页色调" }).getByRole("radio", { name: "暖纸" }).click();
     await page.waitForTimeout(200);
 
     // Inspect CSS Modules tab (lazy CodeMirror 6)
-    await page.getByRole("tab", { name: "CSS 模块" }).click();
+    await page.getByRole("tab", { name: "CSS", exact: true }).click();
     await page.getByRole("button", { name: "新建模块" }).click();
     await page.waitForSelector(".cm-editor", { timeout: 10000 });
 
     // Switch back to Global Defaults tab for clear screenshot 03
-    await page.getByRole("tab", { name: "全书阅读默认" }).click();
+    await page.getByRole("tab", { name: "默认", exact: true }).click();
     await page.waitForTimeout(250);
     await page.screenshot({
       path: path.join(screenshotDir, "03-reader-chrome-settings-1440.png"),
@@ -1260,7 +1334,7 @@ async function run() {
     await page.waitForSelector(".top-island");
     await page.getByRole("button", { name: "排版与主题设置" }).click();
     await page.waitForSelector(".reader-settings-dialog");
-    await page.getByRole("radio", { name: "夜间" }).click();
+    await page.getByRole("radiogroup", { name: "当前书页色调" }).getByRole("radio", { name: "深色" }).click();
     await page.keyboard.press("Escape");
     await page.waitForTimeout(200);
     await page.mouse.click(340, 460); // hide chrome again so ABC workspace shines cleanly
@@ -1289,7 +1363,8 @@ async function run() {
     assert.ok((await page.locator(".hit-row").count()) >= 1, "Reading Memory search should find seeded hits");
 
     // A real reply saved in the reader is visible on return without retyping the query.
-    await page.getByRole("button", { name: "跳回原书" }).first().click();
+    await page.locator(".hit-open").first().click();
+    await page.getByRole("dialog").getByRole("button", { name: /跳回原书/ }).click();
     await waitForReaderEntry(page);
     await page.waitForSelector(".pane-c");
     const latestReply = "新回复：快照读完不必重搜";
@@ -1365,30 +1440,7 @@ async function run() {
     await memorySearch.fill("快照");
     await page.locator(".memory-shell").getByText(latestReply, { exact: true }).waitFor();
 
-    // Restore an archived inline image from bytes, not from the current book or a remote URL.
-    await page.evaluate(() => {
-      const key = "atha.demo.messages.v1";
-      const store = JSON.parse(localStorage.getItem(key));
-      const bytes = Array.from(atob("R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7"), c => c.charCodeAt(0));
-      for (const entries of Object.values(store.captures)) {
-        for (const capture of entries) {
-          capture.snapshot.fragmentHtml += '<img src="Images/archived.gif" alt="历史图像">';
-          capture.snapshot.resources.push({
-            path: "Images/archived.gif", mediaType: "image/gif", contentHash: "a".repeat(64),
-            bytes, byteLength: bytes.length,
-          });
-        }
-      }
-      localStorage.setItem(key, JSON.stringify(store));
-    });
-    await page.getByRole("button", { name: "历史快照" }).first().click();
-    const archivedImage = page.locator(".snapshot-shadow-host img[alt='历史图像']").first();
-    await archivedImage.waitFor();
-    assert.ok(await archivedImage.evaluate(async (image) => {
-      await image.decode();
-      return image.naturalWidth === 1 && image.src.startsWith("blob:");
-    }));
-    await page.getByRole("button", { name: "关闭快照" }).click();
+    await verifyMemorySnapshotImage(page);
 
     // 9. App Settings (07-settings-light-1440.png)
     await page.getByRole("tab", { name: "设置" }).click();
@@ -1459,7 +1511,7 @@ async function run() {
     await page.keyboard.press("h");
     await page.waitForSelector(".top-island");
     await page.getByRole("button", { name: "排版与主题设置" }).click();
-    await page.getByRole("radio", { name: "暖纸" }).click();
+    await page.getByRole("radiogroup", { name: "当前书页色调" }).getByRole("radio", { name: "暖纸" }).click();
     await page.keyboard.press("Escape");
     await page.keyboard.press("Escape");
     await page.waitForTimeout(200);

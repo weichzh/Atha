@@ -259,8 +259,94 @@ impl MessageStore {
                     section: row.get(2)?,
                     selected_text: row.get(3)?,
                     text: row.get(4)?,
+                    target: None,
                 })
             })
+            .map_err(|_| MessageError::Database)?
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|_| MessageError::Database)
+    }
+
+    /// Book notes navigate to matching bodies and root quotations, not to inherited FTS rows.
+    pub fn search_note_targets(
+        &self,
+        search: MessageSearch,
+    ) -> Result<Vec<MessageSearchHit>, MessageError> {
+        let edition = decode_hex::<32>(&search.edition_id)?;
+        let text = validate_search_text(&search.text)?;
+        let section = search.section.as_deref();
+        if section.is_some_and(|value| value.is_empty() || value.len() > 256) {
+            return Err(MessageError::InvalidInput);
+        }
+        let (body_match, source_match, term) = if text.chars().count() < 3 {
+            (
+                "plain_text LIKE ?1 ESCAPE '\\'",
+                "selected_text LIKE ?1 ESCAPE '\\'",
+                format!("%{}%", escape_like(text)),
+            )
+        } else {
+            (
+                "plain_text MATCH ?1",
+                "selected_text MATCH ?1",
+                format!("\"{}\"", text.replace('"', "\"\"")),
+            )
+        };
+        let connection = self.connect()?;
+        let sql = format!(
+            "WITH hits AS (
+                SELECT unhex(message_id) AS id, 0 AS is_source
+                FROM message_search
+                WHERE edition_id = ?2 AND (?3 IS NULL OR section_id = ?3) AND {body_match}
+                UNION ALL
+                SELECT unhex(message_id), 1
+                FROM message_search
+                WHERE edition_id = ?2 AND (?3 IS NULL OR section_id = ?3) AND {source_match}
+             )
+             SELECT lower(hex(m.id)), lower(hex(c.id)), anchor.section_id,
+                    anchor.selected_text, revision.plain_text, hits.is_source,
+                    lower(hex(root.id)),
+                    lower(hex(CASE hits.is_source WHEN 1 THEN anchor.id ELSE revision.id END)),
+                    m.updated_at_ms
+             FROM hits
+             JOIN message m ON m.id = hits.id
+             JOIN message_revision revision
+               ON revision.id = m.current_revision_id AND revision.message_id = m.id
+             JOIN conversation c ON c.id = m.conversation_id AND c.edition_id = ?4
+             JOIN message root ON root.id = c.root_message_id AND root.conversation_id = c.id
+             JOIN source_anchor anchor
+               ON anchor.id = root.current_source_anchor_id AND anchor.message_id = root.id
+             WHERE m.deleted_at_ms IS NULL AND root.deleted_at_ms IS NULL
+               AND (?3 IS NULL OR anchor.section_id = ?3)
+               AND (CASE hits.is_source WHEN 1 THEN m.id = root.id ELSE revision.kind = 'text' END)
+             ORDER BY m.updated_at_ms DESC, m.id, hits.is_source
+             LIMIT 200"
+        );
+        let mut statement = connection
+            .prepare(&sql)
+            .map_err(|_| MessageError::Database)?;
+        statement
+            .query_map(
+                params![term, encode_hex(&edition), section, edition],
+                |row| {
+                    Ok(MessageSearchHit {
+                        message_id: row.get(0)?,
+                        conversation_id: row.get(1)?,
+                        section: row.get(2)?,
+                        selected_text: row.get(3)?,
+                        text: row.get(4)?,
+                        target: Some(MessageSearchTarget {
+                            kind: if row.get::<_, bool>(5)? {
+                                MessageSearchTargetKind::Source
+                            } else {
+                                MessageSearchTargetKind::Message
+                            },
+                            root_message_id: row.get(6)?,
+                            version_id: row.get(7)?,
+                            updated_at: row.get(8)?,
+                        }),
+                    })
+                },
+            )
             .map_err(|_| MessageError::Database)?
             .collect::<Result<Vec<_>, _>>()
             .map_err(|_| MessageError::Database)
@@ -283,6 +369,18 @@ impl MessageStore {
         filter: ReadingMemoryFilter,
         sort: ReadingMemorySort,
     ) -> Result<Vec<ReadingMemoryHit>, MessageError> {
+        self.reading_memory_search_scoped(query, filter, sort, None)
+    }
+
+    pub fn reading_memory_search_scoped(
+        &self,
+        query: &str,
+        filter: ReadingMemoryFilter,
+        sort: ReadingMemorySort,
+        edition_id: Option<&str>,
+    ) -> Result<Vec<ReadingMemoryHit>, MessageError> {
+        let edition = edition_id.map(decode_hex::<32>).transpose()?;
+        let source_projection = filter == ReadingMemoryFilter::Source;
         let (source, predicate, term, relevance_available) = if query.trim().is_empty() {
             ("message m", "", None, false)
         } else {
@@ -292,15 +390,23 @@ impl MessageStore {
             if text.chars().count() < 3 {
                 (
                     source,
-                    "AND (message_search.selected_text LIKE ?1 ESCAPE '\\'
-                       OR message_search.plain_text LIKE ?1 ESCAPE '\\')",
+                    if source_projection {
+                        "AND message_search.selected_text LIKE ?1 ESCAPE '\\'"
+                    } else {
+                        "AND (message_search.selected_text LIKE ?1 ESCAPE '\\'
+                           OR message_search.plain_text LIKE ?1 ESCAPE '\\')"
+                    },
                     Some(format!("%{}%", escape_like(text))),
                     false,
                 )
             } else {
                 (
                     source,
-                    "AND message_search MATCH ?1",
+                    if source_projection {
+                        "AND message_search.selected_text MATCH ?1"
+                    } else {
+                        "AND message_search MATCH ?1"
+                    },
                     Some(format!("\"{}\"", text.replace('"', "\"\""))),
                     true,
                 )
@@ -308,10 +414,16 @@ impl MessageStore {
         };
         let kind = match filter {
             ReadingMemoryFilter::All => "",
+            ReadingMemoryFilter::Source => "AND m.id = root.id",
             ReadingMemoryFilter::Annotation => {
                 "AND m.id = root.id AND revision.kind = 'source-only'"
             }
             ReadingMemoryFilter::Conversation => "AND revision.kind = 'text'",
+        };
+        let body = if source_projection {
+            "''"
+        } else {
+            "revision.plain_text"
         };
         let rank = if relevance_available && sort == ReadingMemorySort::Relevance {
             "rank, "
@@ -321,7 +433,7 @@ impl MessageStore {
         let sql = format!(
             "SELECT lower(hex(m.id)), lower(hex(root.id)), lower(hex(c.id)),
                     lower(hex(e.id)), e.title, e.authors_json, anchor.section_id,
-                    anchor.selected_text, revision.plain_text,
+                    anchor.selected_text, {body},
                     anchor.current_locator_json, m.updated_at_ms
              FROM {source}
              JOIN message_revision revision
@@ -333,6 +445,7 @@ impl MessageStore {
              JOIN source_anchor anchor
                ON anchor.id = root.current_source_anchor_id AND anchor.message_id = root.id
              WHERE m.deleted_at_ms IS NULL AND root.deleted_at_ms IS NULL {predicate} {kind}
+               AND (?2 IS NULL OR c.edition_id = ?2)
              ORDER BY {rank}m.updated_at_ms DESC, m.id
              LIMIT 200"
         );
@@ -341,7 +454,7 @@ impl MessageStore {
             .prepare(&sql)
             .map_err(|_| MessageError::Database)?;
         let rows = statement
-            .query_map(rusqlite::params_from_iter(term), |row| {
+            .query_map(params![term, edition], |row| {
                 Ok((
                     row.get::<_, String>(0)?,
                     row.get::<_, String>(1)?,

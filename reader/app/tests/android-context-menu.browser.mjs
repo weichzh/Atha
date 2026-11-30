@@ -22,8 +22,12 @@ try {
   });
   page.setDefaultTimeout(6000);
   const errors = [];
-  page.on("pageerror", error => errors.push(error.message));
+  page.on("pageerror", error => errors.push(error.stack ?? error.message));
   await page.addInitScript(() => {
+    const books = [{
+      id: "a".repeat(64), title: "右键测试样书", authors: [],
+      prepared: true, hasCover: false, hasCustomCover: false, importedAt: 0,
+    }];
     window.__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener() {} };
     window.__TAURI_INTERNALS__ = {
       metadata: { currentWindow: { label: "main" }, currentWebview: { label: "main" } },
@@ -31,11 +35,10 @@ try {
       unregisterCallback() {},
       async invoke(command) {
         switch (command) {
+          case "list_library_books":
+            return books;
           case "list_library_shelf":
-            return { grouping: { groups: [], members: [] }, books: [{
-              id: "a".repeat(64), title: "右键测试样书", authors: [],
-              prepared: true, hasCover: false, hasCustomCover: false, importedAt: 0,
-            }] };
+            return { grouping: { groups: [], members: [] }, books };
           case "pending_library_book_deletions":
           case "reading_memory_search":
           case "list_local_dictionaries":
@@ -109,9 +112,9 @@ try {
   await page.goto(base);
   const card = page.locator("[data-shelf-area=catalog]").first();
   await card.waitFor();
-  await right("shelf heading", page.getByRole("heading", { name: "书架", exact: true }));
+  await right("shelf toolbar", page.locator(".shelf-header"));
   await right("shelf card (already handled)", card);
-  const batch = page.getByRole("toolbar", { name: "批量选择" });
+  const batch = page.getByRole("group", { name: "批量选择", exact: true });
   await batch.getByText("已选 1 册").waitFor();
   await page.keyboard.press("Escape");
   await batch.waitFor({ state: "hidden" });

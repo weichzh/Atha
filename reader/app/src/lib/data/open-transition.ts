@@ -1,3 +1,4 @@
+import { resolveReaderPalette } from "../../../../web/reader-themes.mjs";
 import { readReaderAppearance } from "../../library.ts";
 
 export interface ReaderLaunchLabel {
@@ -102,12 +103,11 @@ export function captureOpeningCover(trigger?: HTMLElement): OpeningCover | null 
   return { source, art, rect, image: null };
 }
 
-export function readOpeningTheme(): "light" | "paper" | "dark" {
+export function readOpeningTheme() {
   const params = new URLSearchParams(location.search);
-  const { theme } = readReaderAppearance(
+  const appearance = readReaderAppearance(
     params.has("verify") && !params.has("persist") ? null : undefined,
     params.has("state-probe"),
   );
-  if (theme === "paper" || theme === "dark" || theme === "light") return theme;
-  return matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+  return resolveReaderPalette(appearance);
 }

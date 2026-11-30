@@ -339,38 +339,40 @@
     <div class="composer-error" role="alert">{markdownError}</div>
   {/if}
 
-  <div class="composer-pill">
-    <button
-      type="button"
-      class="format-toggle"
-      aria-label="排版工具"
-      aria-controls="message-format-tools"
-      aria-expanded={showFormatBar}
-      disabled={editingLocked}
-      onclick={() => (showFormatBar = !showFormatBar)}
-    >
-      <Type size={19} />
-    </button>
-    <div class="editor-area">
-      {#if mode === "visual" && !hasContent}
-        <span class="composer-placeholder" aria-hidden="true">{placeholder}</span>
-      {/if}
-      <div
-        bind:this={editorEl}
-        class="tiptap-mount"
-        hidden={mode === "markdown"}
-      ></div>
-      {#if mode === "markdown"}
-        <textarea
-          class="markdown-textarea"
-          aria-label="Markdown 源码"
-          readonly={editingLocked}
-          bind:value={markdownSource}
-          oninput={updateHasContent}
-          onkeydown={(event) => handleSubmitKey(event)}
-          placeholder="支持 **粗体**、*斜体*、> 引用、## 标题、[链接](https://...)…"
-        ></textarea>
-      {/if}
+  <div class="composer-line">
+    <div class="composer-pill">
+      <button
+        type="button"
+        class="format-toggle"
+        aria-label="排版工具"
+        aria-controls="message-format-tools"
+        aria-expanded={showFormatBar}
+        disabled={editingLocked}
+        onclick={() => (showFormatBar = !showFormatBar)}
+      >
+        <Type size={19} />
+      </button>
+      <div class="editor-area">
+        {#if mode === "visual" && !hasContent}
+          <span class="composer-placeholder" aria-hidden="true">{placeholder}</span>
+        {/if}
+        <div
+          bind:this={editorEl}
+          class="tiptap-mount"
+          hidden={mode === "markdown"}
+        ></div>
+        {#if mode === "markdown"}
+          <textarea
+            class="markdown-textarea"
+            aria-label="Markdown 源码"
+            readonly={editingLocked}
+            bind:value={markdownSource}
+            oninput={updateHasContent}
+            onkeydown={(event) => handleSubmitKey(event)}
+            placeholder="支持 **粗体**、*斜体*、> 引用、## 标题、[链接](https://...)…"
+          ></textarea>
+        {/if}
+      </div>
     </div>
     <button
       type="button"
@@ -638,14 +640,21 @@
     font-size: 12.5px;
   }
 
+  .composer-line,
   .composer-pill {
     display: flex;
     align-items: flex-end;
+  }
+
+  .composer-line {
     gap: 8px;
-    padding: 4px;
-    border-radius: var(--radius-lg);
-    background: var(--bg-surface);
-    box-shadow: var(--shadow-sm);
+  }
+
+  .composer-pill {
+    flex: 1;
+    min-inline-size: 0;
+    border-radius: var(--radius-md);
+    background: var(--bg-well);
   }
 
   .composer-pill:focus-within { background: var(--bg-well-hover); }
@@ -669,7 +678,6 @@
     width: 44px;
     height: 44px;
     border-radius: var(--radius-pill);
-    background: var(--bg-well);
     color: var(--ink-secondary);
   }
 
@@ -680,6 +688,10 @@
   .format-toggle[aria-expanded="true"] {
     background: var(--accent-soft);
     color: var(--accent);
+  }
+
+  .send-btn {
+    background: var(--bg-well);
   }
 
   .send-btn:not(:disabled) {
@@ -694,9 +706,11 @@
   .editor-area {
     position: relative;
     flex: 1;
-    min-width: 0;
-    max-height: min(8.5rem, 24dvh);
+    min-inline-size: 0;
+    max-block-size: min(8.5rem, 24dvh);
+    padding-inline-end: 10px;
     overflow: auto;
+    overscroll-behavior: contain;
     font-size: 14px;
     line-height: 1.6;
     overflow-wrap: anywhere;
@@ -715,7 +729,7 @@
   }
 
   .expanded .editor-area {
-    max-height: min(17rem, 38dvh);
+    max-block-size: min(17rem, 38dvh);
   }
 
   .expanded .editor-area :global(.ProseMirror),

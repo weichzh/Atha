@@ -40,6 +40,17 @@
   --book-table-stripe: rgba(255, 252, 246, 0.04);
 }
 
+/* These ink values travel with a SourceSnapshot, without depending on the app shell. */
+.book[data-theme-palette="warm-dark"] {
+  --book-fg: #eadbc6;
+  --book-muted: #c1ac95;
+}
+
+/* Snapshot replay is the only case that needs its own sheet behind this ink. */
+.book[data-theme-palette="warm-dark"][data-theme-tone="dark"] {
+  background: #2b221c;
+}
+
 /* Older WebViews accept Highlight ranges but can resolve var() in these
    pseudo-elements to transparent. Match the theme on the originating text's
    element and use literal colors so native painting can still do the work. */

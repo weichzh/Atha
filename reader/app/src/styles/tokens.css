@@ -22,6 +22,16 @@
   --reader-canvas-light: #FAF9F5;
   --reader-canvas-paper: #F4EFE4;
   --reader-canvas-dark: #141413;
+  --reader-canvas-warm-dark: #2b221c;
+  --reader-ink-light: #1a1916;
+  --reader-ink-paper: #26211a;
+  --reader-ink-dark: #e8e3d9;
+  --reader-ink-warm-dark: #eadbc6;
+  --reader-warm-surface: #332820;
+  --reader-warm-raised: #403127;
+  --reader-warm-glass: rgb(51 40 32 / 88%);
+  --reader-warm-glass-strong: rgb(57 44 35 / 96%);
+  --reader-warm-quote: #3b2e24;
 
   --radius-xs: 8px;
   --radius-sm: 12px;
@@ -30,7 +40,11 @@
   --radius-xl: 28px;
   --radius-pill: 9999px;
 
-  /* Light canvas: Warm Alabaster */
+}
+
+/* Both shells start from the light tokens. A light book in a dark app keeps light controls. */
+:root,
+.reader-root[data-reader-tone="light"] {
   --bg-canvas: #F7F6F2;
   --bg-surface: #FFFFFF;
   --bg-elevated: #FBFBF8;
@@ -44,7 +58,7 @@
   --bg-selection-pill: rgba(28, 26, 23, 0.92);
   --ink-selection-pill: #FAF8F3;
 
-  --ink-primary: #1A1916;
+  --ink-primary: var(--reader-ink-light);
   --ink-secondary: #5C5850;
   --ink-muted: #6C665C;
 
@@ -72,10 +86,21 @@
   --shadow-popover: 0 10px 28px rgba(26, 25, 22, 0.09), 0 24px 60px -12px rgba(26, 25, 22, 0.16);
   --shadow-book: 0 2px 4px rgba(26, 25, 22, 0.06), 0 10px 22px -4px rgba(26, 25, 22, 0.13), 0 22px 40px -14px rgba(26, 25, 22, 0.08);
   --shadow-book-hover: 0 4px 8px rgba(26, 25, 22, 0.08), 0 16px 32px -4px rgba(26, 25, 22, 0.18), 0 28px 50px -14px rgba(26, 25, 22, 0.12);
+  --shelf-cover-contact-ink: rgba(26, 25, 22, 0.30);
+  --shelf-cover-cast-ink: rgba(26, 25, 22, 0.19);
 
   --quote-tint: #F4EFE4;
 }
 
+.reader-root[data-reader-tone="dark"] {
+  color-scheme: dark;
+}
+
+.reader-root[data-reader-tone="light"] {
+  color-scheme: light;
+}
+
+.reader-root[data-reader-tone="dark"],
 :root[data-app-theme="dark"] {
   --bg-canvas: #111110;
   --bg-surface: #1B1A18;
@@ -118,6 +143,8 @@
   --shadow-popover: 0 12px 36px rgba(0, 0, 0, 0.48), 0 28px 68px -12px rgba(0, 0, 0, 0.56);
   --shadow-book: 0 3px 6px rgba(0, 0, 0, 0.32), 0 14px 28px -6px rgba(0, 0, 0, 0.48);
   --shadow-book-hover: 0 6px 12px rgba(0, 0, 0, 0.38), 0 22px 42px -6px rgba(0, 0, 0, 0.58);
+  --shelf-cover-contact-ink: rgba(0, 0, 0, 0.67);
+  --shelf-cover-cast-ink: rgba(0, 0, 0, 0.50);
 
   --quote-tint: #23201B;
 }
@@ -149,7 +176,7 @@
 }
 
 /* Reading chrome follows the book theme; portalled app panels follow app appearance. */
-[data-reader-theme="dark"] {
+[data-reader-tone="dark"] {
   --focus-fill: #405865;
   --focus-cue: #cbdfe9;
   --focus-cue-ink: #203747;

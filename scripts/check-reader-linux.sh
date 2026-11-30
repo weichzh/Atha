@@ -36,9 +36,12 @@ usage() {
     '  settings       Initial library commands and application settings.' \
     '  dictionary     Private dictionary compatibility and native selection lookup.' \
     '  workspace      Native navigation, CSP, facing pages and reader chrome.' \
+    '  themes         Day/night defaults, manual switching, and reopen in the reader.' \
     '  memory         Seeded reading memory, history and return to search results.' \
     '  source-return  Author an EPUB note and resolve its exact visible source.' \
     '  clipboard      Trusted Linux X11 selection copy in a private Xvfb session.' \
+    '  highlights     Styled existing annotation, reopen, and same visible source.' \
+    '  translation   Open and dismiss the selection translation panel without moving the source.' \
     '  gestures       Public fixture: pagination, previous boundary and mouse motion.' \
     '  formula        Private EPUB: formula loading, pagination and mouse motion.' \
     '  association    Cold and repeated multi-file launch, followed by plain launch.' \
@@ -80,7 +83,7 @@ select_scenario() {
 
 while (($#)); do
   case "$1" in
-    shelf|library|settings|dictionary|workspace|memory|source-return|clipboard|gestures|formula|association)
+    shelf|library|settings|dictionary|workspace|themes|memory|source-return|clipboard|highlights|translation|gestures|formula|association)
       select_scenario "$1"; shift ;;
     --shelf) select_scenario shelf; shift ;;
     --association-launch) select_scenario association; shift ;;
@@ -153,7 +156,7 @@ fi
 
 dependencies=(base64 curl jq sha256sum ss systemctl systemd-run WebKitWebDriver)
 case "$scenario" in
-  source-return) dependencies+=(python3) ;;
+  source-return|highlights|translation) dependencies+=(python3) ;;
   clipboard) dependencies+=(python3 xvfb-run xauth Xvfb xclip timeout cmp) ;;
 esac
 for command in "${dependencies[@]}"; do
@@ -725,14 +728,20 @@ return { titles: [...document.querySelectorAll(".shelf-catalog [data-shelf-open]
   wait_for_script '
 return {saved: document.querySelector(".toast-banner")?.textContent === "已收藏 1 册"};' \
     '.saved' 'the favorite did not save' >/dev/null
-  choose_shelf_sort '收藏'
+  choose_shelf_range '收藏'
   wait_for_script '
 return {titles: [...document.querySelectorAll(".shelf-catalog [data-shelf-open]")].map(book => book.title)};' \
-    '.titles == ["ShelfCheckSecond","Atha FB2 Gate"]' 'favorite sort did not retain both books' >/dev/null
-  choose_shelf_sort '收藏'
+    '.titles == ["ShelfCheckSecond"]' 'favorite range did not isolate the favorited book' >/dev/null
+  set_shelf_query 'Atha FB2 Gate'
+  wait_for_script '
+return {count: document.querySelectorAll(".shelf-catalog [data-shelf-open]").length};' \
+    '.count == 0' 'favorite search showed a non-favorite book' >/dev/null
+  choose_shelf_range '全部藏书'
   wait_for_script '
 return {titles: [...document.querySelectorAll(".shelf-catalog [data-shelf-open]")].map(book => book.title)};' \
-    '.titles == ["Atha FB2 Gate","ShelfCheckSecond"]' 'reverse favorite sort did not retain both books' >/dev/null
+    '.titles == ["Atha FB2 Gate"]' 'all books did not retain the search' >/dev/null
+  set_shelf_query ''
+  choose_shelf_sort '最近添加'
   webdriver_click_element 'button[aria-label="清单列表"]' || die 'could not switch to the shelf list'
   choose_shelf_sort '书名'
   choose_shelf_sort '书名'
@@ -800,12 +809,36 @@ return { visible: Boolean(document.querySelector("#reader-back")?.getClientRects
   wait_for_script '
 const result = document.querySelector(".book-list [data-shelf-open]");
 const order = document.querySelector("[aria-label=书架排序] .sort-option[aria-pressed=true]");
-return { visible: Boolean(result?.getClientRects().length), title: result?.title,
+const retry = document.querySelector(".empty-shelf button");
+return { status: retry?.textContent.trim() === "重新加载" ? "fail" : undefined,
+  visible: Boolean(result?.getClientRects().length), title: result?.title,
   query: document.querySelector("main[aria-label=书架] input[type=search]")?.value,
+  range: document.querySelector("[aria-label=藏书范围] [aria-selected=true]")?.textContent.trim(),
   sort: order?.textContent.trim(), direction: order?.title,
+  view: document.querySelector(".shelf-layout-toggle")?.getAttribute("aria-label"),
+  cards: document.querySelectorAll(".shelf-catalog [data-shelf-open]").length,
+  empty: document.querySelector(".empty-shelf")?.textContent.trim(),
+  saved: JSON.parse(sessionStorage.getItem("atha.app.shelf.session.v1") || "null")?.layout,
   focus: document.activeElement === result };' \
-    '.visible == true and .title == "Atha FB2 Gate" and .query == .title and .sort == "书名" and .direction == "Z–A" and .focus == true' \
-    'return did not restore search, sort, list, and focus' >/dev/null
+    '.visible == true and .title == "Atha FB2 Gate" and .query == .title and .range == "全部藏书" and .sort == "书名" and .direction == "Z–A" and .focus == true' \
+    'return did not restore range, search, sort, list, and focus' >/dev/null
+
+  set_shelf_query 'ShelfCheckSecond'
+  choose_shelf_range '收藏'
+  webdriver_click_element "$control" || die 'could not open the searched favorite'
+  reader_ready
+  reader_back
+  wait_for_script '
+const rows = [...document.querySelectorAll(".book-list [data-shelf-open]")];
+const order = document.querySelector("[aria-label=书架排序] .sort-option[aria-pressed=true]");
+return { titles: rows.map(row => row.title),
+  query: document.querySelector("main[aria-label=书架] input[type=search]")?.value,
+  range: document.querySelector("[aria-label=藏书范围] [aria-selected=true]")?.textContent.trim(),
+  sort: order?.textContent.trim(), direction: order?.title,
+  focus: document.activeElement === rows[0] };' \
+    '.titles == ["ShelfCheckSecond"] and .query == "ShelfCheckSecond" and .range == "收藏" and
+      .sort == "书名" and .direction == "Z–A" and .focus' \
+    'favorite return did not restore range, search, sort, list, and focus' >/dev/null
 }
 
 source "$script_root/lib/reader-linux-ui.sh"
@@ -1313,9 +1346,12 @@ public_boundary_entry=$(jq -er '.sections[1].href' "$public_manifest") ||
 if [[ $scenario == memory || $scenario == workspace ]]; then
   memory_section=$(jq -er '.sections[2].id' "$public_manifest") ||
     die 'public FB2 manifest has no reading memory section'
+  memory_picker=0
+  if [[ $scenario == memory ]]; then memory_picker=1; fi
   ATHA_READING_MEMORY_GATE_ROOT=$library_root \
   ATHA_READING_MEMORY_GATE_EDITION=$public_id \
   ATHA_READING_MEMORY_GATE_SECTION=$memory_section \
+  ATHA_READING_MEMORY_GATE_PICKER=$memory_picker \
     "$fixture_tools/message_reading" seeds_reading_memory_gui_fixture --ignored --exact >&2
 fi
 printf '%s\n' "$public_fixture" 'fb2-gate.fb2' >>"$privacy_file"
@@ -1323,10 +1359,11 @@ printf '%s\n' \
   '公共记忆中的可跳转笔记' '公共记忆中的缺书笔记' \
   '这条最近回应应出现在笔记索引中' '这条回复用于验证消息之间的回应关系' \
   '正文重点' '第二节正文' '缺失原书引用' \
-  '已移出的公共书籍' '公共作者' >>"$privacy_file"
+  '已移出的公共书籍' 'Zebra Shelf Sample' 'Untouched shelf sample for the memory picker.' '公共作者' >>"$privacy_file"
 add_record_privacy_tokens "$public_record"
 
 expected_books=1
+if [[ $scenario == memory ]]; then expected_books=2; fi
 if [[ $scenario == formula ]]; then
   say 'seeding the formula benchmark'
   if ! ATHA_EPUB_GATE_LIBRARY_ROOT=$library_root ATHA_EPUB_GATE_SOURCE=$formula_epub \
@@ -1389,7 +1426,7 @@ details='{}'
 case "$scenario" in
   shelf)
     verify_current_shelf
-    details='{"gate":"shelf","import":"pass","favoriteSortBothWays":"pass","listSort":"pass","search":"pass","openFirstScreen":"pass","returnState":"pass","returnFocus":"pass"}'
+    details='{"gate":"shelf","import":"pass","favoriteRange":"pass","listSort":"pass","search":"pass","openFirstScreen":"pass","returnState":"pass","returnFocus":"pass","favoriteReturnState":"pass"}'
     ;;
   library)
     verify_library_entry
@@ -1411,7 +1448,8 @@ case "$scenario" in
       set_window_size "$width" 760
       verify_library_settings
     done
-    details='{"librarySettings":"pass","initialCommands":"pass"}'
+    verify_typography_reader_roundtrip
+    details='{"librarySettings":"pass","initialCommands":"pass","typographyReaderRoundtrip":"pass"}'
     ;;
   dictionary)
     verify_dictionary_gate
@@ -1429,12 +1467,16 @@ case "$scenario" in
     details=$(jq -cn --argjson navigation "$interface_navigation" --argjson workspace "$desktop_workspace_evidence" \
       '{interfaceNavigation:$navigation,desktopWorkspace:$workspace,readerOriginRejection:true,readerChrome:true}')
     ;;
+  themes)
+    verify_reader_themes
+    details='{"readerThemes":{"dayDefault":"paper","nightDefault":"warm-dark","manualAndReopen":"pass"}}'
+    ;;
   memory)
     for width in 360 1000; do
       set_window_size "$width" 760
       verify_reading_memory
     done
-    details='{"readingMemory":"pass","history":"pass","returnToResults":"pass"}'
+    details='{"readingMemory":"pass","sourceFilter":"pass","bookPicker":"pass","sameTitleEditionScope":"pass","history":"pass","returnToResults":"pass"}'
     ;;
   source-return)
     verify_authoring_cycle
@@ -1443,6 +1485,14 @@ case "$scenario" in
   clipboard)
     verify_native_clipboard
     details='{"clipboard":{"trustedMouseSelection":true,"nativeTextMatched":true,"display":"isolated Xvfb"}}'
+    ;;
+  highlights)
+    verify_annotation_highlight_style
+    details=$(jq -cn --argjson evidence "$annotation_highlight_evidence" '{annotationHighlight:$evidence}')
+    ;;
+  translation)
+    verify_selection_translation
+    details='{"translationShell":{"trustedMouseSelection":true,"status":"not-connected","closeButton":true,"escape":true,"positionUnchanged":true}}'
     ;;
   gestures)
     set_window_size 600 760

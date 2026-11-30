@@ -192,6 +192,16 @@
   --library-gold-muted: #c2ab6f;
 }
 
+/* The standalone reader uses the same dark classification for warm dark. */
+:root[data-theme-palette="warm-dark"] {
+  --page-bg: #2b221c;
+  --page-text: #eadbc6;
+  --page-muted: rgb(234 219 198 / 70%);
+  --color-canvas: #2b221c;
+  --color-surface: #332820;
+  --color-raised: #403127;
+}
+
 :root[data-theme="light"] {
   --page-bg: #fdfcf9;
   --page-text: #23211e;

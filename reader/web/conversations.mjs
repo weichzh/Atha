@@ -53,7 +53,7 @@ export function parseSnapshotPresentation(value, prefersDark = false) {
     Array.isArray(parsed) ||
     Object.keys(parsed).some((key) => !SNAPSHOT_PRESENTATION_KEYS.has(key)) ||
     parsed.schema !== 1 ||
-    !["light", "paper", "dark"].includes(parsed.theme) ||
+    !["light", "paper", "dark", "warm-dark"].includes(parsed.theme) ||
     !Number.isInteger(parsed.brightness) ||
     parsed.brightness < 70 ||
     parsed.brightness > 120 ||
@@ -90,13 +90,12 @@ export async function renderSnapshotElement(capture, store, toResourceUrl = reso
     image.setAttribute(attribute, resources.get(image.getAttribute(attribute)));
   }
   const host = document.createElement("div");
-  const themeTone =
-    presentation.theme === "dark" ||
-    (presentation.theme === "system" && matchMedia("(prefers-color-scheme: dark)").matches)
-      ? "dark"
-      : "light";
-  host.dataset.theme = presentation.theme;
+  const warm = presentation.theme === "warm-dark";
+  const theme = warm ? "dark" : presentation.theme;
+  const themeTone = theme === "dark" ? "dark" : "light";
+  host.dataset.theme = theme;
   host.dataset.themeTone = themeTone;
+  if (warm) host.dataset.themePalette = presentation.theme;
   host.style.filter = `brightness(${presentation.brightness / 100})`;
   const shadow = host.attachShadow({ mode: "open" });
   const style = document.createElement("style");
@@ -108,7 +107,8 @@ export async function renderSnapshotElement(capture, store, toResourceUrl = reso
   style.textContent = `${bookCss}\n${capture.snapshot.readerCss.replace(/:root\b/g, ":host")}\n${userCss}`;
   const book = document.createElement("article");
   book.className = "book";
-  book.dataset.theme = presentation.theme;
+  book.dataset.theme = theme;
+  if (warm) book.dataset.themePalette = presentation.theme;
   book.dataset.themeTone = themeTone;
   if (presentation.fontFamily !== "book") book.dataset.fontFamily = presentation.fontFamily;
   book.style.fontSize = `${presentation.fontSize}px`;

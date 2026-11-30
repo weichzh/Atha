@@ -1,4 +1,4 @@
-import { shelfSorts, type ShelfLayout, type ShelfOrder } from "./shelf-browse.ts";
+import { shelfSorts, type ShelfLayout, type ShelfOrder, type ShelfRange } from "./shelf-browse.ts";
 
 const shelfSessionKey = "atha.app.shelf.session.v1";
 export type ShelfOrigin = {
@@ -17,6 +17,7 @@ export type ShelfPosition = {
 };
 export type ShelfSession = {
   query: string;
+  range: ShelfRange;
   scope?: string;
   rootQuery?: string;
   rootScroll?: number;
@@ -49,15 +50,21 @@ function readShelfOrder(value: unknown): ShelfOrder {
 }
 
 export function readShelfSession(): ShelfSession {
-  const fallback = { query: "", sort: readShelfOrder(null), layout: "grid", position: emptyShelfPosition() } satisfies ShelfSession;
+  const fallback = {
+    query: "", range: "all", sort: readShelfOrder(null), layout: "grid", position: emptyShelfPosition(),
+  } satisfies ShelfSession;
   try {
     const saved = JSON.parse(sessionStorage.getItem(shelfSessionKey) ?? "null") as
       (Partial<Omit<ShelfSession, "sort">> & { sort?: unknown }) | null;
     if (!saved) return fallback;
     // Old facet and favorite filters are intentionally ignored and never written back.
+    // The old favorite sort never hid books: neither direction is the new favorite range.
+    const oldFavoriteSort = saved.sort === "favorite"
+      || (saved.sort as { field?: unknown } | null)?.field === "favorite";
     const position = saved.position;
     return {
       query: typeof saved.query === "string" ? saved.query : "",
+      range: !oldFavoriteSort && typeof saved.scope !== "string" && saved.range === "favorites" ? "favorites" : "all",
       ...(typeof saved.scope === "string" && {
         scope: saved.scope,
         rootQuery: typeof saved.rootQuery === "string" ? saved.rootQuery : "",

@@ -287,7 +287,7 @@ const demoMessageClient: MessageClient = {
     saveStore(store);
   },
 
-  async search(editionId: string, text: string, section: string | null = null): Promise<MessageSearchHit[]> {
+  async search(editionId: string, text: string, section: string | null = null, matchTargets?: true): Promise<MessageSearchHit[]> {
     const store = loadStore();
     const q = text.trim().toLocaleLowerCase();
     if (!q) return [];
@@ -297,21 +297,38 @@ const demoMessageClient: MessageClient = {
       const root = conv.messages[0];
       if (!root || root.deleted || !root.source) continue;
       if (section && root.source.section !== section) continue;
+      const context = {
+        conversationId: conv.id,
+        section: root.source.section,
+        selectedText: root.source.selectedText,
+      };
+      if (matchTargets && context.selectedText.toLocaleLowerCase().includes(q)) {
+        hits.push({
+          ...context, messageId: root.id, text: root.text,
+          target: { kind: "source", rootMessageId: root.id, versionId: root.source.id, updatedAt: root.updatedAt },
+        });
+      }
       for (const msg of conv.messages) {
         if (msg.deleted) continue;
-        const haystack = `${root.source.selectedText}\n${msg.text}`.toLocaleLowerCase();
-        if (haystack.includes(q)) {
+        const haystack = matchTargets ? msg.text : `${context.selectedText}\n${msg.text}`;
+        if ((!matchTargets || msg.kind === "text") && haystack.toLocaleLowerCase().includes(q)) {
           hits.push({
+            ...context,
             messageId: msg.id,
-            conversationId: conv.id,
-            section: root.source.section,
-            selectedText: root.source.selectedText,
             text: msg.text,
+            ...(matchTargets && {
+              target: { kind: "message", rootMessageId: root.id, versionId: msg.revisionId, updatedAt: msg.updatedAt },
+            }),
           });
         }
       }
     }
-    return hits;
+    if (!matchTargets) return hits;
+    return hits.sort((a, b) =>
+      b.target!.updatedAt - a.target!.updatedAt ||
+      a.messageId.localeCompare(b.messageId) ||
+      a.target!.kind.localeCompare(b.target!.kind)
+    ).slice(0, 200);
   },
 
   async relationships(messageId: string) {
@@ -448,12 +465,16 @@ const demoMessageClient: MessageClient = {
 };
 
 const demoReadingMemoryClient: ReadingMemoryClient = {
-  async search(query: string, filter?: ReadingMemoryFilter, sort?: ReadingMemorySort): Promise<ReadingMemoryHit[]> {
+  async search(query: string, filter?: ReadingMemoryFilter, sort?: ReadingMemorySort, editionId?: string): Promise<ReadingMemoryHit[]> {
     const store = loadStore();
     const recentQuery = isReadingMemoryRecentQuery(query);
-    const q = recentQuery ? "" : query.trim().toLocaleLowerCase();
+    const sourceProjection = filter === "source";
+    const term = sourceProjection ? query.replace(/^\p{White_Space}+|\p{White_Space}+$/gu, "") : query.trim();
+    if (sourceProjection && Array.from(term).length > 256) throw new Error("invalid-input");
+    const q = recentQuery ? "" : term.toLocaleLowerCase();
     const hits: ReadingMemoryHit[] = [];
     for (const conv of store.conversations) {
+      if (editionId !== undefined && conv.editionId !== editionId) continue;
       const root = conv.messages[0];
       if (!root || root.deleted || !root.source) continue;
       const edition = store.editions[conv.editionId] ?? {
@@ -461,11 +482,13 @@ const demoReadingMemoryClient: ReadingMemoryClient = {
         title: "未知书籍",
         authors: [],
       };
-      for (const msg of conv.messages) {
+      for (const msg of sourceProjection ? [root] : conv.messages) {
         if (msg.deleted) continue;
         if (filter === "annotation" && (msg.id !== root.id || msg.kind !== "source-only")) continue;
         if (filter === "conversation" && msg.kind !== "text") continue;
-        const haystack = `${edition.title}\n${edition.authors.join(" ")}\n${root.source.selectedText}\n${msg.text}`.toLocaleLowerCase();
+        const haystack = (sourceProjection
+          ? root.source.selectedText
+          : `${edition.title}\n${edition.authors.join(" ")}\n${root.source.selectedText}\n${msg.text}`).toLocaleLowerCase();
         if (recentQuery || (q.length > 0 && haystack.includes(q))) {
           hits.push({
             messageId: msg.id,
@@ -476,7 +499,7 @@ const demoReadingMemoryClient: ReadingMemoryClient = {
             authors: edition.authors,
             section: root.source.section,
             selectedText: root.source.selectedText,
-            text: msg.text,
+            text: sourceProjection ? "" : msg.text,
             canonicalLocator: root.source.canonicalLocator,
             updatedAt: msg.updatedAt,
           });
@@ -485,7 +508,7 @@ const demoReadingMemoryClient: ReadingMemoryClient = {
     }
     return hits.sort((a, b) => {
       const byTime = b.updatedAt - a.updatedAt;
-      if (byTime || (!recentQuery && sort !== "recent") || a.messageId === b.messageId) return byTime;
+      if (byTime || (!sourceProjection && !recentQuery && sort !== "recent") || a.messageId === b.messageId) return byTime;
       return a.messageId < b.messageId ? -1 : 1;
     }).slice(0, 200);
   },

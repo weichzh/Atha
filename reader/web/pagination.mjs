@@ -65,6 +65,7 @@ export function createPagination({
   measureViewportHeight = () => innerHeight,
   wantsFacingPages = () => false,
   onPageShown,
+  onLayout = () => {},
   assert,
   fail,
   pageTurn = /** @type {PageTurn | null} */ (null),
@@ -76,6 +77,7 @@ export function createPagination({
   const state = { page: 0, pages: 0, fontSize: 19 };
   const frame = reader.closest(".reader-frame");
   let fontPreviewAnchor = null;
+  let fontPreviewBase = state.fontSize;
   let settleTimer = 0;
   let settleFrame = 0;
   let pageStep = 0;
@@ -87,9 +89,15 @@ export function createPagination({
   const fragmentOffsetCache = new Map();
   const readingScroll = createReadingScrollWitness(() => reader.scrollTop);
   let nativePagedScroll = false;
+  let appliedViewportLayout = null;
+  let viewportRevision = 0;
 
   function isScrolled() {
     return reader.dataset.readingMode === "scroll";
+  }
+
+  function usesFacingPages() {
+    return !isScrolled() && !book.classList.contains("atha-cbz-section") && wantsFacingPages();
   }
 
   function syncScrollPage() {
@@ -414,10 +422,13 @@ export function createPagination({
   }
 
   function layout() {
+    // Section opens and explicit reflows must not inherit a previous resize's result.
+    appliedViewportLayout = null;
     pageTurn?.stop();
     readingScroll.reset();
     offsetCache = null;
     fragmentOffsetCache.clear();
+    onLayout();
     const pixels = readerPixels(state.fontSize);
     book.style.fontSize = `${pixels}px`;
     book.style.setProperty("--atha-display-formula-margin", `${pixels * 0.9}px`);
@@ -428,7 +439,7 @@ export function createPagination({
     reader.style.removeProperty("--reader-scroll-end");
     page.scrollLeft = 0;
     book.style.transform = "none";
-    const spread = !isScrolled() && !book.classList.contains("atha-cbz-section") && wantsFacingPages();
+    const spread = usesFacingPages();
     reader.toggleAttribute("data-reader-spread", spread);
     applyFormulaScale();
     if (isScrolled()) {
@@ -562,9 +573,10 @@ export function createPagination({
     throw new Error("unstable-layout");
   }
 
-  async function relayoutAtOffset(anchor, operationStage, stillMounted = () => true) {
+  async function relayoutAtOffset(anchor, operationStage, stillMounted = () => true, beforeLayout = () => {}) {
     await document.fonts.ready;
     if (!stillMounted()) return false;
+    beforeLayout();
     layout();
     await waitForStableLayout(operationStage);
     if (!stillMounted()) return false;
@@ -692,35 +704,78 @@ export function createPagination({
     }
   }
 
-  async function setFontSize(value, anchor = captureOffset()) {
+  async function setFontSize(value, anchor = captureOffset(), scrollTop = null) {
     state.fontSize = Number(value);
     fontPreviewAnchor = null;
     await document.fonts.ready;
     layout();
     await waitForStableLayout("字号与布局重排");
     assert(
-      await showOffset(anchor, "字号与布局重排"),
+      await showOffset(anchor, "字号与布局重排", scrollTop),
       "locator-offset",
       "字号与布局重排",
     );
+  }
+
+  function viewportLayoutInput() {
+    if (!reader.isConnected) return null;
+    const width = frame.clientWidth;
+    const height = measureViewportHeight();
+    if (!width || !height) return null;
+    // Book CSS can use window media queries or viewport units even in a fixed-width pane.
+    return [
+      width, height, devicePixelRatio, innerWidth, innerHeight,
+      usesFacingPages(), isScrolled(), state.fontSize,
+    ].join(":");
+  }
+
+  function viewportLayoutGeometry() {
+    // Also catch live geometry changes (such as a safe-area shift or newly sized image).
+    // Use layout-space values, independent of the opening camera and page transforms.
+    return `${page.offsetLeft}:${page.offsetTop}:${layoutSignature()}`;
+  }
+
+  function isViewportLayoutCurrent() {
+    return appliedViewportLayout !== null &&
+      appliedViewportLayout.input === viewportLayoutInput() &&
+      appliedViewportLayout.geometry === viewportLayoutGeometry();
+  }
+
+  function invalidateViewportLayout() {
+    appliedViewportLayout = null;
+    // A resize already waiting for fonts or images must not restore this baseline.
+    viewportRevision += 1;
   }
 
   async function resizeViewport(anchor) {
     // A pane relayout can still be awaiting stable frames when the reader closes.
     // Its anchor belongs to the detached book, not the next document.
     const stillMounted = () => reader.isConnected;
-    if (!stillMounted() || !frame.clientWidth || !measureViewportHeight()) return false;
+    const input = viewportLayoutInput();
+    if (input === null) return false;
+    const revision = viewportRevision;
+    let sameInput = true;
+    // The frame can move while fonts or visible resources settle.
+    const checkInput = () => { sameInput &&= input === viewportLayoutInput(); };
     syncViewportDeviceSize();
-    if (!(await relayoutAtOffset(anchor, "窗口尺寸重排", stillMounted))) return false;
+    if (!(await relayoutAtOffset(anchor, "窗口尺寸重排", stillMounted, checkInput))) return false;
+    const geometry = viewportLayoutGeometry();
     const { layoutChanged } = await onPageShown(true, () => ({
       offset: anchor,
       pageIndex: state.page,
       scrollTop: reader.scrollTop,
     }));
     if (!stillMounted()) return false;
-    if (!layoutChanged) return true;
-    await waitForStableLayout("窗口尺寸重排");
-    return relayoutAtOffset(anchor, "窗口尺寸重排", stillMounted);
+    if (layoutChanged) {
+      await waitForStableLayout("窗口尺寸重排");
+      if (!(await relayoutAtOffset(anchor, "窗口尺寸重排", stillMounted, checkInput))) return false;
+    }
+    checkInput();
+    const finalGeometry = viewportLayoutGeometry();
+    if (sameInput && revision === viewportRevision && (layoutChanged || geometry === finalGeometry)) {
+      appliedViewportLayout = { input, geometry: finalGeometry };
+    }
+    return true;
   }
 
   async function verifySizes() {
@@ -764,9 +819,12 @@ export function createPagination({
     return true;
   }
 
-  async function showOffset(offset, operationStage) {
+  async function showOffset(offset, operationStage, scrollTop = null) {
     if (isScrolled()) {
-      if (!restoreScrollOffset(offset)) return false;
+      if (scrollTop !== null) {
+        readingScroll.reset();
+        reader.scrollTop = scrollTop;
+      } else if (!restoreScrollOffset(offset)) return false;
       await nextFrame();
       syncScrollPage();
       updatePosition();
@@ -866,12 +924,18 @@ export function createPagination({
   }
 
   function previewFontSize(value) {
-    if (fontPreviewAnchor === null) fontPreviewAnchor = captureOffset();
-    state.fontSize = Number(value);
+    const fontSize = Number(value);
+    if (fontSize === state.fontSize) return;
+    if (fontPreviewAnchor === null) {
+      fontPreviewAnchor = captureOffset();
+      fontPreviewBase = state.fontSize;
+    }
+    state.fontSize = fontSize;
     layout();
     const target = pageForOffset(fontPreviewAnchor);
     state.page = target.page;
     showPage();
+    if (fontSize === fontPreviewBase) fontPreviewAnchor = null;
   }
 
   function applySwipe(deltaX) {
@@ -944,6 +1008,11 @@ export function createPagination({
     fontSizeControl.addEventListener("change", () => {
       if (fontFrame) cancelAnimationFrame(fontFrame);
       fontFrame = 0;
+      // Returning to the committed value may cancel the last preview frame.
+      // Restore the live size before submitting an otherwise equivalent write.
+      if (fontPreviewAnchor !== null && Number(fontSizeControl.value) === fontPreviewBase) {
+        previewFontSize(fontSizeControl.value);
+      }
       run(() => onFontSize(fontSizeControl.value));
     });
     fontSizeControl.addEventListener("input", () => {
@@ -1025,8 +1094,10 @@ export function createPagination({
     finishSwipe,
     hasOffset,
     initialize,
+    invalidateViewportLayout,
     isOffsetVisible,
     isScrolled,
+    isViewportLayoutCurrent,
     noteReadingScroll: readingScroll.noteInput,
     takeReadingScroll: readingScroll.take,
     move,

@@ -444,6 +444,24 @@ button:disabled {
   }
 }
 
-[data-opening-theme="light"] { --opening-canvas: var(--reader-canvas-light); }
-[data-opening-theme="paper"] { --opening-canvas: var(--reader-canvas-paper); }
-[data-opening-theme="dark"] { --opening-canvas: var(--reader-canvas-dark); }
+[data-opening-theme="light"] {
+  --opening-canvas: var(--reader-canvas-light);
+  --opening-ink: var(--reader-ink-light);
+}
+[data-opening-theme="paper"] {
+  --opening-canvas: var(--reader-canvas-paper);
+  --opening-ink: var(--reader-ink-paper);
+}
+[data-opening-theme="dark"] {
+  --opening-canvas: var(--reader-canvas-dark);
+  --opening-ink: var(--reader-ink-dark);
+}
+[data-opening-theme="warm-dark"] {
+  --opening-canvas: var(--reader-canvas-warm-dark);
+  --opening-ink: var(--reader-ink-warm-dark);
+}
+:root[data-opening-theme],
+:root[data-opening-theme] body {
+  background: var(--opening-canvas);
+  color: var(--opening-ink);
+}

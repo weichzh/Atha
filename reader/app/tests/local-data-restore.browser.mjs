@@ -26,10 +26,15 @@ function installRestoreFixture(mode) {
     set("trace", "[]");
     rawSet.call(localStorage, key, makeProgress(7));
   }
+  let busyRecoveryReads = 0;
   window.restoreProbe = {
     trace: () => JSON.parse(get("trace")),
     writeAsLegacy: () => rawSet.call(localStorage, key, makeProgress(29)),
     phase: () => get("phase"),
+    returnFromReader(busyReads) {
+      busyRecoveryReads = busyReads;
+      window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true }));
+    },
   };
   Storage.prototype.setItem = function (name, value) {
     if (this === localStorage && name === key) {
@@ -81,6 +86,11 @@ function installRestoreFixture(mode) {
           return;
         }
         case "pending_local_data_restore": {
+          if (busyRecoveryReads !== 0) {
+            if (busyRecoveryReads > 0) busyRecoveryReads--;
+            trace("recover-busy");
+            throw "local-data-busy";
+          }
           if (get("phase") === "prepared") {
             trace("recover-prepared");
             set("phase", "rollback");
@@ -170,14 +180,43 @@ async function run(browser, url, mode) {
   }
 }
 
+async function verifyRecoveryContention(browser, url) {
+  const page = await browser.newPage({ reducedMotion: "reduce" });
+  page.setDefaultTimeout(4000);
+  try {
+    await page.addInitScript(installRestoreFixture, "success");
+    await page.goto(url);
+    await group(page, "A").waitFor();
+    await page.evaluate(() => window.restoreProbe.returnFromReader(2));
+    await page.waitForFunction(() => window.restoreProbe.trace().length >= 4);
+    assert.deepEqual(await traces(page), ["shelf:A:7", "recover-busy", "recover-busy", "shelf:A:7"]);
+    await group(page, "A").waitFor();
+
+    await page.evaluate(() => window.restoreProbe.returnFromReader(-1));
+    await page.getByText("未能读取本地书架，请检查资料目录状态后重试。").waitFor();
+    const unavailable = (await traces(page)).slice(4);
+    assert.equal(unavailable.length, 4);
+    assert.ok(unavailable.every(event => event === "recover-busy"),
+      "a recovery lock that stays busy must not expose the shelf");
+    assert.equal(await group(page, "A").count(), 0);
+  } finally {
+    await page.close();
+  }
+}
+
 const appRoot = fileURLToPath(new URL("../", import.meta.url));
 const server = await preview({ root: appRoot, preview: { host: "127.0.0.1", port: 0, strictPort: true } });
 let browser;
 try {
   browser = await chromium.launch();
   const url = `http://127.0.0.1:${server.httpServer.address().port}/`;
-  for (const mode of ["success", "commit-fails", "write-fails", "prepared-reload", "finish-fails"]) {
-    await run(browser, url, mode);
+  if (process.argv.includes("--contention")) {
+    await verifyRecoveryContention(browser, url);
+    console.log("local-data restore: transient and persistent lock contention passed");
+  } else {
+    for (const mode of ["success", "commit-fails", "write-fails", "prepared-reload", "finish-fails"]) {
+      await run(browser, url, mode);
+    }
   }
 } finally {
   await browser?.close();

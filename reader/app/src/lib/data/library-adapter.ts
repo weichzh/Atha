@@ -354,6 +354,7 @@ export function applyAppThemeToDocument(theme: AppTheme): void {
         ? "dark"
         : "light"
       : theme;
+  delete document.documentElement.dataset.openingTheme;
   document.documentElement.dataset.appTheme = resolved;
   syncSystemBarsMode(false, resolved === "dark");
 }
@@ -361,6 +362,11 @@ export function applyAppThemeToDocument(theme: AppTheme): void {
 export function resetGlobalReaderDefaults(): boolean {
   return resetReaderApplicationPreferences();
 }
+
+export {
+  readReaderApplicationPreferences as getGlobalReaderDefaults,
+  updateReaderApplicationTypography as saveGlobalReaderTypography,
+} from "../../library.ts";
 
 export async function listOfflineDictionaries(): Promise<LocalDictionary[]> {
   if (isTauriRuntime() && dictionaryAvailable) {
@@ -492,7 +498,21 @@ async function rollBackBrowserRestore(token: string): Promise<void> {
 
 export function resumeLibraryLocalDataRestore(): Promise<void> {
   return serializeLocalDataRestore(async () => {
-    const pending = await pendingLocalDataRestore();
+    // WebKitGTK can return to a cached shelf while an outgoing reader operation
+    // still holds the shared data lock. Wait briefly for the exclusive recovery
+    // check; never interpret a busy lock as an empty recovery journal.
+    const check = async () => {
+      for (const delay of [40, 80, 160]) {
+        try {
+          return await pendingLocalDataRestore();
+        } catch (error) {
+          if (error !== "local-data-busy") throw error;
+        }
+        await new Promise<void>((resolve) => setTimeout(resolve, delay));
+      }
+      return pendingLocalDataRestore();
+    };
+    const pending = await check();
     if (!pending) return;
     try {
       replaceLocalDataState(pending.browserState);

@@ -8,7 +8,7 @@ if (($# != 1)); then usage >&2; exit 2; fi
 case "$1" in
   interaction) tests=(reader/web/{interaction,navigation,selection}.test.mjs) ;;
   messages) tests=(reader/web/{conversations,message-store}.test.mjs reader/app/tests/message-{doc,markdown}.test.ts) ;;
-  shelf) tests=(reader/app/tests/{library-organization,shelf-browse,shelf-reading}.test.ts) ;;
+  shelf) tests=(reader/app/tests/{library-organization,shelf-browse,shelf-reading,shelf-session}.test.ts) ;;
   *) usage >&2; exit 2 ;;
 esac
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."

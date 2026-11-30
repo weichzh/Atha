@@ -14,11 +14,13 @@ import {
   openFailureMessage,
   readAppTheme,
   readReaderAppearance,
+  readReaderApplicationPreferences,
   readRecentBooks,
   resetReaderApplicationPreferences,
   readStartedBookIds,
   replaceLocalDataState,
   removeBooksSerially,
+  updateReaderApplicationTypography,
   validateLocalDataState,
   writeAppTheme,
   withoutBookLocalState,
@@ -47,6 +49,29 @@ test("startup appearance validates reader records without writing or using app a
   }
   assert.deepEqual(readReaderAppearance(null), { theme: "system", brightness: 100 });
   assert.deepEqual(readReaderAppearance({ getItem: () => { throw new Error("denied"); } }), { theme: "system", brightness: 100 });
+});
+
+test("day and night themes round-trip while old appearance records stay byte-for-byte intact", () => {
+  const key = "atha.reader.application.v1";
+  const destination = new TestStorage([]);
+  for (const theme of ["system", "light", "paper", "dark", "warm-dark"]) {
+    const parsed = JSON.parse(application(theme));
+    const encoded = theme === "warm-dark"
+      ? JSON.stringify({ ...parsed, preferences: { ...parsed.preferences, dayTheme: "paper", nightTheme: "warm-dark" } })
+      : application(theme);
+    const source = new TestStorage([[key, encoded]]);
+    replaceLocalDataState(captureLocalDataState(source), destination);
+    assert.equal(destination.getItem(key), encoded);
+    assert.deepEqual(readReaderAppearance(destination), {
+      theme, brightness: 100, ...(theme === "warm-dark" ? { dayTheme: "paper", nightTheme: "warm-dark" } : {}),
+    });
+  }
+  for (const patch of [{ dayTheme: "dark" }, { nightTheme: "paper" }, { nightTheme: null }, { other: true }]) {
+    const record = JSON.parse(application());
+    Object.assign(record.preferences, patch);
+    const storage = new TestStorage([[key, JSON.stringify(record)]]);
+    assert.throws(() => captureLocalDataState(storage), /invalid-browser-state/);
+  }
 });
 
 test("feature styles consume the shared theme palette", () => {
@@ -284,6 +309,51 @@ test("application settings reset reading defaults without touching app appearanc
   storage.setItem("atha.reader.application.v1", "{}");
   assert.equal(resetReaderApplicationPreferences(storage), false);
   assert.equal(storage.getItem("atha.reader.application.v1"), "{}");
+});
+
+test("application typography patches one field of the current backup-compatible record", () => {
+  const key = "atha.reader.application.v1";
+  const storage = new TestStorage();
+  assert.deepEqual(readReaderApplicationPreferences(storage), {
+    theme: "system", brightness: 100, fontSize: 19, fontFamily: "book", density: "standard",
+  });
+  assert.equal(storage.getItem(key), null);
+  const legacy = { theme: "paper", fontSize: 24, fontFamily: "book", density: "standard", marginTopPx: 80 };
+  storage.setItem(key, JSON.stringify({ schema: 1, preferences: legacy }));
+  const patch = { ...legacy, density: "compact" };
+  const next = JSON.stringify({ schema: 1, preferences: patch });
+  storage.failValue = next;
+  assert.equal(updateReaderApplicationTypography("density", "compact", storage), null);
+  assert.deepEqual(JSON.parse(storage.getItem(key)!).preferences, legacy);
+  assert.equal(updateReaderApplicationTypography("density", "compact", storage)?.brightness, 100);
+  assert.equal(storage.getItem(key), next);
+  assert.deepEqual(captureLocalDataState(storage).records, [{ key, value: next }]);
+
+  assert.equal(updateReaderApplicationTypography("brightness", 121, storage), null);
+  assert.equal(storage.getItem(key), next);
+  storage.setItem(key, "{}");
+  assert.equal(readReaderApplicationPreferences(storage), null);
+  assert.equal(updateReaderApplicationTypography("fontSize", 20, storage), null);
+  assert.equal(storage.getItem(key), "{}");
+});
+
+test("application typography reads partial reader preferences without changing the backup contract", () => {
+  const key = "atha.reader.application.v1";
+  const partial = JSON.stringify({ schema: 1, preferences: { theme: "paper" } });
+  const storage = new TestStorage([[key, partial]]);
+  const loaded = { theme: "paper", brightness: 100, fontSize: 19, fontFamily: "book", density: "standard" };
+  assert.deepEqual(readReaderApplicationPreferences(storage), loaded);
+  assert.equal(storage.getItem(key), partial);
+  assert.throws(() => captureLocalDataState(storage), /invalid-browser-state/);
+  assert.equal(resetReaderApplicationPreferences(storage), false);
+  assert.equal(storage.getItem(key), partial);
+
+  const saved = { ...loaded, brightness: 93 };
+  assert.deepEqual(updateReaderApplicationTypography("brightness", 93, storage), saved);
+  const records = captureLocalDataState(storage).records;
+  assert.equal(records.length, 1);
+  assert.equal(records[0].key, key);
+  assert.deepEqual(JSON.parse(records[0].value), { schema: 1, preferences: saved });
 });
 
 test("serial removal stops on failure and reports unprocessed books", async () => {

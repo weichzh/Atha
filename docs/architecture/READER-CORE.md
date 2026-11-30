@@ -29,9 +29,13 @@ Android 继续 edge-to-edge，但不依赖旧系统 WebView 尚未完整支持�
 
 ## 样式层
 
-默认样式提供稳定、克制的阅读体验。`reader/theme.css` 是应用壳与阅读壳颜色 token 的唯一事实所有者，并随阅读样式进入书籍 Shadow DOM 与 Snapshot；功能 CSS 只声明布局和语义引用。Preferences 把系统/浅色/纸张/深色书页主题、亮度、16–40 逻辑 CSS px 字号、字体和三档行距作为全书阅读默认值，把左右翻页 / 上下滚动、书源样式开关、三档左右边距、段首缩进、段距和有序 CSS 模块作为本书覆盖。应用壳另用 `atha.app.appearance.v1` 保存跟随系统 / 浅色 / 深色界面主题；它只影响书架、记忆和应用设置，不复用或改写阅读主题。旧的单段 `userStylesheet` 恢复时迁移为 `legacy-user-css` 模块；旧阅读默认记录中的四个自由边距字段和点击 / 滑动开关继续忽略。上下正文安全区固定为 144 设备像素，Android 只在顶部 / 底部安全区更大时扩大对应排版边距；左右边距按视觉 CSS px 解释，默认 32，可按书选择 24 / 32 / 48，再由 Preferences 换算为内部设备像素。亮度只过滤阅读页，不改变壳层控件。
+默认样式提供稳定、克制的阅读体验。Tauri 的 `tokens.css` 提供应用壳与阅读壳颜色 token，`book-theme.css` 随阅读样式进入书籍 Shadow DOM 与 Snapshot；独立 Windows 验证宿主用 `reader/theme.css`。Preferences 把当前书页主题、独立的日间与夜间默认配色、亮度、16–40 逻辑 CSS px 字号、字体和三档行距作为全书阅读默认值，把左右翻页 / 上下滚动、书源样式开关、三档左右边距、段首缩进、段距和有序 CSS 模块作为本书覆盖。应用壳另用 `atha.app.appearance.v1` 保存跟随系统 / 浅色 / 深色界面主题；它只影响书架、记忆和应用设置，不复用或改写阅读主题。旧的单段 `userStylesheet` 恢复时迁移为 `legacy-user-css` 模块；旧阅读默认记录中的四个自由边距字段和点击 / 滑动开关继续忽略。上下正文安全区固定为 144 设备像素，Android 只在顶部 / 底部安全区更大时扩大对应排版边距；左右边距按视觉 CSS px 解释，默认 32，可按书选择 24 / 32 / 48，再由 Preferences 换算为内部设备像素。亮度只过滤阅读页，不改变壳层控件。
 
-书籍 Shadow DOM 中固定按书源 CSS、Atha 阅读样式、可视排版 CSS 与已启用用户模块排列。书内 style、stylesheet link 和元素 inline style 都纳入书源样式开关，外链与内联 CSS 保持原 DOM 顺序。每书至多 32 个用户模块，新建或导入模块单个至多 32 KiB、启用组合至多 64 KiB；旧单段 CSS 仍按原 32768 UTF-16 字符上限完整迁移，超过组合上限时只保留为停用恢复副本。名称、分组、ID、顺序、启停和 schema 1 JSON 导入均严格校验。`style-module-package.mjs` 独立拥有模块包解析、序列化和结构限制，并注入 `content.validateStylesheet()` 复用同一 CSSOM 边界；Preferences 只拥有 UI、每书状态、按模块隔离的预览 timer 和组合。手动保存只取消同模块的待处理预览，删除、导入和重置清理失效任务。任一启用组合仍拒绝 `@import`、子资源、转义和 Shadow 边界选择器；验证、重排或持久化失败统一恢复上次状态、渲染与 Locator。CodeMirror 只在模块页可见时按需增强隐藏 textarea 的编辑体验，不能修改应用壳或绕过 CSSOM。主题、字体、密度或样式层变化统一由 Navigation 在重排前捕获 Locator，布局稳定后恢复。
+`atha.reader.application.v1` 的 `theme` 保存当前书页用色（跟随系统或显式配色），`dayTheme` 与 `nightTheme` 可选且分别限定为浅白／暖纸、深色／暖暗。旧记录缺字段时，Tauri 跟随系统仍用浅白或深色，旧显式值不变，也不因打开书而重写。日夜快捷键使用保存的配色作为显式主题；修改默认不覆盖显式选择。跟随系统使用当前系统明暗对应的默认配色，不写回偏好。实际书页未变时，保存默认不触发正文样式或分页。暖暗沿用暗色的色彩媒体、系统栏和标注语义。新建 SourceSnapshot 保存捕获时的具体配色，旧快照按原值与原 CSS 回放；BrowserState 和 Snapshot 不升级 schema。
+
+书籍 Shadow DOM 中固定按书源 CSS、Atha 阅读样式、可视排版 CSS 与已启用用户模块排列。书内 style、stylesheet link 和元素 inline style 都纳入书源样式开关，外链与内联 CSS 保持原 DOM 顺序。每书至多 32 个用户模块，新建或导入模块单个至多 32 KiB、启用组合至多 64 KiB；旧单段 CSS 仍按原 32768 UTF-16 字符上限完整迁移，超过组合上限时只保留为停用恢复副本。名称、分组、ID、顺序、启停和 schema 1 JSON 导入均严格校验。`style-module-package.mjs` 独立拥有模块包解析、序列化和结构限制，并注入 `content.validateStylesheet()` 复用同一 CSSOM 边界；Preferences 只拥有 UI、每书状态、按模块隔离的预览 timer 和组合。手动保存只取消同模块的待处理预览，删除、导入和重置清理失效任务。任一启用组合仍拒绝 `@import`、子资源、转义和 Shadow 边界选择器；验证、重排或持久化失败统一恢复上次状态、渲染与 Locator。CodeMirror 只在模块页可见时按需增强隐藏 textarea 的编辑体验，不能修改应用壳或绕过 CSSOM。
+
+Navigation 在设置队列中比较已校验并应用到当前正文的布局输入：字号、字体、密度、页边距、段落、阅读模式、实际 palette 与颜色方案投影、当前书源样式及启用用户 CSS 的有序文本。同为浅色或暗色的 palette 仍可能命中不同版式规则。输入相同只保存偏好，亮度只更新阅读页滤镜；非生效的默认配色、停用模块和名称／分组不会重接书内样式。实际重排按 Locator 恢复阅读位置；写入或重排失败时恢复先前的样式、页位和 Locator，在滚动模式下同时恢复原滚动位置。窗口、单双页、新章和晚到资源仍使用各自的布局触发入口。
 
 有序列表按字号和显示密度预留默认编号缩进，低优先级层让书源显式缩进先决定布局，编号仍由浏览器原生递增。Linux WebKitGTK 对书籍 Shadow DOM 内的自定义计数样式回退时，仅为无条件、无重名的括号十进制样式生成文档内临时别名；全局只注册应用提供的计数定义。快照保留书源规则，回放时再应用同一兼容逻辑。原生 Shadow DOM 的括号与起始序号通过同页对照后退役该规避。
 
@@ -91,6 +95,8 @@ schema 1 Locator 是同一书籍内容版本内的内容坐标：起点由 secti
 
 `Navigation` 组合 reading session、Locator 与 pagination，统一处理页内移动、section 边界、全书近似进度和 TOC 跳转。移动阅读壳层默认沉浸，点击正文中央临时显示覆盖层；目录以受控原生 TOC 为数据源投影全屏按钮列表，书签作为对应章节下的目录项，添加与取消只由右上角书签入口触发。点击章节或书签后等待现有导航队列稳定，再关闭目录并返回沉浸阅读。
 
+从“记忆”首次打开原书时，生产 ReaderEngine 要求目标 Edition、根 Message 和 Conversation 都匹配，再核对当前 Anchor 指向的同章正文。先接受准确区间；原偏移不匹配时只在该章接受唯一原文。跨章先查安全管线准备的 detached DOM；实际加载后须能把该 Range 的文字定位到可见阅读区域，才打开线程。失败保留恢复的正文位置和已存阅读进度，用户主动继续阅读后才记录新位置。此入口不写回 Anchor、不改 Snapshot，也不调用普通 Locator 导航的回落。
+
 ### 阅读状态与书签
 
 Windows host 使用持久 WebView2 profile，并从规范入口路径计算只含 16 个十六进制字符的稳定状态键，不把用户路径交给页面。所有导入入口的规范路径位于以内容版本命名的缓存目录，因此移动源文件不改变状态键；EPUB / CBZ 内容版本保持原始文件 SHA-256，FB2 / FBZ 共享解包 XML 的格式域身份，Kindle 三后缀共享一个格式域，Markdown / TXT 以不同固定格式域隔离相同字节。旧 `entry` 兼容入口仍由 host 根据 XHTML 字节生成 64 个十六进制字符的内容指纹。页面以状态键分区阅读默认、本书偏好与书签、进度三个 schema 1 记录；另有独立的 schema 1 应用外观和阅读统计记录。输入有严格结构、长度与书签、日期、书籍数量上限；损坏状态被安全丢弃或在定位时回落，存储不可访问时当前会话仍可继续。
@@ -113,11 +119,11 @@ R6 只提供不区分大小写的字面量搜索。查询最长 128 个 UTF-16 c
 
 `SourceAnchor` 包含 canonical range Locator、至多 4096 个 UTF-16 code unit 的原文、前后各 32 个 code unit 的上下文和原文 UTF-8 SHA-256。同版本先验证 Locator 指向的原文；版本或文本不一致时，只在原 section 中接受唯一原文命中并更新当前 Locator，零个、多个命中或缺失 section 都报告重锚失败。原始 Locator 与历史快照保持不可变。
 
-Annotations 从原生选择产生 `SourceAnchor` 与 `SourceSnapshot` 候选。当前 section 的未删除根 Message 投影为 DOM Range，供命中与 CSS Custom Highlight 共用；注册表是否可用不影响命中。原文定位不唯一时不画猜测位置。切章清理旧 Range，字号、主题与分页变化由浏览器在同一正文树上重画，不插入标记节点。高亮样式在书籍 Shadow DOM 中按书页主题指定字面颜色，避免旧 WebView 接受 Range 却未能在高亮伪元素上解析主题变量。
+Annotations 从原生选择产生 `SourceAnchor` 与 `SourceSnapshot` 候选。当前 section 的未删除根 Message 投影为 DOM Range，供命中与 CSS Custom Highlight 共用；注册表是否可用不影响命中。原文定位不唯一时不画猜测位置。切章清理旧 Range，字号、主题与分页变化由浏览器在同一正文树上重画，不插入标记节点。高亮样式在书籍 Shadow DOM 中按书页主题指定字面颜色，避免旧 WebView 接受 Range 却未能在高亮伪元素上解析主题变量。书内样式设置的暖黄、青绿、蓝色与柔和／清晰保存在当前设备的 UI 偏好，仅改变纯标注原文的底色。旧记录默认暖黄柔和；写入失败保留原样。切换由正文宿主触发原生重画，不改命中、位置、分页或 SourceSnapshot。
 
-新选区提供标注、对话、查词和复制；纯标注保存后收起选区，不打开对话。点击已有标注提供对话、查词及删除。正文中的标注短按优先于页边翻页，链接、原生选择和滑动仍沿用各自的输入规则。选区有效性由 `content.selectionRange()` 统一以真实 `Range.collapsed` 和正文归属判定，不信任厂商 WebView 可误报的 `Selection.isCollapsed`。重选不在当前标注菜单提供；消息层保留更换 Anchor 与 Snapshot、保留 Message 身份与历史的能力。重叠命中选择最近更新的一条。
+新选区提供标注、对话、查词和复制；Svelte 壳在复制前另有「翻译」面板入口，只报告接入状态，不消费选区内容或改变 Locator。纯标注保存后收起选区，不打开对话。点击已有标注提供对话、查词及删除。正文中的标注短按优先于页边翻页，链接、原生选择和滑动仍沿用各自的输入规则。选区有效性由 `content.selectionRange()` 统一以真实 `Range.collapsed` 和正文归属判定，不信任厂商 WebView 可误报的 `Selection.isCollapsed`。重选不在当前标注菜单提供；消息层保留更换 Anchor 与 Snapshot、保留 Message 身份与历史的能力。重叠命中选择最近更新的一条。
 
-笔记入口负责新建、为 source-only Message 添加正文和预填编辑，并打开定位根消息的当前线程。标注笔记 dialog 与消息输入器共用 `VisualViewport` 几何；软键盘缩小可视区域时，当前输入和保存 / 发送操作保持可见。消息输入器使用最长 8000 字符的受限 Tiptap JSON，由后端派生纯文本；可视编辑与原始 Markdown 共用同一耐久事实，Markdown 无法表示的结构会保留原内容并拒绝切换。笔记列表投影所有未删除根 Message，并提供章节 / 全文筛选、本书导出和线程入口；竖屏列表与线程是同一悬浮窗口中的前后页，横屏复用同一 DOM 按 `A+B`、`B+C` 或 `A+B+C` 分栏。线程负责回复、引用、修订、关系、快照和跳回。删除写入 Message 墓碑并立即撤销正文投影。标注颜色、notebook、同步和 tombstone 压缩留待后续真实需求。
+笔记入口负责新建、为 source-only Message 添加正文和预填编辑，并打开定位根消息的当前线程。标注笔记 dialog 与消息输入器共用 `VisualViewport` 几何；软键盘缩小可视区域时，当前输入和保存 / 发送操作保持可见。消息输入器使用最长 8000 字符的受限 Tiptap JSON，由后端派生纯文本；可视编辑与原始 Markdown 共用同一耐久事实，Markdown 无法表示的结构会保留原内容并拒绝切换。笔记列表投影所有未删除根 Message，并提供章节 / 全文筛选、本书导出和线程入口；竖屏列表与线程是同一悬浮窗口中的前后页，横屏复用同一 DOM 按 `A+B`、`B+C` 或 `A+B+C` 分栏。线程负责回复、引用、修订、关系、快照和跳回。删除写入 Message 墓碑并立即撤销正文投影。逐条标注颜色、notebook、同步和 tombstone 压缩留待后续真实需求。
 
 ### 翻页输入
 

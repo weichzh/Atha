@@ -381,6 +381,14 @@ export function createContent({
     return result;
   }
 
+  function styleInputs() {
+    return {
+      sourceStyles: sourceStyles && Boolean(cachedCss || inlineStyles.length),
+      userStylesheet: userStylesEnabled ? userStylesheet : "",
+      colorScheme: bookColorScheme,
+    };
+  }
+
   function setStyles(value) {
     ensure(
       value &&
@@ -390,18 +398,26 @@ export function createContent({
       "invalid-user-style",
     );
     validateUserStylesheet(value.userStylesheet);
+    const previous = styleInputs();
     sourceStyles = value.sourceStyles;
-    const previousScheme = bookColorScheme;
     if (value.colorScheme !== undefined) bookColorScheme = value.colorScheme;
     userStylesEnabled = value.userStylesEnabled;
     userStylesheet = value.userStylesheet;
-    applyStyles();
-    if (previousScheme !== bookColorScheme) refreshSvgVariants();
+    const next = styleInputs();
+    if (previous.sourceStyles !== next.sourceStyles || previous.userStylesheet !== next.userStylesheet ||
+      previous.colorScheme !== next.colorScheme) {
+      applyStyles();
+    }
+    if (previous.colorScheme !== next.colorScheme) refreshSvgVariants();
+  }
+
+  function invalidateImageGeometry() {
+    pendingImageGeometry.clear();
+    pendingImageLayoutSignature = "";
   }
 
   function applyStyles() {
-    pendingImageGeometry.clear();
-    pendingImageLayoutSignature = "";
+    invalidateImageGeometry();
     presentedBookCss = themedBookCss();
     const authoredUserCss = userStylesEnabled ? userStylesheet : "";
     if (projectShadowCounters && (
@@ -2136,6 +2152,13 @@ export function createContent({
 
   async function captureRange(range, presentation) {
     ensure(range instanceof Range && book.contains(range.commonAncestorContainer), "annotation-selection");
+    // Record the palette on the actual book, including the system-mode default,
+    // before reading any asynchronous resources.
+    const capturedTheme = book.dataset.themePalette ?? (
+      presentation.theme === "system"
+        ? book.dataset.theme ?? (globalThis.matchMedia?.("(prefers-color-scheme: dark)").matches ? "dark" : "light")
+        : presentation.theme
+    );
     const wrapper = document.createElement("div");
     wrapper.append(range.cloneContents());
     wrapper
@@ -2219,12 +2242,6 @@ export function createContent({
         bytes: [...new Uint8Array(await response.arrayBuffer())],
       });
     }
-    const capturedTheme =
-      presentation.theme === "system"
-        ? globalThis.matchMedia?.("(prefers-color-scheme: dark)").matches
-          ? "dark"
-          : "light"
-        : presentation.theme;
     return Object.freeze({
       fragmentHtml: wrapper.innerHTML,
       readerCss: snapshotReaderCss(),
@@ -2260,6 +2277,8 @@ export function createContent({
     setSelectionRange: bookSelection.set,
     describeLink,
     setStyles,
+    styleInputs,
+    invalidateImageGeometry,
     styleSnapshot,
     validateStylesheet: validateUserStylesheet,
     warmRemaining,

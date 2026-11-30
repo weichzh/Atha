@@ -5,6 +5,7 @@
     Bookmark,
     ChevronLeft,
     ChevronRight,
+    ChevronUp,
     Columns2,
     Gauge,
     ListTree,
@@ -19,7 +20,7 @@
     X,
   } from "@lucide/svelte";
   import { Dialog, Popover, Slider } from "bits-ui";
-  import { onDestroy, onMount, tick, untrack } from "svelte";
+  import { onDestroy, onMount, tick, untrack, type ComponentProps } from "svelte";
   import { fade, scale } from "svelte/transition";
   import { prefersReducedMotion as reducedMotion } from "svelte/motion";
   import { cubicOut } from "svelte/easing";
@@ -33,7 +34,8 @@
   import { registerBackHandler, type BackSource } from "../data/back-stack.ts";
   import type { OpeningPaperMeasure } from "../data/open-transition.ts";
   import { readerWorkspaceLayout, usesFacingPages } from "../data/reader-layout.ts";
-  import { resolveEffectiveTheme } from "../engine/preferences.ts";
+  import { DEFAULT_DAY_THEME, DEFAULT_NIGHT_THEME, readerPaletteTone } from "../../../../web/reader-themes.mjs";
+  import type { ReaderPalette } from "../types.ts";
   import { setNativeSelectionSuppressed, syncSystemBarsMode, watchReaderBattery } from "../data/system-bars.ts";
   import { uiPrefs } from "../data/ui-prefs.svelte.ts";
   import { ReaderEngine } from "../engine/reader-engine.svelte.ts";
@@ -54,7 +56,7 @@
     initialJump?: ReadingMemoryTarget | null;
     onBackToShelf: () => void;
     entryBlocked: boolean;
-    openingTheme: "light" | "paper" | "dark";
+    openingTheme: ReaderPalette;
     onScreenState: (state: "ready" | "error") => void;
     onOpeningPaper?: (measure: OpeningPaperMeasure) => void;
   }
@@ -77,8 +79,8 @@
   let quickActionsOpen = $state(false);
   let progressOpen = $state(false);
   let quickActionsTrigger = $state<HTMLButtonElement | null>(null);
+  let classicSettingsTrigger = $state<HTMLButtonElement>();
   let chapterTrigger = $state<HTMLButtonElement>();
-  let lastDayTheme = $state<"light" | "paper">("paper");
   let changingTheme = $state(false);
   let runningChapter = $state<HTMLButtonElement>();
   let clockText = $state("");
@@ -94,10 +96,12 @@
   let bookSearchInput = $state("");
 
   // Notes Workspace C1 state
-  let notesMode = $state<"closed" | "list" | "thread">("closed");
+  let notesMode = $state<ComponentProps<typeof NotesWorkspace>["mode"]>("closed");
+  const notesVisible = $derived(notesMode === "list" || notesMode === "thread");
   let selectedRootId = $state<string | null>(null);
   let focusThread = $state(false);
   let pendingDraft = $state<Awaited<ReturnType<ReaderEngine["captureSelectionDraft"]>>>(null);
+  let notesSearchThread = $state(false);
 
   // Scrubber live preview
   let scrubbingValue = $state<number | null>(null);
@@ -108,6 +112,7 @@
   let dictLookup = $state<DictionaryLookup | null>(null);
   let dictLoading = $state(false);
   let dictScale = $state<DictionaryFontScale>(getDictionaryPreferences().fontScale);
+  let translationOpen = $state(false);
 
   // Lightbox
   let lightboxPayload = $state<LightboxPayload | null>(null);
@@ -155,29 +160,19 @@
     },
   });
 
-  const systemTheme = typeof window !== "undefined" ? window.matchMedia("(prefers-color-scheme: dark)") : null;
-  let systemDark = $state(systemTheme?.matches ?? false);
-  const resolvedTheme = $derived(!engine.firstScreenReady
-    ? openingTheme
-    : engine.preferences.effective.theme === "system"
-      ? systemDark ? "dark" : "light"
-      : resolveEffectiveTheme(engine.preferences.effective.theme));
-
-  $effect(() => {
-    if (engine.firstScreenReady && (resolvedTheme === "light" || resolvedTheme === "paper")) {
-      lastDayTheme = resolvedTheme;
-    }
-  });
+  const resolvedTheme = $derived(engine.firstScreenReady ? engine.preferences.palette : openingTheme);
+  const readerTone = $derived(readerPaletteTone(resolvedTheme));
+  const darkReading = $derived(readerTone === "dark");
 
   let readerShell: HTMLElement;
   let readerRoot = $state<HTMLDivElement>();
   const minimalChrome = $derived(uiPrefs.state.readerChromeStyle === "minimal");
   const notesGestureAvailable = $derived(minimalChrome && uiPrefs.state.gestureSwipeUpNotes &&
     engine.preferences.book.readingMode === "paged");
-  const readerOverlayOpen = $derived(progressOpen || settingsOpen || directoryOpen || dictOpen ||
+  const readerOverlayOpen = $derived(progressOpen || settingsOpen || directoryOpen || dictOpen || translationOpen ||
     Boolean(engine.activeFootnote || engine.footnotePending || lightboxPayload || pendingDeleteRootId));
   const showRunningMatter = $derived(engine.firstScreenReady && !engine.error &&
-    !chromeOpen && !readerOverlayOpen && notesMode === "closed");
+    !chromeOpen && !readerOverlayOpen && !notesVisible);
   const quiet = $derived(!entryBlocked && showRunningMatter);
   const pullArmed = $derived(swipeY >= pullThreshold);
   const swipeUpArmed = $derived(-swipeY >= notesThreshold);
@@ -204,10 +199,11 @@
     const bodyReady = !entryBlocked && engine.firstScreenReady && !engine.error &&
       !settingsOpen && !directoryOpen && !dictOpen && !engine.activeFootnote && !lightboxPayload &&
       !pendingDeleteRootId;
-    syncSystemBarsMode(bodyReady && !chromeOpen && notesMode === "closed", resolvedTheme === "dark");
+    syncSystemBarsMode(bodyReady && !chromeOpen && !notesVisible, darkReading);
     // A stored highlight is an Atha affordance, not an active WebView text selection.
     setNativeSelectionSuppressed(
-      bodyReady && !hideReaderA && !pendingDraft && Boolean(engine.selection && !engine.selection.existingRootId),
+      bodyReady && !translationOpen && !hideReaderA && !pendingDraft &&
+      Boolean(engine.selection && !engine.selection.existingRootId),
     );
   });
 
@@ -260,7 +256,11 @@
 
   // Observe the frame, including when outro panes are removed after the Svelte update.
   $effect(() => {
-    if (!engine.ready || hideReaderA || !frameEl) return;
+    if (!engine.ready || !frameEl) return;
+    if (hideReaderA) {
+      engine.invalidateViewportLayout();
+      return;
+    }
     let frame = 0;
     const observer = new ResizeObserver(() => {
       cancelAnimationFrame(frame);
@@ -277,8 +277,6 @@
 
   onMount(() => {
     const unregisterBack = registerBackHandler(handleBackAction);
-    const onSystemThemeChange = (event: MediaQueryListEvent) => { systemDark = event.matches; };
-    systemTheme?.addEventListener("change", onSystemThemeChange);
     const onResize = () => {
       viewportWidth = window.innerWidth;
       viewportHeight = window.innerHeight;
@@ -323,7 +321,6 @@
 
     return () => {
       unregisterBack();
-      systemTheme?.removeEventListener("change", onSystemThemeChange);
       if (window.__athaFlushOnExit) {
         delete window.__athaFlushOnExit;
       }
@@ -462,12 +459,29 @@
 
   function openNotesList() {
     hideChrome();
-    if (notesMode === "closed") {
+    // An explicit new opening must not inherit another panel's Back debounce.
+    lastOverlayClosedAt = 0;
+    if (notesMode === "reading-source") {
+      notesMode = "thread";
+    } else if (notesMode === "closed") {
       notesMode = "list";
     } else {
-      notesMode = "closed";
-      focusThread = false;
-      pendingDraft = null;
+      closeNotesWorkspace();
+    }
+  }
+
+  function closeNotesWorkspace() {
+    pendingDraft = null;
+    focusThread = false;
+    notesMode = "closed";
+  }
+
+  async function jumpFromNotes(canonicalLocator: string) {
+    const selected = selectedRootId;
+    if (await engine.jumpToLocator(canonicalLocator) &&
+      notesMode === "thread" && selectedRootId === selected && (isCompact || hideReaderA)) {
+      notesMode = "reading-source";
+      readerShell?.focus({ preventScroll: true });
     }
   }
 
@@ -482,9 +496,10 @@
     settingsOpen = true;
   }
 
-  function openProgress() {
-    quickActionsOpen = false;
-    progressOpen = true;
+  function finishReaderSettings() {
+    lastOverlayClosedAt = Date.now();
+    const trigger = minimalChrome ? quickActionsTrigger : classicSettingsTrigger;
+    (trigger ?? chapterTrigger ?? readerShell)?.focus({ preventScroll: true });
   }
 
   function finishProgress() {
@@ -500,7 +515,8 @@
 
   async function toggleDayNight() {
     if (changingTheme) return;
-    const theme = resolvedTheme === "dark" ? lastDayTheme : "dark";
+    const { dayTheme = DEFAULT_DAY_THEME, nightTheme = DEFAULT_NIGHT_THEME } = engine.preferences.application;
+    const theme = darkReading ? dayTheme : nightTheme;
     changingTheme = true;
     try {
       await engine.updatePreferences("application", { theme });
@@ -511,8 +527,17 @@
     }
   }
 
+  function setTranslationOpen(open: boolean) {
+    translationOpen = open;
+    if (!open) lastOverlayClosedAt = Date.now();
+  }
+
   function handleBackAction(source: BackSource): boolean {
     if (entryBlocked) return false;
+    if (translationOpen) {
+      setTranslationOpen(false);
+      return true;
+    }
     if (engine.activeFootnote && footnoteDialog) {
       // Escape uses the native dialog cancellation; the Android bridge calls close directly.
       if (source === "escape") return false;
@@ -523,7 +548,6 @@
       engine.dismissFootnote();
       return true;
     }
-    if (Date.now() - lastOverlayClosedAt < 120) return true;
     if (lightboxPayload) {
       lightboxPayload = null;
     } else if (pendingDeleteRootId) {
@@ -541,16 +565,18 @@
       finishProgress();
     } else if (quickActionsOpen) {
       quickActionsOpen = false;
+    } else if (Date.now() - lastOverlayClosedAt < 120) {
+      // Absorb duplicate dismissals, but never block a newly opened overlay.
+      return true;
     } else if (engine.selection) {
       engine.clearSelection();
-    } else if (notesMode !== "closed") {
-      if (notesMode === "thread" && isCompact) {
+    } else if (notesVisible) {
+      if (notesMode === "thread" && (isCompact || notesSearchThread)) {
         notesMode = "list";
-        pendingDraft = null;
-      } else {
-        notesMode = "closed";
         focusThread = false;
         pendingDraft = null;
+      } else {
+        closeNotesWorkspace();
       }
     } else if (chromeOpen) {
       hideChrome();
@@ -600,7 +626,8 @@
   class="reader-root"
   bind:this={readerRoot}
   data-reader-theme={resolvedTheme}
-  data-app-theme={resolvedTheme === "dark" ? "dark" : "light"}
+  data-reader-tone={readerTone}
+  data-app-theme={readerTone}
   data-opening-theme={resolvedTheme}
   data-screen-ready={engine.firstScreenReady}
 >
@@ -611,7 +638,11 @@
         <div class="reader" style:--pull-translation={`${Math.min(96, Math.max(0, swipeY) * 0.58)}px`}
           class:pulling={swipeY > 0} bind:this={readerEl}>
           <div class="page" bind:this={pageEl}>
-            <div class="reader-content-host" bind:this={hostEl}></div>
+            <div
+              class="reader-content-host"
+              bind:this={hostEl}
+              data-annotation-highlight={`${uiPrefs.state.annotationHighlightColor}-${uiPrefs.state.annotationHighlightStrength}`}
+            ></div>
           </div>
         </div>
       </div>
@@ -678,7 +709,7 @@
       </div>
 
       {#snippet themeIcon(size: number)}
-        {#if resolvedTheme === "dark"}<Sun {size} />{:else}<Moon {size} />{/if}
+        {#if darkReading}<Sun {size} />{:else}<Moon {size} />{/if}
       {/snippet}
 
       {#snippet progressControls(byChapter: boolean)}
@@ -711,12 +742,7 @@
       {/snippet}
 
       {#snippet progressPanel()}
-        <Popover.ContentStatic class="reader-progress-panel glass-popover" aria-label="阅读进度"
-          onCloseAutoFocus={(event) => {
-            if (!minimalChrome) return;
-            event.preventDefault();
-            if (chromeOpen) quickActionsTrigger?.focus({ preventScroll: true });
-          }}>
+        <Popover.ContentStatic class="reader-progress-panel glass-popover" aria-label="阅读进度">
           <div class="progress-heading">
             <strong>阅读进度</strong>
             <button type="button" class="island-icon-btn" aria-label="关闭阅读进度"
@@ -745,6 +771,11 @@
             </button>
             <div class="island-right">
               {#if minimalChrome}
+                {#if !notesGestureAvailable}
+                  <button type="button" class="island-icon-btn" aria-label="打开笔记与对话" onclick={openNotesList}>
+                    <MessageSquare size={20} />
+                  </button>
+                {/if}
                 <Popover.Root bind:open={quickActionsOpen} onOpenChange={(next) => {
                   if (!next) lastOverlayClosedAt = Date.now();
                 }}>
@@ -754,20 +785,10 @@
                   <Popover.Content sideOffset={12} align="end" collisionPadding={12}
                     class="reader-quick-actions glass-popover" aria-label="更多阅读操作"
                     onCloseAutoFocus={(event) => {
-                      if (progressOpen || settingsOpen || !chromeOpen || !minimalChrome) event.preventDefault();
+                      if (settingsOpen || !chromeOpen || !minimalChrome) event.preventDefault();
                     }}>
-                    <button type="button" onclick={() => openDirectory("toc")}><ListTree size={18} />目录与搜索</button>
-                    <button type="button" onclick={() => { quickActionsOpen = false; void engine.toggleBookmark(); }}>
-                      <Bookmark size={18} fill={engine.isBookmarked ? "currentColor" : "none"} />
-                      {engine.isBookmarked ? "取消当前页书签" : "添加当前页书签"}
-                    </button>
-                    <button type="button" onclick={openNotesList}><MessageSquare size={18} />笔记与对话</button>
-                    <button type="button" onclick={openProgress}><Gauge size={18} />阅读进度 <span class="quick-percent">{engine.percent ?? 0}%</span></button>
-                    <button type="button" disabled={changingTheme} onclick={() => void toggleDayNight()}>
-                      {@render themeIcon(18)}{resolvedTheme === "dark" ? "切换日间模式" : "切换夜间模式"}
-                    </button>
-                    <button type="button" onclick={openReaderSettings}><Type size={18} />排版与主题设置</button>
-                    <button type="button" class="quick-switch" onclick={useClassicChrome}><Columns2 size={18} />切换经典双栏模式</button>
+                    <button type="button" onclick={openReaderSettings}><Type size={18} />样式设置</button>
+                    <button type="button" class="quick-switch" onclick={useClassicChrome}><Columns2 size={18} />退出极简模式</button>
                   </Popover.Content>
                 </Popover.Root>
               {:else}
@@ -783,10 +804,11 @@
             <Popover.Root bind:open={progressOpen} onOpenChange={(next) => { if (!next) finishProgress(); }}>
               {#if minimalChrome}
                 {@render progressControls(true)}
-                <div class="stats-strip tabular">
+                <Popover.Trigger class="minimal-progress tabular"
+                  aria-label={`进度：${engine.progressPosition}，${engine.percent ?? 0}%`}>
                   <span>{engine.progressPosition} <span class="dot-sep" aria-hidden="true">·</span> {engine.percent ?? 0}%</span>
-                  {#if notesGestureAvailable}<span class="notes-hint">上滑打开笔记</span>{/if}
-                </div>
+                  <ChevronUp size={13} aria-hidden="true" />
+                </Popover.Trigger>
               {:else}
                 <div class="classic-dock-row">
                   <button type="button" class="dock-action" aria-label="目录与全书搜索" onclick={() => openDirectory("toc")}>
@@ -797,11 +819,12 @@
                     {#if engine.roots.length > 0}<span class="notes-badge tabular">{engine.roots.length}</span>{/if}
                   </button>
                   <Popover.Trigger class="dock-action" aria-label="进度"><Gauge size={21} /><span>进度</span></Popover.Trigger>
-                  <button type="button" class="dock-action" aria-label={resolvedTheme === "dark" ? "切换日间模式" : "切换夜间模式"}
+                  <button type="button" class="dock-action" aria-label={darkReading ? "切换日间模式" : "切换夜间模式"}
                     disabled={changingTheme} onclick={() => void toggleDayNight()}>
-                    {@render themeIcon(21)}<span>{resolvedTheme === "dark" ? "日间" : "夜间"}</span>
+                    {@render themeIcon(21)}<span>{darkReading ? "日间" : "夜间"}</span>
                   </button>
-                  <button type="button" class="dock-action" aria-label="排版与主题设置" onclick={openReaderSettings}>
+                  <button type="button" class="dock-action" bind:this={classicSettingsTrigger}
+                    aria-label="排版与主题设置" onclick={openReaderSettings}>
                     <Type size={21} /><span>样式</span>
                   </button>
                 </div>
@@ -822,6 +845,7 @@
       {viewportWidth}
       {viewportHeight}
       {focusThread}
+      bind:searchThread={notesSearchThread}
       onSelectRoot={(id) => {
         pendingDraft = null;
         selectedRootId = id;
@@ -832,11 +856,8 @@
         focusThread = false;
         notesMode = "list";
       }}
-      onClose={() => {
-        pendingDraft = null;
-        focusThread = false;
-        notesMode = "closed";
-      }}
+      onClose={closeNotesWorkspace}
+      onJumpToSource={(locator) => void jumpFromNotes(locator)}
       onToggleFocusThread={() => {
         focusThread = !focusThread;
       }}
@@ -853,12 +874,13 @@
   </div>
 
   <!-- Floating Selection Capsule -->
-  {#if engine.selection && !pendingDraft}
+  {#if engine.selection && !pendingDraft && !translationOpen}
     <SelectionPill
       selection={engine.selection}
       onHighlight={() => void handleHighlightOnly()}
       onDiscuss={() => void handleDiscussSelection()}
       onLookup={() => void handleLookupSelection()}
+      onTranslate={() => (translationOpen = true)}
       onCopy={() => void handleCopySelection()}
       onDelete={engine.selection.existingRootId
         ? () => {
@@ -867,6 +889,24 @@
         : undefined}
     />
   {/if}
+
+  <Dialog.Root bind:open={() => translationOpen, setTranslationOpen}>
+    <Dialog.Portal to={readerRoot}>
+      <Dialog.Overlay class="atha-dialog-overlay" />
+      <Dialog.Content class="atha-dialog-content translation-panel" onCloseAutoFocus={(event) => {
+        event.preventDefault();
+        readerShell?.focus({ preventScroll: true });
+      }}>
+        <header class="translation-heading">
+          <Dialog.Title class="translation-title">翻译</Dialog.Title>
+          <Dialog.Close class="icon-btn translation-close" aria-label="关闭翻译">
+            <X size={18} aria-hidden="true" />
+          </Dialog.Close>
+        </header>
+        <Dialog.Description class="translation-status">暂未接入翻译</Dialog.Description>
+      </Dialog.Content>
+    </Dialog.Portal>
+  </Dialog.Root>
 
   <!-- Offline Dictionary Card -->
   {#if dictOpen}
@@ -892,14 +932,14 @@
   <!-- Lightbox for SVG/Tables/Code/Images -->
   <StructuredLightbox
     payload={lightboxPayload}
-    colorScheme={resolvedTheme === "dark" ? "dark" : "light"}
+    colorScheme={readerTone}
     onClose={() => (lightboxPayload = null)}
   />
 
   <!-- C2 Reader Settings Dialog -->
   <ReaderSettingsDialog
     bind:open={settingsOpen}
-    onClosed={() => (lastOverlayClosedAt = Date.now())}
+    onClosed={finishReaderSettings}
     {engine}
     bookTitle={book.title}
     portalTarget={readerRoot}
@@ -1121,12 +1161,13 @@
     height: 100vh;
     height: 100dvh;
     overflow: hidden;
+    --reader-canvas: var(--opening-canvas);
     background: var(--opening-canvas);
     color: var(--ink-primary);
   }
 
-  .reader-root[data-reader-theme="dark"] {
-    --bg-canvas: #141413;
+  .reader-root[data-reader-tone="dark"] {
+    --bg-canvas: var(--opening-canvas);
     --bg-surface: #1d1c19;
     --bg-elevated: #25231f;
     --bg-well: rgba(255, 252, 246, 0.07);
@@ -1147,6 +1188,15 @@
     --quote-tint: #23201b;
     --shadow-island: 0 8px 24px rgba(0, 0, 0, 0.36);
     --shadow-popover: 0 12px 36px rgba(0, 0, 0, 0.48);
+  }
+
+  .reader-root[data-reader-theme="warm-dark"] {
+    --bg-surface: var(--reader-warm-surface);
+    --bg-elevated: var(--reader-warm-raised);
+    --bg-glass: var(--reader-warm-glass);
+    --bg-glass-strong: var(--reader-warm-glass-strong);
+    --ink-primary: var(--opening-ink);
+    --quote-tint: var(--reader-warm-quote);
   }
 
   .reader-workspace-layout {
@@ -1483,16 +1533,8 @@
     flex: none;
   }
 
-  .quick-percent {
-    margin-inline-start: auto;
-    color: var(--ink-secondary);
-    font-variant-numeric: tabular-nums;
-  }
-
   .quick-switch {
     color: var(--accent);
-    /* A permanent separator, independent of press or focus. */
-    box-shadow: inset 0 1px 0 var(--bg-well-active);
   }
 
   .island-chapter {
@@ -1621,8 +1663,36 @@
     text-overflow: ellipsis;
   }
 
-  .notes-hint {
-    color: var(--accent);
+  .reader-controls[data-chrome="minimal"] .bottom-island {
+    gap: 0;
+  }
+
+  .bottom-island :global(.minimal-progress) {
+    display: inline-flex;
+    align-items: center;
+    align-self: center;
+    gap: 5px;
+    min-height: 24px;
+    max-width: 100%;
+    padding-inline: 12px;
+    border-radius: var(--radius-pill);
+    color: var(--ink-secondary);
+    font-size: 12px;
+  }
+
+  .bottom-island :global(.minimal-progress > span) {
+    text-overflow: ellipsis;
+    overflow: hidden;
+    white-space: nowrap;
+  }
+
+  .bottom-island :global(.minimal-progress > svg) {
+    flex: none;
+  }
+
+  .bottom-island :global(.minimal-progress:is(:hover, [aria-expanded="true"])) {
+    background: var(--bg-well);
+    color: var(--ink-primary);
   }
 
   .dot-sep {
@@ -1640,6 +1710,42 @@
     max-height: calc(100dvh - var(--safe-area-top) - var(--safe-area-bottom) - 32px);
     background: var(--bg-surface);
     color: var(--ink-primary);
+  }
+
+  :global(.atha-dialog-content.translation-panel) {
+    inset: calc(var(--safe-area-top) + 12px) calc(var(--safe-area-right) + 12px)
+      calc(var(--safe-area-bottom) + 12px) calc(var(--safe-area-left) + 12px);
+    margin: auto;
+    transform: none;
+    width: min(280px, calc(100% - var(--safe-area-left) - var(--safe-area-right) - 24px));
+    height: fit-content;
+    padding: 8px 16px 18px;
+    background: var(--bg-surface);
+    color: var(--ink-primary);
+  }
+
+  .translation-heading {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  .translation-heading :global(.translation-title) {
+    margin: 0;
+    font-size: 16px;
+  }
+
+  .translation-heading :global(.translation-close) {
+    flex: none;
+    width: 44px;
+    height: 44px;
+  }
+
+  :global(.translation-panel .translation-status) {
+    margin: 0;
+    font-size: 15px;
+    color: var(--ink-secondary);
   }
 
   .dir-head {

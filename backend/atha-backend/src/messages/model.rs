@@ -261,6 +261,24 @@ pub struct MessageSearchHit {
     pub section: String,
     pub selected_text: String,
     pub text: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub target: Option<MessageSearchTarget>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MessageSearchTarget {
+    pub kind: MessageSearchTargetKind,
+    pub root_message_id: String,
+    pub version_id: String,
+    pub updated_at: i64,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum MessageSearchTargetKind {
+    Source,
+    Message,
 }
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Deserialize)]
@@ -268,6 +286,7 @@ pub struct MessageSearchHit {
 pub enum ReadingMemoryFilter {
     #[default]
     All,
+    Source,
     Annotation,
     Conversation,
 }
@@ -766,7 +785,10 @@ fn validate_snapshot_presentation(value: &str) -> Result<(), MessageError> {
     let presentation = serde_json::from_str::<SnapshotPresentation>(value)
         .map_err(|_| MessageError::InvalidInput)?;
     if presentation.schema != 1
-        || !matches!(presentation.theme.as_str(), "light" | "paper" | "dark")
+        || !matches!(
+            presentation.theme.as_str(),
+            "light" | "paper" | "dark" | "warm-dark"
+        )
         || !(70..=120).contains(&presentation.brightness)
         || !(16..=40).contains(&presentation.font_size)
         || !matches!(presentation.font_family.as_str(), "book" | "serif" | "sans")
