@@ -1,10 +1,11 @@
 <script lang="ts">
+  import Overlay from "./ui/Overlay.svelte";
+  import MaterialTextField from "./ui/TextField.svelte";
+  import MaterialButton from "./ui/Button.svelte";
   import { Editor, type JSONContent } from "@tiptap/core";
   import FluentIcon from "./ui/FluentIcon.svelte";
-  import { Dialog } from "bits-ui";
+
   import { onDestroy, onMount, untrack } from "svelte";
-  import { fade, scale } from "svelte/transition";
-  import { cubicOut } from "svelte/easing";
   import { isSafeMessageLink, messageExtensions } from "../../message-editor.ts";
   import { createMessageMarkdownCodec } from "../../message-markdown.ts";
   import type { RichTextInput } from "../../messages.ts";
@@ -59,7 +60,7 @@
   let editingLocked = $state(false);
   let hasContent = $state(false);
 
-  // Safe Link Dialog (bits-ui Dialog, zero window.prompt)
+  // Safe link dialog; use the same URL validation as the editor.
   let linkDialogOpen = $state(false);
   let linkUrl = $state("https://");
   let linkError = $state<string | null>(null);
@@ -328,17 +329,10 @@
 
   <div class="composer-line">
     <div class="composer-pill">
-      <button
-        type="button"
-        class="format-toggle"
-        aria-label="排版工具"
-        aria-controls="message-format-tools"
-        aria-expanded={showFormatBar}
-        disabled={editingLocked}
-        onclick={() => (showFormatBar = !showFormatBar)}
+      <MaterialButton kind="icon" variant="standard" class="format-toggle" type="button" aria-label="排版工具" aria-controls="message-format-tools" aria-expanded={showFormatBar} disabled={editingLocked} onclick={() => (showFormatBar = !showFormatBar)}
       >
         <FluentIcon name="text-font" size={19} />
-      </button>
+      </MaterialButton>
       <div class="editor-area">
         {#if mode === "visual" && !hasContent}
           <span class="composer-placeholder" aria-hidden="true">{placeholder}</span>
@@ -361,146 +355,65 @@
         {/if}
       </div>
     </div>
-    <button
-      type="button"
-      class="send-btn"
-      aria-label={submitLabel}
-      title={submitting ? "发送中…" : submitLabel}
-      disabled={!hasContent || submitting}
-      onclick={() => void handleSend()}
+    <MaterialButton variant="filled" class="send-btn" type="button" aria-label={submitLabel} title={submitting ? "发送中…" : submitLabel} disabled={!hasContent || submitting} onclick={() => void handleSend()}
     >
       <FluentIcon name="arrow-up" size={20} />
-    </button>
+    </MaterialButton>
   </div>
 
   <div id="message-format-tools" class="composer-toolbar" inert={editingLocked} hidden={!showFormatBar}>
     <div class="format-tools">
-      <button
-        type="button"
-        class="tool-btn"
-        class:active={formatActive("heading")}
-        aria-pressed={formatActive("heading")}
-        disabled={mode === "markdown"}
-        aria-label="标题"
-        title="标题"
-        onclick={() => editor?.chain().focus().toggleHeading({ level: 2 }).run()}
+      <MaterialButton kind="icon" variant={formatActive("heading") ? "tonal" : "standard"} class={["tool-btn", (formatActive("heading")) ? "active" : ""].filter(Boolean).join(" ")} type="button" aria-pressed={formatActive("heading")} disabled={mode === "markdown"} aria-label="标题" title="标题" onclick={() => editor?.chain().focus().toggleHeading({ level: 2 }).run()}
       >
         <FluentIcon name="text-header-2" size={15} />
-      </button>
-      <button
-        type="button"
-        class="tool-btn"
-        class:active={formatActive("bold")}
-        aria-pressed={formatActive("bold")}
-        disabled={mode === "markdown"}
-        aria-label="粗体"
-        title="粗体"
-        onclick={() => editor?.chain().focus().toggleBold().run()}
+      </MaterialButton>
+      <MaterialButton kind="icon" variant={formatActive("bold") ? "tonal" : "standard"} class={["tool-btn", (formatActive("bold")) ? "active" : ""].filter(Boolean).join(" ")} type="button" aria-pressed={formatActive("bold")} disabled={mode === "markdown"} aria-label="粗体" title="粗体" onclick={() => editor?.chain().focus().toggleBold().run()}
       >
         <FluentIcon name="text-bold" size={15} />
-      </button>
-      <button
-        type="button"
-        class="tool-btn"
-        class:active={formatActive("italic")}
-        aria-pressed={formatActive("italic")}
-        disabled={mode === "markdown"}
-        aria-label="斜体"
-        title="斜体"
-        onclick={() => editor?.chain().focus().toggleItalic().run()}
+      </MaterialButton>
+      <MaterialButton kind="icon" variant={formatActive("italic") ? "tonal" : "standard"} class={["tool-btn", (formatActive("italic")) ? "active" : ""].filter(Boolean).join(" ")} type="button" aria-pressed={formatActive("italic")} disabled={mode === "markdown"} aria-label="斜体" title="斜体" onclick={() => editor?.chain().focus().toggleItalic().run()}
       >
         <FluentIcon name="text-italic" size={15} />
-      </button>
-      <button
-        type="button"
-        class="tool-btn"
-        class:active={formatActive("blockquote")}
-        aria-pressed={formatActive("blockquote")}
-        disabled={mode === "markdown"}
-        aria-label="引用"
-        title="引用"
-        onclick={() => editor?.chain().focus().toggleBlockquote().run()}
+      </MaterialButton>
+      <MaterialButton kind="icon" variant={formatActive("blockquote") ? "tonal" : "standard"} class={["tool-btn", (formatActive("blockquote")) ? "active" : ""].filter(Boolean).join(" ")} type="button" aria-pressed={formatActive("blockquote")} disabled={mode === "markdown"} aria-label="引用" title="引用" onclick={() => editor?.chain().focus().toggleBlockquote().run()}
       >
         <FluentIcon name="text-quote" size={15} />
-      </button>
-      <button
-        type="button"
-        class="tool-btn"
-        class:active={formatActive("bulletList")}
-        aria-pressed={formatActive("bulletList")}
-        disabled={mode === "markdown"}
-        aria-label="列表"
-        title="无序列表"
-        onclick={() => editor?.chain().focus().toggleBulletList().run()}
+      </MaterialButton>
+      <MaterialButton kind="icon" variant={formatActive("bulletList") ? "tonal" : "standard"} class={["tool-btn", (formatActive("bulletList")) ? "active" : ""].filter(Boolean).join(" ")} type="button" aria-pressed={formatActive("bulletList")} disabled={mode === "markdown"} aria-label="列表" title="无序列表" onclick={() => editor?.chain().focus().toggleBulletList().run()}
       >
         <FluentIcon name="text-bullet-list" size={15} />
-      </button>
-      <button
-        type="button"
-        class="tool-btn"
-        class:active={formatActive("link")}
-        aria-pressed={formatActive("link")}
-        aria-label="插入链接"
-        title="插入安全链接"
-        onclick={openLinkModal}
+      </MaterialButton>
+      <MaterialButton kind="icon" variant={formatActive("link") ? "tonal" : "standard"} class={["tool-btn", (formatActive("link")) ? "active" : ""].filter(Boolean).join(" ")} type="button" aria-pressed={formatActive("link")} aria-label="插入链接" title="插入安全链接" onclick={openLinkModal}
       >
         <FluentIcon name="link" size={15} />
-      </button>
+      </MaterialButton>
     </div>
 
     <div class="right-tools">
-      <button
-        type="button"
-        class="mode-btn"
-        class:active={mode === "markdown"}
-        aria-pressed={mode === "markdown"}
-        aria-label="切换 Markdown 源码模式"
-        onclick={toggleMode}
+      <MaterialButton variant={mode === "markdown" ? "tonal" : "text"} class={["mode-btn", (mode === "markdown") ? "active" : ""].filter(Boolean).join(" ")} type="button" aria-pressed={mode === "markdown"} aria-label="切换 Markdown 源码模式" onclick={toggleMode}
       >
         <FluentIcon name="code" size={14} />
         <span>{mode === "markdown" ? "可视化" : "Markdown"}</span>
-      </button>
-      <button
-        type="button"
-        class="tool-btn"
-        aria-label={expanded ? "收起编辑器" : "展开编辑器"}
-        aria-expanded={expanded}
-        onclick={() => (expanded = !expanded)}
+      </MaterialButton>
+      <MaterialButton kind="icon" variant="standard" class="tool-btn" type="button" aria-label={expanded ? "收起编辑器" : "展开编辑器"} aria-expanded={expanded} onclick={() => (expanded = !expanded)}
       >
         {#if expanded}
           <FluentIcon name="arrow-minimize" size={14} />
         {:else}
           <FluentIcon name="arrow-maximize" size={14} />
         {/if}
-      </button>
+      </MaterialButton>
     </div>
   </div>
 </div>
 
-<Dialog.Root bind:open={linkDialogOpen}>
-  <Dialog.Portal>
-    <Dialog.Overlay forceMount>
-      {#snippet child({ props, open: isOpen })}
-        {#if isOpen}
-          <div {...props} class="atha-dialog-overlay" transition:fade={{ duration: 120 }}></div>
-        {/if}
-      {/snippet}
-    </Dialog.Overlay>
-    <Dialog.Content forceMount preventBodyPointerEvents={false}>
-      {#snippet child({ props, open: isOpen })}
-        {#if isOpen}
-          <div
-            {...props}
-            class="atha-dialog-content link-dialog"
-            transition:scale={{ start: 0.96, duration: 140, easing: cubicOut }}
-          >
-            <Dialog.Title class="dialog-heading">插入安全链接</Dialog.Title>
-            <Dialog.Description class="dialog-sub">
+<Overlay bind:open={linkDialogOpen} label="插入安全链接" headline="插入安全链接" size="small">
+            <p class="dialog-sub">
               为防止脚本注入，仅接收以 http:// 或 https:// 开头的外部链接。
-            </Dialog.Description>
+            </p>
             <form class="link-form" onsubmit={submitLinkModal}>
-              <div class="well-input link-input-wrap">
-                <input
+              <div class="link-input-wrap">
+                <MaterialTextField
                   type="text"
                   aria-label="链接地址"
                   bind:value={linkUrl}
@@ -511,18 +424,13 @@
                 <p class="link-err" role="alert">{linkError}</p>
               {/if}
               <div class="link-actions">
-                <button type="button" class="pill-btn" onclick={() => (linkDialogOpen = false)}>
+                <MaterialButton variant="tonal" type="button" onclick={() => (linkDialogOpen = false)}>
                   取消
-                </button>
-                <button type="submit" class="accent-btn">确定插入</button>
+                </MaterialButton>
+                <MaterialButton variant="filled" type="submit">确定插入</MaterialButton>
               </div>
             </form>
-          </div>
-        {/if}
-      {/snippet}
-    </Dialog.Content>
-  </Dialog.Portal>
-</Dialog.Root>
+</Overlay>
 
 <style>
   .composer-card {
@@ -580,45 +488,6 @@
     gap: 2px;
   }
 
-  .tool-btn {
-    width: 36px;
-    height: 36px;
-    border-radius: var(--radius-xs);
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    color: var(--ink-secondary);
-    transition: background-color 140ms var(--ease-smooth), color 140ms var(--ease-smooth);
-  }
-
-  .tool-btn:hover:not(:disabled) {
-    background: var(--bg-well);
-    color: var(--ink-primary);
-  }
-
-  .tool-btn.active {
-    background: var(--accent-soft);
-    color: var(--accent);
-  }
-
-  .mode-btn {
-    display: inline-flex;
-    align-items: center;
-    gap: 5px;
-    height: 36px;
-    padding: 0 10px;
-    border-radius: var(--radius-pill);
-    background: var(--bg-well);
-    color: var(--ink-secondary);
-    font-size: 12px;
-    font-weight: 500;
-  }
-
-  .mode-btn.active {
-    background: var(--accent-soft);
-    color: var(--accent);
-  }
-
   .composer-error {
     padding: 8px 12px;
     border-radius: var(--radius-sm);
@@ -655,39 +524,6 @@
       --ink-muted: HighlightText;
       --ink-secondary: HighlightText;
     }
-  }
-
-  .format-toggle,
-  .send-btn {
-    flex: none;
-    display: grid;
-    place-items: center;
-    width: 44px;
-    height: 44px;
-    border-radius: var(--radius-pill);
-    color: var(--ink-secondary);
-  }
-
-  .format-toggle:hover:not(:disabled) {
-    background: var(--bg-well-hover);
-  }
-
-  .format-toggle[aria-expanded="true"] {
-    background: var(--accent-soft);
-    color: var(--accent);
-  }
-
-  .send-btn {
-    background: var(--bg-well);
-  }
-
-  .send-btn:not(:disabled) {
-    background: var(--accent);
-    color: var(--accent-ink);
-  }
-
-  .send-btn:hover:not(:disabled) {
-    background: var(--accent-hover);
   }
 
   .editor-area {
@@ -735,25 +571,6 @@
     resize: vertical;
   }
 
-  @media (pointer: coarse) {
-    .tool-btn,
-    .mode-btn {
-      min-height: 44px;
-    }
-
-    .tool-btn {
-      min-width: 44px;
-    }
-  }
-
-  .link-dialog {
-    left: 50%;
-    top: 50%;
-    transform: none;
-    translate: -50% -50%;
-    max-width: 420px;
-  }
-
   .link-form {
     display: flex;
     flex-direction: column;
@@ -765,11 +582,6 @@
     padding: 0 14px;
     display: flex;
     align-items: center;
-  }
-
-  .link-input-wrap input {
-    width: 100%;
-    font-size: 14px;
   }
 
   .link-err {

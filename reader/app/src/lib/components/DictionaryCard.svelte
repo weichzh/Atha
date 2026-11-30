@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { Card } from "material/svelte";
+  import MaterialButton from "./ui/Button.svelte";
   import FluentIcon from "./ui/FluentIcon.svelte";
   import { fly } from "svelte/transition";
   import { cubicOut } from "svelte/easing";
@@ -38,39 +40,30 @@
 </script>
 
 <aside
-  class="dict-card glass-popover"
+  class="dict-card"
   aria-label="离线查词结果"
   transition:fly={{ y: 16, duration: 220, easing: cubicOut }}
   onpointerdown={(e) => e.stopPropagation()}
 >
+  <Card variant="elevated">
   <div class="dict-head">
     <div class="dict-badge">
       <FluentIcon name="book-open" size={14} />
       <span>离线词典</span>
     </div>
     <div class="dict-controls">
-      <button
-        type="button"
-        class="scale-step"
-        aria-label="缩小词典字号"
-        disabled={fontScale === dictionaryFontScales[0]}
-        onclick={() => stepScale(-1)}
+      <MaterialButton kind="icon" variant="standard" class="scale-step" type="button" aria-label="缩小词典字号" disabled={fontScale === dictionaryFontScales[0]} onclick={() => stepScale(-1)}
       >
         A-
-      </button>
+      </MaterialButton>
       <span class="scale-val tabular">{Math.round(fontScale * 100)}%</span>
-      <button
-        type="button"
-        class="scale-step"
-        aria-label="放大词典字号"
-        disabled={fontScale === dictionaryFontScales.at(-1)}
-        onclick={() => stepScale(1)}
+      <MaterialButton kind="icon" variant="standard" class="scale-step" type="button" aria-label="放大词典字号" disabled={fontScale === dictionaryFontScales.at(-1)} onclick={() => stepScale(1)}
       >
         A+
-      </button>
-      <button type="button" class="icon-btn" aria-label="关闭词典" onclick={onClose}>
+      </MaterialButton>
+      <MaterialButton kind="icon" variant="standard" type="button" aria-label="关闭词典" onclick={onClose}>
         <FluentIcon name="dismiss" size={16} />
-      </button>
+      </MaterialButton>
     </div>
   </div>
 
@@ -83,20 +76,18 @@
       <p class="dict-loading">未找到 “{query}” 的词条。</p>
     {/if}
   </div>
+  </Card>
 </aside>
 
 <style>
   .dict-card {
     position: fixed;
-    right: 24px;
-    bottom: 84px;
+    right: calc(24px + var(--safe-area-right));
+    bottom: calc(84px + var(--safe-area-bottom));
     z-index: 66;
     width: min(calc(100vw - 32px), 380px);
     max-height: 54vh;
-    display: flex;
-    flex-direction: column;
-    border-radius: var(--radius-xl);
-    padding: 16px 18px 18px;
+
   }
 
   .dict-head {
@@ -122,16 +113,6 @@
     gap: 4px;
   }
 
-  .scale-step {
-    min-width: 30px;
-    height: 28px;
-    border-radius: var(--radius-pill);
-    background: var(--bg-well);
-    font-size: 12px;
-    font-weight: 600;
-    color: var(--ink-secondary);
-  }
-
   .scale-val {
     font-size: 11.5px;
     color: var(--ink-muted);
@@ -141,6 +122,7 @@
 
   .dict-body {
     overflow-y: auto;
+    max-height: 38dvh;
     line-height: 1.65;
     color: var(--ink-primary);
   }

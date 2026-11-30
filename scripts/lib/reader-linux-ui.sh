@@ -4,12 +4,25 @@
 
 click_label() {
   local selector=$1 label=$2 element
-  element=$(execute_sync '
+  element=$(wait_for_script '
 const [selector, label] = arguments;
-const button = [...document.querySelectorAll(selector)].find((it) =>
-  it.textContent.trim() === label && it.getClientRects().length);
-return button || null;' "$(jq -cn --arg selector "$selector" --arg label "$label" '[$selector,$label]')" |
-    jq -er '.["element-6066-11e4-a52e-4f735466cecf"]') || die "control not found: $label"
+const roots = [document];
+for (const root of roots) {
+  for (const node of root.querySelectorAll("m-navigation-bar,m-navigation-rail,m-radios"))
+    if (node.shadowRoot && node.getClientRects().length) roots.push(node.shadowRoot);
+}
+const button = roots.flatMap(root => [...root.querySelectorAll(selector)]).find(it =>
+  (it.getAttribute("aria-label") || it.labels?.[0]?.textContent.trim() || it.textContent.trim()) === label &&
+  it.getClientRects().length);
+let ready = false;
+if (button) {
+  const r = button.getBoundingClientRect(), root = button.getRootNode();
+  const hit = root.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+  ready = Boolean(hit && button.contains(hit));
+  if (!ready) button.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "instant" });
+}
+return {button: button || null, ready};' '.ready' "control not reachable: $label"     "$(jq -cn --arg selector "$selector" --arg label "$label" '[$selector,$label]')" |
+    jq -er '.button["element-6066-11e4-a52e-4f735466cecf"]') || die "control not found: $label"
   webdriver_click_element_ref "$element" || die "could not click: $label"
 }
 
@@ -64,7 +77,7 @@ const valid = rows.every(row => {
     title.right <= outer.right + 1 && author.right <= outer.right + 1 &&
     title.top <= author.top && thumb.bottom <= outer.bottom + 1;
 });
-const controls = [...document.querySelectorAll(".search-pill input, .bar-controls button, .import-btn, .range-tab, .sort-menu-trigger")];
+const controls = [...document.querySelectorAll(".search-pill input, .bar-controls button, .import-btn, .range-tabs [role=tab], .sort-menu-trigger")];
 return { width: innerWidth, count: rows.length, valid, controls: controls.length,
   clipped: controls.some(el => el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 1),
   overflow: document.documentElement.scrollWidth > innerWidth };' \
@@ -309,7 +322,7 @@ return {count: document.querySelectorAll(".shelf-catalog [data-shelf-open]").len
 }
 
 nav_tab() {
-  click_label '.nav-shell .nav-item' "$1"
+  click_label 'button[aria-current], .mtrl-navigation-bar button, .mtrl-navigation-rail button' "$1"
 }
 
 settings_section() {
@@ -324,17 +337,17 @@ verify_library_settings() {
   nav_tab '设置'
   settings_section appearance
   execute_sync 'globalThis.__readerPreferencesBeforeTheme = localStorage.getItem("atha.reader.application.v1"); return true;' >/dev/null
-  click_label '.settings-shell [role=radio]' '浅色纸感'
+  click_label 'm-radios label, .mtrl-radios__label' '浅色'
   wait_for_script '
 return {theme: document.documentElement.dataset.appTheme,
   saved: JSON.parse(localStorage.getItem("atha.app.appearance.v1") || "null")?.theme,
   unchanged: localStorage.getItem("atha.reader.application.v1") === globalThis.__readerPreferencesBeforeTheme,
-  modes: document.querySelectorAll(".settings-shell [role=radio]").length,
+  modes: [...document.querySelectorAll(".settings-shell m-radios")].flatMap(node => [...node.shadowRoot.querySelectorAll("input[type=radio]")]).length,
   overflow: document.documentElement.scrollWidth > innerWidth};' \
     '.theme == "light" and .saved == "light" and .unchanged and .modes == 3 and (.overflow | not)' \
     'application theme did not save independently of book appearance' >/dev/null
   capture_public_ui settings
-  click_label '.settings-shell [role=radio]' '跟随系统'
+  click_label 'm-radios label, .mtrl-radios__label' '跟随系统'
   execute_sync '
 globalThis.__appearanceBeforeReset = localStorage.getItem("atha.app.appearance.v1");
 localStorage.setItem("atha.reader.application.v1", JSON.stringify({
@@ -346,14 +359,14 @@ return true;' >/dev/null
 const detail = document.querySelector(".settings-detail");
 return {ranges: [...detail.querySelectorAll("[role=slider]")].map(el => el.getAttribute("aria-valuenow")),
   brightnessText: detail.querySelector("#app-typography-brightness")?.getAttribute("aria-valuetext"),
-  choices: [...detail.querySelectorAll("[role=radio][aria-checked=true]")].map(el => el.dataset.value)};' \
+  choices: [...detail.querySelectorAll("m-radios")].flatMap(node => [...node.shadowRoot.querySelectorAll("input[type=radio]:checked")].map(el => el.value))};' \
     '.ranges == ["24","93"] and .brightnessText == "93%" and .choices == ["serif","compact"]' \
     'reading defaults did not load into settings' >/dev/null
   [[ $(execute_sync 'const input = document.querySelector("#app-typography-fontSize"); input.focus(); return document.activeElement === input;') == true ]] ||
     die 'could not focus the application font-size slider'
   webdriver_key $'\uE014' || die 'could not increase the application font size'
-  click_label '.settings-detail [role=radio]' '现代无衬线'
-  click_label '.settings-detail [role=radio]' '舒展'
+  click_label 'm-radios label, .mtrl-radios__label' '现代无衬线'
+  click_label 'm-radios label, .mtrl-radios__label' '舒展'
   [[ $(execute_sync 'const input = document.querySelector("#app-typography-brightness"); input.focus(); return document.activeElement === input;') == true ]] ||
     die 'could not focus the application brightness slider'
   webdriver_key $'\uE012' || die 'could not decrease the application brightness'
@@ -801,8 +814,8 @@ verify_reader_redesign() {
     reader_chrome
     wait_for_script '
 const rect = selector => document.querySelector(selector)?.getBoundingClientRect();
-const tops = rect(".top-island"), bottom = rect(".bottom-island"), page = rect(".page");
-const targets = [...document.querySelectorAll(".top-island button,.bottom-island button")].filter(el => el.getClientRects().length);
+const tops = rect(".reader-top-bar"), bottom = rect(".reader-bottom-bar"), page = rect(".page");
+const targets = [...document.querySelectorAll(".reader-top-bar button,.reader-bottom-bar button")].filter(el => el.getClientRects().length);
 return {title: document.querySelector(".island-book")?.textContent,
   fits: tops && bottom && page && tops.left >= 0 && tops.right <= innerWidth && bottom.right <= innerWidth &&
     tops.bottom <= page.top + 2 && bottom.top >= page.bottom - 2 && bottom.bottom <= innerHeight,
@@ -872,7 +885,7 @@ return {paged: document.querySelector(".reader")?.dataset.readingMode === "paged
       click_label '.reader-settings-dialog [role=tab]' '默认'
     fi
     local size
-    size=$(execute_sync 'const slider = [...document.querySelectorAll(".reader-settings-dialog [role=slider]")].find(el => document.getElementById(el.getAttribute("aria-labelledby"))?.textContent === "页面字号"); slider?.focus(); return Number(slider?.getAttribute("aria-valuenow"));')
+    size=$(execute_sync 'const slider = [...document.querySelectorAll(".reader-settings-dialog [role=slider]")].find(el => el.getAttribute("aria-label") === "页面字号"); slider?.focus(); return Number(slider?.getAttribute("aria-valuenow"));')
     [[ $size =~ ^[0-9]+$ && $size -lt 40 ]] || die 'could not focus the reader font-size slider'
     webdriver_key $'\uE014' || die 'could not increase the font size'
     wait_for_script '

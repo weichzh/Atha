@@ -1,4 +1,5 @@
 <script lang="ts">
+  import MaterialButton from "./lib/components/ui/Button.svelte";
   import { onMount, tick } from "svelte";
   import FluentIcon from "./lib/components/ui/FluentIcon.svelte";
   import FluentIconSprite from "./lib/components/ui/FluentIconSprite.svelte";
@@ -505,15 +506,10 @@
 {/if}
 
 {#if entryActive || (activeRoute === "reader" && readerScreen === "waiting")}
-  <button
-    bind:this={openingBack}
-    type="button"
-    class="icon-btn opening-back"
-    aria-label={activeTab === "memory" ? "返回记忆" : "返回书架"}
-    onclick={backFromOpening}
+  <MaterialButton kind="icon" variant="standard" class="opening-back" bind:button={openingBack} type="button" aria-label={activeTab === "memory" ? "返回记忆" : "返回书架"} onclick={backFromOpening}
   >
     <FluentIcon name="arrow-left" size={19} />
-  </button>
+  </MaterialButton>
 {/if}
 
 {#if activeRoute === "reader"}
@@ -544,7 +540,7 @@
     {:else if readerBootError}
       <div class="reader-boot-error" role="alert">
         <p>未能加载阅读器。</p>
-        <button type="button" class="pill-btn" onclick={() => void handleBackToShelf()}>返回书架</button>
+        <MaterialButton variant="tonal" type="button" onclick={() => void handleBackToShelf()}>返回书架</MaterialButton>
       </div>
     {/if}
   </div>
@@ -622,7 +618,7 @@
     pointer-events: none;
   }
 
-  .opening-back {
+  :global(.opening-back) {
     position: fixed;
     top: calc(var(--app-safe-area-top) + 12px);
     left: calc(var(--app-safe-area-left) + 12px);

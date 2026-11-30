@@ -1,6 +1,10 @@
 <script lang="ts">
+  import SelectField from "./ui/SelectField.svelte";
+  import Overlay from "./ui/Overlay.svelte";
+  import MaterialTextField from "./ui/TextField.svelte";
+  import MaterialButton from "./ui/Button.svelte";
   import FluentIcon from "./ui/FluentIcon.svelte";
-  import { Dialog } from "bits-ui";
+
   import type { LibraryBook } from "../../library.ts";
   import { bookSorts, browseShelf, indexShelf, recentReadingSort } from "../../shelf-browse.ts";
   import { readShelfReading } from "../../shelf-reading.ts";
@@ -22,7 +26,6 @@
   let query = $state("");
   let order = $state<PickerOrder>(initialOrder);
   let draft = $state.raw<LibraryBook | null | undefined>(null);
-  let panel = $state<HTMLDivElement | null>(null);
   let refreshedBooks = $state.raw<LibraryBook[] | null>(null);
   let checking = $state(false);
   let error = $state("");
@@ -88,42 +91,28 @@
   }
 </script>
 
-<Dialog.Root bind:open {onOpenChange}>
-  <Dialog.Trigger type="button" class={`memory-picker-trigger pill-btn${currentBook ? " scoped" : ""}`}
-    aria-label={currentBook ? `挑书：${currentBook.title}` : "挑书"} title={currentBook ? `挑书：${currentBook.title}` : "挑书"}>
-    <FluentIcon name="library" size={18} />
-    <span class="trigger-caption">挑书</span>
-  </Dialog.Trigger>
-  <Dialog.Portal>
-    <Dialog.Overlay class="atha-dialog-overlay" />
-    <Dialog.Content class="atha-dialog-content memory-book-picker" bind:ref={panel} tabindex={-1}
-      onOpenAutoFocus={(event) => {
-      // Start with the drawer visible, rather than summoning a touch keyboard.
-      event.preventDefault();
-      panel?.focus({ preventScroll: true });
-    }}>
-      <Dialog.Title class="picker-title">挑书</Dialog.Title>
+<MaterialButton class="memory-picker-trigger" variant={currentBook ? "tonal" : "outlined"}
+  aria-haspopup="dialog" aria-expanded={open}
+  aria-label={currentBook ? `挑书：${currentBook.title}` : "挑书"}
+  title={currentBook ? `挑书：${currentBook.title}` : "挑书"}
+  onclick={() => { onOpenChange(true); open = true; }}>
+  <FluentIcon name="library" size={18} /><span class="picker-caption">挑书</span>
+</MaterialButton>
+<Overlay bind:open label="挑书" headline="挑书" mobileSheet focusPanel class="memory-book-picker" closed={() => onOpenChange(false)}>
+  <div class="picker-body">
       <div class="picker-tools">
-        <label class="picker-search well-input">
+        <label class="picker-search">
           <FluentIcon name="search" size={16} />
-          <input type="search" aria-label="查找书名或作者" placeholder="查找书名或作者" bind:value={query} />
+          <MaterialTextField type="search" aria-label="查找书名或作者" placeholder="查找书名或作者" bind:value={query} />
         </label>
         <div class="picker-order">
-          <label class="picker-sort">
-            <select aria-label="挑书排序" value={order.field} onchange={(event) => {
-              order = { field: event.currentTarget.value as PickerOrder["field"], reversed: false };
-            }}>
-              {#each orders as [field, label] (field)}
-                <option value={field}>{label}</option>
-              {/each}
-            </select>
-            <FluentIcon name="chevron-down" size={14} />
-          </label>
-          <button type="button" class="pill-btn direction" aria-label={`反转挑书排序：当前${directionLabel}`}
-            onclick={() => (order = { ...order, reversed: !order.reversed })}>
+          <SelectField label="挑书排序" value={order.field}
+            options={orders.map(([value, label]) => ({ value, label }))}
+            select={(field) => (order = { field, reversed: false })} />
+          <MaterialButton variant="tonal" class="direction" type="button" aria-label={`反转挑书排序：当前${directionLabel}`} onclick={() => (order = { ...order, reversed: !order.reversed })}>
             {#if order.reversed}<FluentIcon name="arrow-up" size={15} />{:else}<FluentIcon name="arrow-down" size={15} />{/if}
             {directionLabel}
-          </button>
+          </MaterialButton>
         </div>
       </div>
       <div class="picker-list" role="radiogroup" aria-label="记忆书籍范围">
@@ -159,16 +148,20 @@
         <p class="picker-error" role="alert">{error || "所选书籍已变更，请重新选择。"}</p>
       {/if}
       <div class="picker-actions">
-        <Dialog.Close type="button" class="pill-btn">取消</Dialog.Close>
-        <button type="button" class="accent-btn" aria-disabled={checking || choice === undefined} onclick={confirm}>
+        <MaterialButton variant="text" onclick={() => (open = false)}>取消</MaterialButton>
+        <MaterialButton variant="filled" type="button" aria-disabled={checking || choice === undefined} onclick={confirm}>
           {checking ? "正在核对…" : "确认"}
-        </button>
+        </MaterialButton>
       </div>
-    </Dialog.Content>
-  </Dialog.Portal>
-</Dialog.Root>
+  </div>
+</Overlay>
 
 <style>
+  @media (max-width: 420px) {
+    .picker-caption { display: none; }
+    :global(.memory-picker-trigger.mtrl-button) { min-inline-size: 44px; padding-inline: 8px; }
+  }
+
   :global(.memory-picker-trigger) {
     flex: none;
     display: inline-flex;
@@ -188,24 +181,20 @@
   :global(.memory-picker-trigger.scoped:hover) {
     background: var(--accent-soft-hover);
   }
-  .trigger-caption { font-size: 14px; }
 
-  :global(.atha-dialog-content.memory-book-picker) {
-    display: flex;
-    flex-direction: column;
-    gap: 12px;
-    overflow: hidden;
-    max-height: min(720px, calc(100dvh - 48px));
-    padding: 20px;
-    background: var(--bg-surface);
-  }
   :global(.memory-book-picker .picker-title) {
     margin: 0;
     font-size: 20px;
     line-height: 1.25;
     font-weight: 650;
   }
-  .picker-tools { display: grid; gap: 6px; }
+  .picker-body {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    max-block-size: min(520px, calc(100dvh - 148px - var(--app-safe-area-top) - var(--app-safe-area-bottom)));
+  }
+  .picker-tools { display: grid; gap: 6px; flex: none; }
   .picker-search {
     display: flex;
     align-items: center;
@@ -214,42 +203,15 @@
     padding-inline: 12px;
     color: var(--ink-secondary);
   }
-  .picker-search input {
-    width: 100%;
-    min-width: 0;
-    height: 44px;
-    font-size: 16px;
-    color: var(--ink-primary);
-  }
-  .picker-search input::placeholder { color: var(--ink-secondary); }
+
+
   .picker-order { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-  .picker-sort {
-    position: relative;
-    display: inline-flex;
-    align-items: center;
-  }
-  .picker-sort select {
-    appearance: none;
-    min-height: 44px;
-    padding: 0 30px 0 12px;
-    border-radius: var(--radius-pill);
-    background: var(--bg-well);
-    color: var(--ink-primary);
-    font: inherit;
-    font-size: 14px;
-    cursor: pointer;
-  }
-  .picker-sort :global(svg) { position: absolute; right: 9px; pointer-events: none; }
-  .direction {
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
-    min-height: 44px;
-    white-space: nowrap;
-    font-size: 14px;
-    color: var(--ink-secondary);
-  }
+
+
+
+
   .picker-list {
+    flex: 1 1 auto;
     min-height: 0;
     overflow: auto;
     overscroll-behavior: contain;
@@ -282,25 +244,7 @@
   .picker-fact { flex: none; white-space: nowrap; }
   .picker-empty, .picker-error { margin: 0; color: var(--ink-secondary); font-size: 14px; }
   .picker-empty { padding: 10px; }
-  .picker-actions { display: flex; justify-content: flex-end; gap: 8px; }
+  .picker-actions { flex: none; display: flex; justify-content: flex-end; gap: 8px; }
   .picker-actions > :global(button) { min-width: 64px; min-height: 44px; }
 
-  @media (max-width: 520px) {
-    .trigger-caption { display: none; }
-    :global(.atha-dialog-content.memory-book-picker) {
-      left: 0;
-      top: 0;
-      transform: none;
-      width: 100%;
-      max-height: min(75dvh, calc(100dvh - var(--app-safe-area-bottom)));
-      border-radius: 0 0 var(--radius-xl) var(--radius-xl);
-      padding: calc(14px + var(--app-safe-area-top)) max(14px, var(--app-safe-area-right)) 14px max(14px, var(--app-safe-area-left));
-    }
-    @media (prefers-reduced-motion: no-preference) {
-      :global(.atha-dialog-content.memory-book-picker) { animation: book-picker-drop 180ms var(--ease-smooth) both; }
-    }
-  }
-  @keyframes book-picker-drop {
-    from { translate: 0 -12px; opacity: 0; }
-  }
 </style>

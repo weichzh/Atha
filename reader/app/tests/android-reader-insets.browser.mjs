@@ -90,14 +90,16 @@ async function run() {
   const nav = page.getByRole("navigation", { name: "主导航" });
   const fab = page.getByRole("button", { name: "展开最近在读" });
   const checkMobileDock = async () => {
-    await withinSafeArea(".nav-shell");
-    for (const n of [1, 2, 3]) await withinSafeArea(`.nav-shell .nav-item:nth-child(${n})`);
-    const box = await navShell.boundingBox();
-    assert.equal(page.viewportSize().height - 24 - box.y - box.height, 10, "safe bottom gap");
-    assert.ok(box.x > 12 && box.x + box.width < page.viewportSize().width - 18, "the island also floats clear of both side insets");
+    await withinSafeArea(".compact-navigation m-navigation-bar");
+    const box = await nav.boundingBox();
+    assert.equal(page.viewportSize().height - 24 - box.y - box.height, 0, "targets stop at the bottom safe inset");
+    assert.equal(box.x, 12);
+    assert.equal(box.x + box.width, page.viewportSize().width - 18);
+    const shell = await navShell.boundingBox();
+    assert.equal(shell.y + shell.height, page.viewportSize().height, "surface extends below its targets");
     const targets = await nav.getByRole("button").evaluateAll(items => items.map(item => {
       const { x, y, width, height } = item.getBoundingClientRect();
-      const hit = document.elementFromPoint(x + width / 2, y + height / 2);
+      const hit = item.getRootNode().elementFromPoint(x + width / 2, y + height / 2);
       return width >= 44 && height >= 44 && item.contains(hit);
     }));
     assert.deepEqual(targets, [true, true, true], "each tab must present a reachable touch target");
@@ -459,17 +461,17 @@ async function run() {
   await page.keyboard.press("h");
   await waitForMode("bars:visible");
   await page.waitForFunction(() => {
-    const top = document.querySelector(".top-island");
-    return top && top.getBoundingClientRect().top >= 58 - 1;
+    const top = document.querySelector(".reader-top-bar");
+    return top && top.getBoundingClientRect().top >= 48;
   });
-  await withinSafeArea(".top-island");
-  await withinSafeArea(".bottom-island");
+  await withinSafeArea(".reader-top-bar");
+  await withinSafeArea(".reader-bottom-bar");
   if (process.env.ATHA_INSETS_SCREENSHOT) {
     await page.screenshot({ path: process.env.ATHA_INSETS_SCREENSHOT, animations: "disabled" });
   }
   assert.equal(await viewportHeight(), initialHeight);
-  const upper = await page.locator(".top-island").boundingBox();
-  const lower = await page.locator(".bottom-island").boundingBox();
+  const upper = await page.locator(".reader-top-bar").boundingBox();
+  const lower = await page.locator(".reader-bottom-bar").boundingBox();
   assert.ok(upper.y + upper.height <= frame.y && lower.y >= frame.y + frame.height, "chrome must not cover body");
   await page.keyboard.press("Control+f");
   const bookSearch = page.getByRole("searchbox", { name: "搜索本书正文" });
@@ -534,9 +536,11 @@ async function run() {
   await nav.getByRole("button", { name: "书架" }).focus();
   await page.keyboard.press("Tab");
   const memory = nav.getByRole("button", { name: "记忆" });
-  assert.equal(await memory.evaluate(el => el.matches(":focus-visible") &&
-    getComputedStyle(el).outlineStyle === "none" &&
-    getComputedStyle(el).backgroundColor !== "rgba(0, 0, 0, 0)"), true);
+  assert.equal(await memory.evaluate(el => {
+    const indicator = el.querySelector(".mtrl-navigation-bar__indicator");
+    return el.matches(":focus-visible") && getComputedStyle(indicator).outlineStyle === "solid" &&
+      parseFloat(getComputedStyle(indicator).outlineWidth) >= 2;
+  }), true);
   await page.keyboard.press("Enter");
   assert.equal(await memory.getAttribute("aria-current"), "page");
   const currentNav = () => nav.locator('[aria-current="page"]');
@@ -549,8 +553,11 @@ async function run() {
   assert.equal(await nav.getByRole("button", { name: "书架" }).getAttribute("aria-current"), "page");
 
   await page.setViewportSize({ width: 1280, height: 820 });
-  const rail = await navShell.boundingBox();
-  assert.ok(rail.x === 32 && rail.y === 72 && rail.width === 196 && rail.height > rail.width, "wide sidebar geometry stays unchanged");
+  const rail = await nav.boundingBox();
+  const railSurface = await navShell.boundingBox();
+  assert.equal(rail.width, 96);
+  assert.ok(rail.x >= 12 && rail.y >= 48 && railSurface.height === 820,
+    "rail targets respect insets and the surface spans the window");
   if (process.env.ATHA_NAV_SCREENSHOT_DIR) {
     await send({ ...safe, ...hostBounds(page.viewportSize()), top: 0, right: 0, bottom: 0, left: 0 });
     await capture("shelf-1280");
@@ -562,7 +569,7 @@ async function run() {
   assert.equal(await nav.getByRole("button", { name: "书架" }).getAttribute("aria-current"), "page");
   if (process.env.ATHA_NAV_SCREENSHOT_DIR) {
     await page.setViewportSize({ width: 390, height: 844 });
-    await page.evaluate(() => { document.documentElement.dataset.appTheme = "dark"; });
+    await page.evaluate(() => { Object.assign(document.documentElement.dataset, { appTheme: "dark", themeMode: "dark" }); });
     await capture("shelf-390-dark");
   }
 

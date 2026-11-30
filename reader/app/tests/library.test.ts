@@ -90,7 +90,10 @@ test("feature styles consume the shared theme palette", () => {
   assert.match(appTokens, /--bg-canvas:/);
   assert.match(appTokens, /--ink-primary:/);
   assert.match(appTokens, /--accent:/);
-  assert.match(appTokens, /:root\[data-app-theme="dark"\]\s*\{/);
+  assert.match(appTokens, /--bg-canvas:\s*var\(--mtrl-sys-color-surface\)/);
+  assert.match(appTokens, /\[data-theme-mode="dark"\]\s*\{\s*color-scheme:\s*dark/);
+  const adapter = readFileSync(new URL("../src/lib/data/library-adapter.ts", import.meta.url), "utf8");
+  assert.match(adapter, /document\.documentElement\.dataset\.themeMode = resolved;/);
   assert.doesNotMatch(appTokens, /@media\s*\(prefers-color-scheme:/);
   const palette = readFileSync(new URL("../../theme.css", import.meta.url), "utf8");
   assert.match(palette, /--color-ink:/);

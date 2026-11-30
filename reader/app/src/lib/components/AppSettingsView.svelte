@@ -1,4 +1,7 @@
 <script lang="ts">
+  import SettingsIndexGroup from "./SettingsIndexGroup.svelte";
+  import { AppBar, Switch } from "material/svelte";
+  import MaterialTextField from "./ui/TextField.svelte";
   import FluentIcon from "./ui/FluentIcon.svelte";
   import type { FluentIconName } from "../icons/catalog.ts";
   import { onMount, tick } from "svelte";
@@ -30,7 +33,7 @@
     type ShelfDesktopDensity,
     type ShelfMobileColumns,
   } from "../data/ui-prefs.svelte.ts";
-  import Button from "./ui/Button.svelte";
+  import MaterialButton from "./ui/Button.svelte";
   import RadioGroup from "./ui/RadioGroup.svelte";
   import Slider from "./ui/Slider.svelte";
   import ConfirmDialog from "./ConfirmDialog.svelte";
@@ -52,8 +55,8 @@
 
   const themeOptions: { value: AppTheme; label: string; icon: FluentIconName }[] = [
     { value: "system", label: "跟随系统", icon: "desktop" },
-    { value: "light", label: "浅色纸感", icon: "weather-sunny" },
-    { value: "dark", label: "黑曜石暗色", icon: "weather-moon" },
+    { value: "light", label: "浅色", icon: "weather-sunny" },
+    { value: "dark", label: "深色", icon: "weather-moon" },
   ];
 
   type Section = "appearance" | "shelf" | "reading" | "typography" | "dictionary" | "storage";
@@ -340,57 +343,41 @@
 
 <section class="settings-shell" aria-label="设置" aria-busy={applyingChange}>
   {#if !wide && section}
-    <header class="settings-header">
-      <button type="button" class="settings-back" aria-label="返回设置" disabled={applyingChange} onclick={() => void showIndex()}>
+    <AppBar type="small" noScroll noCompress aria-label="设置">
+    {#snippet leading()}
+      <MaterialButton kind="icon" variant="standard" class="settings-back" type="button" aria-label="返回设置" disabled={applyingChange} onclick={() => void showIndex()}>
         <FluentIcon name="arrow-left" size={17} />
-        <span>设置</span>
-      </button>
-      <h1 class="settings-subtitle">{sectionTitle}</h1>
-    </header>
+      </MaterialButton>
+    {/snippet}
+    <h1 class="settings-subtitle">{sectionTitle}</h1>
+  </AppBar>
   {:else}
     <h1 class="visually-hidden">设置</h1>
   {/if}
 
   {#if statusMessage}
-    <div class="toast-banner glass-island" role="status">{statusMessage}</div>
+    <div class="toast-banner toolbar-surface" role="status">{statusMessage}</div>
   {/if}
 
   <div class="settings-layout">
     {#if wide || !section}
       <nav class="settings-index" aria-label="设置项目" bind:this={indexEl}>
-        <button type="button" class="icon-btn settings-search-toggle" aria-label="搜索设置项"
-          aria-expanded={searchOpen} bind:this={searchToggle} onclick={() => void toggleSearch()}>
+        <MaterialButton kind="icon" variant="standard" class="settings-search-toggle" type="button" aria-label="搜索设置项" aria-expanded={searchOpen} bind:button={searchToggle} onclick={() => void toggleSearch()}>
           {#if searchOpen}<FluentIcon name="dismiss" size={19} />{:else}<FluentIcon name="search" size={19} />{/if}
-        </button>
+        </MaterialButton>
         {#if searchOpen}
-          <div class="well-input settings-search">
+          <div class="settings-search">
             <FluentIcon name="search" size={16} />
-            <input type="search" aria-label="搜索设置" placeholder="检索主题、列数、翻页、词典或备份…" bind:value={query} bind:this={searchInput} />
+            <MaterialTextField type="search" aria-label="搜索设置" placeholder="检索主题、列数、翻页、词典或备份…" bind:value={query} bind:input={searchInput} />
             {#if query}
-              <button type="button" class="icon-btn" aria-label="清除搜索" onclick={clearSearch}><FluentIcon name="dismiss" size={16} /></button>
+              <MaterialButton kind="icon" variant="standard" type="button" aria-label="清除搜索" onclick={clearSearch}><FluentIcon name="dismiss" size={16} /></MaterialButton>
             {/if}
           </div>
         {/if}
         {#each sectionGroups as group (group.title)}
           <section class="settings-index-group">
             <h2>{group.title}</h2>
-            <div class="settings-group-card">
-              {#each group.items as item (item.id)}
-                <button
-                  type="button"
-                  class="settings-link"
-                  class:current={section === item.id}
-                  data-setting={item.id}
-                  aria-current={section === item.id ? "true" : undefined}
-                  onclick={() => void showSection(item.id)}
-                >
-                  <FluentIcon name={item.icon} size={19} />
-                  <span>{item.label}</span>
-                  {#if item.detail}<span class="settings-value">{item.detail}</span>{/if}
-                  <FluentIcon name="chevron-right" size={17} />
-                </button>
-              {/each}
-            </div>
+            <SettingsIndexGroup label={group.title} items={group.items} current={section} select={(id) => void showSection(id)} />
           </section>
         {:else}
           <p class="settings-empty" role="status">没有匹配的设置。</p>
@@ -408,22 +395,8 @@
             </div>
             <p class="block-desc">决定书房工具界面的明暗呈现，不会覆盖书籍正文内的日间 / 纸色 / 夜间主题。</p>
 
-            <div class="settings-group-card" role="radiogroup" aria-label="应用外观模式">
-              {#each themeOptions as opt (opt.value)}
-                <button
-                  type="button"
-                  role="radio"
-                  aria-checked={appTheme === opt.value}
-                  class="settings-link theme-row"
-                  class:current={appTheme === opt.value}
-                  onclick={() => selectTheme(opt.value)}
-                >
-                  <FluentIcon name={opt.icon} size={18} />
-                  <span>{opt.label}</span>
-                  {#if appTheme === opt.value}<span class="selected-theme" aria-hidden="true">当前使用</span>{/if}
-                </button>
-              {/each}
-            </div>
+            <RadioGroup label="应用外观模式" value={appTheme} options={themeOptions}
+              direction="vertical" onCommit={(next) => { selectTheme(next); return true; }} />
           </section>
 
         {:else if section === "shelf"}
@@ -433,32 +406,12 @@
               <span class="scope-tag">仅此设备</span>
             </div>
             <div class="preference-rows">
-              <fieldset class="preference-options">
-                <legend>手机封面列数</legend>
-                <div class="choice-row">
-                  {#each mobileColumns as value (value)}
-                    <button type="button" class="preference-choice" aria-pressed={uiPrefs.state.shelfMobileColumns === value}
-                      onclick={() => uiPrefs.update({ shelfMobileColumns: value })}>{value} 列</button>
-                  {/each}
-                </div>
-              </fieldset>
-              <fieldset class="preference-options">
-                <legend>桌面封面密度</legend>
-                <div class="choice-row">
-                  {#each densityChoices as opt (opt.value)}
-                    <button type="button" class="preference-choice" aria-pressed={uiPrefs.state.shelfDesktopDensity === opt.value}
-                      onclick={() => uiPrefs.update({ shelfDesktopDensity: opt.value })}>{opt.label}</button>
-                  {/each}
-                </div>
-              </fieldset>
-              <label class="app-field-focus">
-                <span>封面下显示书名和作者</span>
-                <input
-                  type="checkbox"
-                  checked={uiPrefs.state.shelfShowMeta}
-                  onchange={(event) => uiPrefs.update({ shelfShowMeta: event.currentTarget.checked })}
-                />
-              </label>
+              <RadioGroup label="手机封面列数" value={String(uiPrefs.state.shelfMobileColumns)} options={mobileColumns.map((value) => ({ value: String(value), label: `${value} 列` }))}
+                onCommit={(next) => { uiPrefs.update({ shelfMobileColumns: Number(next) as typeof mobileColumns[number] }); return true; }} />
+              <RadioGroup label="桌面封面密度" value={uiPrefs.state.shelfDesktopDensity} options={densityChoices}
+                onCommit={(next) => { uiPrefs.update({ shelfDesktopDensity: next }); return true; }} />
+              <Switch label="封面下显示书名和作者" aria-label="封面下显示书名和作者" checked={uiPrefs.state.shelfShowMeta}
+                onchange={({ detail: { checked } }) => uiPrefs.update({ shelfShowMeta: checked })} />
             </div>
           </section>
 
@@ -468,46 +421,17 @@
               <h2 id="current-setting-heading">阅读与翻页</h2>
             </div>
             <div class="preference-rows">
-              <fieldset class="preference-options">
-                <legend>阅读控件</legend>
-                <div class="choice-row">
-                  {#each chromeChoices as opt (opt.value)}
-                    <button type="button" class="preference-choice" aria-pressed={uiPrefs.state.readerChromeStyle === opt.value}
-                      onclick={() => uiPrefs.update({ readerChromeStyle: opt.value })}>{opt.label}</button>
-                  {/each}
-                </div>
-              </fieldset>
-              <fieldset class="preference-options" aria-describedby="app-reader-turn-hint">
-                <legend>分页动效</legend>
-                <div class="choice-row">
-                  {#each turnChoices as opt (opt.value)}
-                    <button type="button" class="preference-choice" aria-pressed={pageTurnStyle === opt.value}
-                      onclick={() => uiPrefs.update({ pageTurnStyle: opt.value })}>{opt.label}</button>
-                  {/each}
-                </div>
-              </fieldset>
+              <RadioGroup label="阅读控件" value={uiPrefs.state.readerChromeStyle} options={chromeChoices}
+                onCommit={(next) => { uiPrefs.update({ readerChromeStyle: next }); return true; }} />
+              <RadioGroup label="分页动效" value={pageTurnStyle} options={turnChoices}
+                onCommit={(next) => { uiPrefs.update({ pageTurnStyle: next }); return true; }} />
               <p class="preference-hint" id="app-reader-turn-hint">仅影响分页的书；连续滚动在书内设置。</p>
             </div>
             <div class="preference-rows gesture-options">
-              <label class="app-field-focus" for="app-reader-pull">
-                <span>下拉书签</span>
-                <input
-                  id="app-reader-pull"
-                  type="checkbox"
-                  checked={uiPrefs.state.gesturePullBookmark}
-                  onchange={(event) => uiPrefs.update({ gesturePullBookmark: event.currentTarget.checked })}
-                />
-              </label>
-              <label class="app-field-focus" for="app-reader-swipe">
-                <span>上滑打开笔记</span>
-                <input
-                  id="app-reader-swipe"
-                  type="checkbox"
-                  checked={uiPrefs.state.gestureSwipeUpNotes}
-                  aria-describedby="app-reader-swipe-hint"
-                  onchange={(event) => uiPrefs.update({ gestureSwipeUpNotes: event.currentTarget.checked })}
-                />
-              </label>
+              <Switch label="下拉书签" aria-label="下拉书签" checked={uiPrefs.state.gesturePullBookmark}
+                onchange={({ detail: { checked } }) => uiPrefs.update({ gesturePullBookmark: checked })} />
+              <Switch label="上滑打开笔记" aria-label="上滑打开笔记" checked={uiPrefs.state.gestureSwipeUpNotes}
+                onchange={({ detail: { checked } }) => uiPrefs.update({ gestureSwipeUpNotes: checked })} />
               <p class="preference-hint" id="app-reader-swipe-hint">仅在极简分页模式下生效。</p>
             </div>
           </section>
@@ -536,10 +460,10 @@
                 <div class="action-title">恢复全书阅读默认排版</div>
                 <div class="action-sub">将阅读主题、亮度、字号（19px）、字体与行距还原至出厂基线；各书的独立覆盖不受影响。</div>
               </div>
-              <Button class="typography-reset" onclick={() => (confirmResetOpen = true)}>
+              <MaterialButton class="typography-reset" onclick={() => (confirmResetOpen = true)}>
                 <FluentIcon name="arrow-reset" size={15} />
                 <span>恢复默认</span>
-              </Button>
+              </MaterialButton>
             </div>
           </section>
 
@@ -555,16 +479,10 @@
                 <span class="panel-label">词典卡片字号缩放</span>
                 <div class="scale-pills" role="radiogroup" aria-label="词典字号缩放">
                   {#each dictionaryFontScales as scale (scale)}
-                    <button
-                      type="button"
-                      role="radio"
-                      aria-checked={fontScale === scale}
-                      class="scale-pill tabular"
-                      class:active={fontScale === scale}
-                      onclick={() => selectScale(scale)}
+                    <MaterialButton variant={fontScale === scale ? "tonal" : "text"} class={["scale-pill", "tabular", (fontScale === scale) ? "active" : ""].filter(Boolean).join(" ")} type="button" role="radio" aria-checked={fontScale === scale} onclick={() => selectScale(scale)}
                     >
                       {Math.round(scale * 100)}%
-                    </button>
+                    </MaterialButton>
                   {/each}
                 </div>
               </div>
@@ -584,25 +502,20 @@
                           {dict.format === "mdict" ? "MDict MDX" : "Kindle MOBI"} · {dict.entryCount.toLocaleString()} 词条
                         </div>
                       </div>
-                      <button
-                        type="button"
-                        class="icon-btn danger-hover"
-                        aria-label={`移除词典：${dict.title}`}
-                        disabled={applyingChange}
-                        onclick={() => (confirmRemoveDict = dict)}
+                      <MaterialButton kind="icon" variant="standard" tone="error" class="danger-hover" type="button" aria-label={`移除词典：${dict.title}`} disabled={applyingChange} onclick={() => (confirmRemoveDict = dict)}
                       >
                         <FluentIcon name="delete" size={16} />
-                      </button>
+                      </MaterialButton>
                     </div>
                   {/each}
                 {/if}
               </div>
 
               <div class="panel-foot">
-                <button type="button" class="pill-btn" onclick={handleImportDictionary}>
+                <MaterialButton variant="tonal" type="button" onclick={handleImportDictionary}>
                   <FluentIcon name="add" size={15} />
                   <span>导入本地词典</span>
-                </button>
+                </MaterialButton>
               </div>
             </div>
           </section>
@@ -646,14 +559,14 @@
               {/if}
 
               <div class="backup-actions">
-                <button type="button" class="accent-btn" onclick={handleBackup}>
+                <MaterialButton variant="filled" type="button" onclick={handleBackup}>
                   <FluentIcon name="arrow-download" size={15} />
                   <span>导出 .atha-data 完整备份</span>
-                </button>
-                <button type="button" class="pill-btn" onclick={handleRestoreTrigger}>
+                </MaterialButton>
+                <MaterialButton variant="tonal" type="button" onclick={handleRestoreTrigger}>
                   <FluentIcon name="arrow-upload" size={15} />
                   <span>从备份文件恢复</span>
-                </button>
+                </MaterialButton>
                 <input
                   bind:this={restoreInputEl}
                   type="file"
@@ -699,7 +612,7 @@
 
 <style>
   .settings-shell {
-    padding: 36px 40px 96px 248px;
+    padding: 36px 40px 96px 124px;
     max-width: 1180px;
     margin: 0 auto;
     min-height: 100vh;
@@ -732,7 +645,7 @@
     text-align: center;
   }
 
-  .settings-search-toggle {
+  :global(.settings-search-toggle) {
     position: absolute;
     inset-block-start: 0;
     inset-inline-end: 0;
@@ -760,15 +673,6 @@
     color: var(--ink-secondary);
   }
 
-  .settings-search input {
-    flex: 1;
-    min-width: 0;
-    font-size: 14px;
-    color: var(--ink-primary);
-  }
-
-  .settings-search .icon-btn { width: 32px; height: 32px; }
-
   .settings-index-group + .settings-index-group,
   .settings-search + .settings-index-group { margin-top: 22px; }
 
@@ -779,7 +683,7 @@
     color: var(--ink-secondary);
   }
 
-  .settings-search-toggle + .settings-index-group h2 {
+  :global(.settings-search-toggle) + .settings-index-group h2 {
     display: flex;
     align-items: center;
     min-height: 44px;
@@ -849,27 +753,11 @@
     box-shadow: var(--shadow-xs);
   }
 
-  .preference-rows > label {
-    min-height: 44px;
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 16px;
-    font-size: 14px;
-  }
-
   .preference-options {
     min-inline-size: 0;
     margin: 0;
     padding: 0;
     border: 0;
-  }
-
-  .preference-options legend {
-    margin-bottom: 8px;
-    padding: 0;
-    font-size: 13.5px;
-    font-weight: 600;
   }
 
   .choice-row { display: flex; flex-wrap: wrap; gap: 8px; }
@@ -880,18 +768,6 @@
     border-radius: var(--radius-md);
     background: var(--bg-well);
     font-size: 14px;
-  }
-
-  .preference-choice[aria-pressed="true"] {
-    background: var(--accent-soft);
-    color: var(--accent);
-  }
-
-  .preference-rows > label input {
-    width: 22px;
-    height: 22px;
-    margin: 0 10px;
-    accent-color: var(--accent);
   }
 
   .typography-block { max-width: 540px; }

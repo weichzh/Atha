@@ -1,11 +1,11 @@
 <script lang="ts">
-  import { DropdownMenu } from "bits-ui";
+  import AnchoredMenu from "./ui/AnchoredMenu.svelte";
   import { editMenuFor, type DesktopMenuItem } from "../data/desktop-edit-menu.ts";
 
   let open = $state(false);
   let point = $state({ x: 0, y: 0 });
   let anchor = $state<HTMLSpanElement | null>(null);
-  let portalTarget = $state<HTMLElement>();
+  let anchorHost: HTMLDivElement;
   let items = $state.raw<DesktopMenuItem[]>([]);
   let message = $state("");
   let restoreFocus: () => void = () => {};
@@ -20,7 +20,7 @@
       point = { x: event.clientX, y: event.clientY };
     }
     items = actions;
-    portalTarget = target.closest<HTMLElement>("[role=dialog]") ?? undefined;
+    if (anchor) (target.closest<HTMLElement>("[role=dialog]") ?? anchorHost).append(anchor);
     restoreFocus = restore;
     open = true;
   }
@@ -69,30 +69,19 @@
 
 <svelte:window oncontextmenu={handleContextMenu} onkeydown={handleKeydown} />
 
-<span class="menu-anchor" aria-hidden="true" bind:this={anchor} style:left={`${point.x}px`} style:top={`${point.y}px`}></span>
-<DropdownMenu.Root bind:open>
-  <DropdownMenu.Portal to={portalTarget}>
-    <DropdownMenu.Content
-      class="desktop-context-menu"
-      aria-label="快捷操作"
-      customAnchor={anchor}
-      align="start"
-      sideOffset={3}
-      collisionPadding={8}
-      onCloseAutoFocus={(event) => event.preventDefault()}
-      onEscapeKeydown={() => restoreFocus()}
-    >
-      {#each items as item (item.label)}
-        {#if item.separate}
-          <DropdownMenu.Separator class="menu-divider" />
-        {/if}
-        <DropdownMenu.Item class="menu-item" disabled={item.disabled} onSelect={() => void select(item)}>
-          {item.label}
-        </DropdownMenu.Item>
-      {/each}
-    </DropdownMenu.Content>
-  </DropdownMenu.Portal>
-</DropdownMenu.Root>
+<div class="anchor-host" bind:this={anchorHost}>
+  <span class="menu-anchor" aria-hidden="true" bind:this={anchor} style:left={`${point.x}px`} style:top={`${point.y}px`}></span>
+</div>
+<AnchoredMenu {anchor} manual bind:open label="快捷操作" class="desktop-context-menu" position="bottom-start"
+  items={items.flatMap((item, index) => [
+    ...(item.separate ? [{ type: "divider" as const }] : []),
+    { id: String(index), text: item.label, disabled: item.disabled },
+  ])}
+  select={(id) => { const item = items[Number(id)]; if (item) void select(item); }}
+  closed={(event) => {
+    if (event instanceof KeyboardEvent) restoreFocus();
+    if (anchor) anchorHost.append(anchor);
+  }} />
 
 <div class="menu-status" role="status">{message}</div>
 
@@ -104,41 +93,7 @@
     pointer-events: none;
   }
 
-  :global(.desktop-context-menu) {
-    z-index: 200;
-    min-inline-size: 9rem;
-    padding: 4px;
-    border-radius: 10px;
-    background: var(--bg-surface);
-    color: var(--ink-primary);
-    box-shadow: var(--shadow-popover);
-    font-size: 0.875rem;
-    user-select: none;
-  }
-
-  :global(.desktop-context-menu .menu-item) {
-    display: flex;
-    align-items: center;
-    min-block-size: 2rem;
-    padding-inline: 0.75rem;
-    border-radius: 6px;
-    white-space: nowrap;
-    outline: none;
-    cursor: default;
-  }
-
-  :global(.desktop-context-menu .menu-item[data-highlighted]) {
-    background: var(--focus-fill);
-  }
-
-  :global(.desktop-context-menu .menu-item[data-disabled]) {
-    color: var(--ink-muted);
-  }
-
-  :global(.desktop-context-menu .menu-divider) {
-    margin: 4px 6px;
-    border-block-start: 1px solid var(--bg-well-active);
-  }
+  .anchor-host { display: contents; }
 
   .menu-status:not(:empty) {
     position: fixed;

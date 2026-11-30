@@ -1,4 +1,5 @@
 <script lang="ts">
+  import MaterialButton from "./ui/Button.svelte";
   import FluentIcon from "./ui/FluentIcon.svelte";
   import { fade, scale } from "svelte/transition";
   import { cubicOut } from "svelte/easing";
@@ -32,9 +33,9 @@
     >
       <div class="lightbox-head">
         <span class="lightbox-title">{payload.title}</span>
-        <button type="button" class="lightbox-close" aria-label="关闭大图" onclick={onClose}>
+        <MaterialButton kind="icon" variant="standard" class="lightbox-close" type="button" aria-label="关闭大图" onclick={onClose}>
           <FluentIcon name="dismiss" size={18} />
-        </button>
+        </MaterialButton>
       </div>
       <div class="lightbox-stage" style:color-scheme={colorScheme}>
         {@html payload.html}
@@ -53,8 +54,6 @@
     justify-content: center;
     padding: 28px;
     background: rgba(16, 15, 13, 0.78);
-    backdrop-filter: blur(22px);
-    -webkit-backdrop-filter: blur(22px);
   }
 
   .lightbox-surface {
@@ -80,17 +79,6 @@
     font-size: 14px;
     font-weight: 600;
     color: var(--ink-secondary);
-  }
-
-  .lightbox-close {
-    width: 34px;
-    height: 34px;
-    border-radius: 999px;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    background: var(--bg-well);
-    color: var(--ink-primary);
   }
 
   .lightbox-stage {

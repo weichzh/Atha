@@ -47,7 +47,7 @@ async function verticalTouch(page) {
 
 async function regionGeometry(page) {
   const box = async selector => page.locator(selector).boundingBox();
-  const [top, frame, bottom] = await Promise.all([box(".top-island"), box(".reader-frame"), box(".bottom-island")]);
+  const [top, frame, bottom] = await Promise.all([box(".reader-top-bar"), box(".reader-frame"), box(".reader-bottom-bar")]);
   assert.ok(top.y + top.height <= frame.y && bottom.y >= frame.y + frame.height,
     JSON.stringify({ top, frame, bottom }));
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
@@ -96,9 +96,8 @@ async function verifySettings(page, label, motion, key) {
   await page.keyboard.press("ArrowRight");
   assert.equal(await scope(page, "本书").getAttribute("aria-selected"), "true");
   await expectFocus(scope(page, "本书"));
-  assert.ok(await scope(page, "本书").evaluate(el =>
-    getComputedStyle(el, "::after").content === "none" &&
-    Number(getComputedStyle(el).fontWeight) > Number(getComputedStyle(el.previousElementSibling).fontWeight)));
+  assert.ok(await scope(page, "本书").evaluate(el => el.classList.contains("mtrl-tab--active")
+    && el.closest(".mtrl-tabs").querySelectorAll(".mtrl-tab--active").length === 1));
   assert.deepEqual(await captureGeometry(), original);
   const body = dialog.getByRole("tabpanel");
   const animation = () => body.locator(".scope-content").evaluate(el => getComputedStyle(el).animationName);
@@ -277,8 +276,12 @@ try {
   await phone.keyboard.press("h");
   await phone.locator('[data-chrome="classic"]').waitFor();
   assert.deepEqual(await regionGeometry(phone), startFrame);
-  const classicActions = phone.locator(".classic-dock-row button > span:first-of-type");
-  assert.deepEqual((await classicActions.allTextContents()).map(label => label.trim()), ["目录", "笔记", "进度", "夜间", "样式"]);
+  const classicActions = phone.locator(".classic-dock-row button");
+  assert.deepEqual(await classicActions.evaluateAll(actions => actions.map(action => {
+    const label = action.cloneNode(true);
+    label.querySelector(".notes-badge")?.remove();
+    return label.textContent.trim();
+  })), ["目录", "笔记", "进度", "夜间", "样式"]);
   const progress = phone.getByRole("dialog", { name: "阅读进度", exact: true });
   const progressTrigger = phone.getByRole("button", { name: "进度", exact: true });
   assert.equal(await phone.getByRole("slider").count(), 0);
@@ -316,23 +319,26 @@ try {
   await settings(phone).getByRole("button", { name: "收起排版设置" }).tap();
   await phone.locator('[data-chrome="minimal"]').waitFor();
   assert.deepEqual(await regionGeometry(phone), startFrame);
-  const top = phone.locator(".top-island button");
-  assert.equal(await top.first().getAttribute("aria-label"), "返回书架");
-  assert.match(await top.nth(1).getAttribute("aria-label"), /打开目录$/);
-  assert.equal(await top.nth(2).getAttribute("aria-label"), "更多阅读操作");
+  const top = phone.locator(".reader-top-bar");
+  const [leading, chapterBox, trailing] = await Promise.all([
+    top.getByRole("button", { name: "返回书架" }).boundingBox(),
+    top.getByRole("button", { name: /打开目录$/ }).boundingBox(),
+    more(phone).boundingBox(),
+  ]);
+  assert.ok(leading.x < chapterBox.x && chapterBox.x < trailing.x, "leading action, chapter and overflow stay in visual order");
   await screenshot(phone, "minimal-phone");
 
   // Android Back closes the anchored actions first, then controls; Escape agrees.
   await more(phone).tap();
   await menu(phone).waitFor();
-  assert.deepEqual((await menu(phone).getByRole("button").allTextContents()).map(text => text.trim()),
+  assert.deepEqual((await menu(phone).getByRole("menuitem").allTextContents()).map(text => text.trim()),
     ["样式设置", "退出极简模式"]);
-  assert.equal(await menu(phone).getByRole("button", { name: "退出极简模式", exact: true })
+  assert.equal(await menu(phone).getByRole("menuitem", { name: "退出极简模式", exact: true })
     .evaluate(el => getComputedStyle(el).boxShadow), "none");
-  assert.equal(await phone.locator(".bottom-island").getByText("上滑打开笔记").count(), 0);
+  assert.equal(await phone.locator(".reader-bottom-bar").getByText("上滑打开笔记").count(), 0);
   assert.equal(await notes(phone).count(), 0, "the gesture remains the touch entry in paginated mode when enabled");
   await screenshot(phone, "minimal-menu-phone");
-  await menu(phone).getByRole("button", { name: "样式设置", exact: true }).tap();
+  await menu(phone).getByRole("menuitem", { name: "样式设置", exact: true }).tap();
   await settings(phone).waitFor();
   assert.equal(await back(phone), true);
   await settings(phone).waitFor({ state: "hidden" });
@@ -344,7 +350,7 @@ try {
   await progress.waitFor({ state: "hidden" });
   await expectFocus(minimalProgress);
   await more(phone).tap();
-  const switchClassic = menu(phone).getByRole("button", { name: "退出极简模式", exact: true });
+  const switchClassic = menu(phone).getByRole("menuitem", { name: "退出极简模式", exact: true });
   await switchClassic.tap();
   await phone.locator('[data-chrome="classic"]').waitFor();
   assert.deepEqual(await regionGeometry(phone), startFrame);
@@ -380,7 +386,7 @@ try {
   // Changing the mode in a scroll book does not force it to repaginate.
   await phone.keyboard.press("h");
   await more(phone).tap();
-  await menu(phone).getByRole("button", { name: "样式设置", exact: true }).tap();
+  await menu(phone).getByRole("menuitem", { name: "样式设置", exact: true }).tap();
   await scope(phone, "本书").tap();
   await settings(phone).getByRole("button", { name: "连续滚动" }).tap();
   await phone.waitForSelector('.reader[data-reading-mode="scroll"]');
@@ -402,7 +408,7 @@ try {
   assert.equal(await phone.locator(".reader").getAttribute("data-reading-mode"), "scroll");
   await phone.keyboard.press("h");
   await more(phone).tap();
-  await menu(phone).getByRole("button", { name: "样式设置", exact: true }).tap();
+  await menu(phone).getByRole("menuitem", { name: "样式设置", exact: true }).tap();
   await scope(phone, "默认").tap();
   await settings(phone).getByRole("button", { name: "经典", exact: true }).tap();
   await settings(phone).getByRole("button", { name: "收起排版设置" }).tap();

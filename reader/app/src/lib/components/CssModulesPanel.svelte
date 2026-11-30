@@ -1,7 +1,9 @@
 <script lang="ts">
+  import MaterialTextField from "./ui/TextField.svelte";
+  import MaterialButton from "./ui/Button.svelte";
   import type { EditorView as CmEditorView } from "codemirror";
   import FluentIcon from "./ui/FluentIcon.svelte";
-  import { Switch } from "bits-ui";
+  import { Switch } from "material/svelte";
   import { onDestroy, onMount } from "svelte";
   import type { ReaderEngine } from "../engine/reader-engine.svelte.ts";
   import { stylePackageCodec } from "../engine/preferences.ts";
@@ -176,29 +178,27 @@
       <div class="master-title">启用用户 CSS 模块</div>
       <div class="master-sub">所有样式均受安全边界校验，禁止 @import、url() 与 :host。</div>
     </div>
-    <Switch.Root
+    <Switch
       aria-label="启用用户 CSS 模块"
       checked={userStylesEnabled}
-      onCheckedChange={(checked) => void engine.updatePreferences("book", { userStylesEnabled: checked })}
-      class="atha-switch"
-    >
-      <Switch.Thumb class="atha-switch-thumb" />
-    </Switch.Root>
+      onchange={({ detail: { checked } }) => void engine.updatePreferences("book", { userStylesEnabled: checked })}
+
+     />
   </div>
 
   <div class="module-actions-row">
-    <button type="button" class="pill-btn" onclick={() => void addModule()}>
+    <MaterialButton variant="tonal" type="button" onclick={() => void addModule()}>
       <FluentIcon name="add" size={14} />
       <span>新建模块</span>
-    </button>
-    <button type="button" class="pill-btn" onclick={exportModules} disabled={modules.length === 0}>
+    </MaterialButton>
+    <MaterialButton variant="tonal" type="button" onclick={exportModules} disabled={modules.length === 0}>
       <FluentIcon name="arrow-download" size={14} />
       <span>导出 JSON</span>
-    </button>
-    <button type="button" class="pill-btn" onclick={() => importInputEl?.click()}>
+    </MaterialButton>
+    <MaterialButton variant="tonal" type="button" onclick={() => importInputEl?.click()}>
       <FluentIcon name="arrow-upload" size={14} />
       <span>导入 JSON</span>
-    </button>
+    </MaterialButton>
     <input bind:this={importInputEl} type="file" accept=".json" hidden onchange={handleImportFile} />
   </div>
 
@@ -214,21 +214,16 @@
     <div class="module-pills">
       {#each modules as mod (mod.id)}
         <div class="module-chip" class:active={activeModule?.id === mod.id}>
-          <button
-            type="button"
-            class="chip-select"
-            onclick={() => (selectedId = mod.id)}
+          <MaterialButton variant="text" class="chip-select" type="button" onclick={() => (selectedId = mod.id)}
           >
             {mod.name}
-          </button>
-          <Switch.Root
+          </MaterialButton>
+          <Switch
             checked={mod.enabled}
-            onCheckedChange={(checked) => void saveModulePatch(mod.id, { enabled: checked })}
-            class="atha-switch mini-switch"
+            onchange={({ detail: { checked } }) => void saveModulePatch(mod.id, { enabled: checked })}
+
             aria-label={`启用 ${mod.name}`}
-          >
-            <Switch.Thumb class="atha-switch-thumb" />
-          </Switch.Root>
+           />
         </div>
       {/each}
     </div>
@@ -236,8 +231,8 @@
     {#if activeModule}
       <div class="active-module-editor">
         <div class="mod-meta-row">
-          <div class="well-input mod-name-input">
-            <input
+          <div class="mod-name-input">
+            <MaterialTextField
               type="text"
               aria-label="模块名称"
               value={activeModule.name}
@@ -247,14 +242,10 @@
               }}
             />
           </div>
-          <button
-            type="button"
-            class="icon-btn"
-            aria-label="删除模块"
-            onclick={() => void removeModule(activeModule.id)}
+          <MaterialButton kind="icon" variant="standard" type="button" aria-label="删除模块" onclick={() => void removeModule(activeModule.id)}
           >
             <FluentIcon name="delete" size={15} />
-          </button>
+          </MaterialButton>
         </div>
 
         <div class="cm-shell" bind:this={cmMountEl}></div>
@@ -344,11 +335,6 @@
     color: var(--accent);
   }
 
-  .chip-select {
-    font-size: 12.5px;
-    font-weight: 600;
-  }
-
   .active-module-editor {
     display: flex;
     flex-direction: column;
@@ -367,12 +353,6 @@
     padding: 0 12px;
     display: flex;
     align-items: center;
-  }
-
-  .mod-name-input input {
-    width: 100%;
-    font-size: 13.5px;
-    font-weight: 500;
   }
 
   .cm-shell {

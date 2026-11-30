@@ -133,6 +133,10 @@ async function verifyAndroidMemory(browser, url, evidenceDir) {
   const memory = page.getByRole("main", { name: "记忆" });
   const search = memory.getByRole("searchbox");
   const sort = memory.getByRole("combobox", { name: "记忆排序" });
+  const chooseOption = async (field, name) => {
+    await field.click();
+    await page.getByRole("option", { name, exact: true }).click();
+  };
   const ids = () => memory.locator(".hit-row").evaluateAll(rows => rows.map(row => row.dataset.messageId));
   const row = id => memory.locator(`[data-message-id="${id}"]`);
   const entry = id => row(id).getByRole("button", { name: /^查看记忆/ });
@@ -173,26 +177,30 @@ async function verifyAndroidMemory(browser, url, evidenceDir) {
       const choose = memory.getByRole("button", { name: "选择记忆" });
       const rowOne = await memory.locator(".find-bar").boundingBox();
       let right = 0;
-      for (const control of [search, view, choose]) {
+      const searchField = memory.locator(".search-field .mtrl-text-field");
+      for (const control of [searchField, view, choose]) {
         const box = await control.boundingBox();
-        assert.equal(box.y, rowOne.y);
-        assert.equal(box.height, 44);
+        assert.ok(box.y >= rowOne.y && box.y + box.height <= rowOne.y + rowOne.height + 1);
+        assert.ok(box.height >= 44);
         assert.ok(box.width >= 44 && box.x >= right && box.x + box.width <= width);
         right = box.x + box.width;
       }
-      assert.ok(await search.evaluate(el => [el, el.closest(".search-pill")].every(node =>
-        getComputedStyle(node).borderTopWidth === "0px" && getComputedStyle(node).boxShadow === "none")));
+      assert.ok(await search.evaluate(el => {
+        const { x, y, width, height } = el.getBoundingClientRect();
+        return el.closest(".mtrl-text-field--outlined") &&
+          document.elementFromPoint(x + width / 2, y + height / 2) === el;
+      }), "native search remains hit-testable in its Material text field");
       const refine = memory.locator(".refine-bar");
       const before = await refine.boundingBox();
-      assert.equal(before.y - rowOne.y, 50, `${width}px toolbar uses the shelf's 6px gap`);
-      assert.equal(before.height, 44);
+      assert.ok(before.y >= rowOne.y + rowOne.height + 4 && before.y <= rowOne.y + rowOne.height + 12);
+      assert.ok(before.height >= 44);
       assert.equal(await refine.evaluate(el => getComputedStyle(el).borderBottomWidth), "0px");
       const categories = await memory.getByRole("group", { name: "记忆筛选" }).getByRole("button").all();
       right = 0;
-      for (const control of [...categories, picker, sort]) {
+      for (const control of [...categories, picker, memory.locator(".sort-control .mtrl-select")]) {
         const box = await control.boundingBox();
-        assert.equal(box.y, before.y);
-        assert.equal(box.height, 44);
+        assert.ok(box.y >= before.y && box.y + box.height <= before.y + before.height + 1);
+        assert.ok(box.height >= 44);
         assert.ok(box.width >= 44 && box.x >= right && box.x + box.width <= width);
         right = box.x + box.width;
       }
@@ -224,8 +232,8 @@ async function verifyAndroidMemory(browser, url, evidenceDir) {
         }
         const panel = await pickerPanel.boundingBox();
         assert.ok(panel.x >= 0 && panel.y >= 0 && panel.x + panel.width <= width && panel.height > 0);
-        if (width < 500) assert.equal(panel.y, 0, "on phones the sheet drops from the top");
-        assert.equal(await bookSort.inputValue(), "lastRead");
+        if (width < 500) assert.ok(panel.y + panel.height >= page.viewportSize().height - 1, "on phones the sheet is docked at the bottom");
+        assert.equal(await bookSort.inputValue(), "最近阅读");
         const radios = pickerPanel.getByRole("radio");
         assert.equal(await radios.count(), 16, "includes older history and unread books, without the recent shelf cap");
         assert.match(await radios.nth(1).locator("..").textContent(), new RegExp(title));
@@ -251,8 +259,8 @@ async function verifyAndroidMemory(browser, url, evidenceDir) {
         assert.ok(await dialog.getByText(replyText, { exact: true }).isVisible());
         assert.ok(await dialog.evaluate(el => {
           const box = el.getBoundingClientRect();
-          return box.width === innerWidth && box.top >= 0 && box.bottom === innerHeight &&
-            el.scrollWidth <= el.clientWidth;
+          return box.width <= innerWidth && box.left >= 0 && box.right <= innerWidth &&
+            box.top >= 0 && box.bottom <= innerHeight && el.scrollWidth <= el.clientWidth;
         }));
         await take("320-entry");
         assert.equal(await back(), true);
@@ -266,7 +274,7 @@ async function verifyAndroidMemory(browser, url, evidenceDir) {
 
     await navButton("记忆").click();
     await ready();
-    assert.equal(await sort.inputValue(), "recent");
+    assert.equal(await sort.inputValue(), "最近");
     assert.deepEqual(await ids(), [missingId, replyId, rootId]);
     const detailed = memory.getByRole("button", { name: "切换到简约视图" });
     assert.equal(await detailed.getAttribute("data-view"), "detailed");
@@ -309,30 +317,38 @@ async function verifyAndroidMemory(browser, url, evidenceDir) {
     assert.ok(await page.evaluate(() => !window.memoryFixture.queries.some(args => args.query === "不应发出")));
     await search.fill("短词");
     await ready();
-    assert.equal(await sort.inputValue(), "recent");
+    assert.equal(await sort.inputValue(), "最近");
     assert.ok(await sort.isDisabled(), "LIKE results have no FTS rank");
     await search.fill(query);
     await memory.getByText("暂时无法读取记忆。", { exact: true }).waitFor();
     await memory.getByRole("button", { name: "重试" }).click();
     await ready();
-    assert.equal(await sort.inputValue(), "relevance");
+    assert.equal(await sort.inputValue(), "相关");
     assert.deepEqual(await ids(), [replyId, missingId]);
     await page.evaluate(() => window.memoryFixture.pending.search());
     assert.deepEqual(await ids(), [replyId, missingId], "a stale search may not replace the current result");
     assert.match(await row(replyId).locator(".hit-snippet").textContent(), /潮汐线/);
     await sort.focus();
     await page.keyboard.press("Home");
+    await page.getByRole("option", { name: "最近", exact: true }).waitFor();
+    await page.keyboard.press("Enter");
     await ready();
-    assert.equal(await sort.inputValue(), "recent");
+    assert.equal(await sort.inputValue(), "最近");
     assert.deepEqual(await ids(), [missingId, replyId]);
     await filter("对话").click();
     await ready();
     await picker.click();
-    await bookSort.selectOption("added");
+    await chooseOption(bookSort, "最近添加");
     assert.match(await pickerPanel.getByRole("radio").nth(1).locator("..").textContent(), /未读的远洋手册/);
     await pickerPanel.getByRole("button", { name: /^反转挑书排序/ }).click();
     assert.match(await pickerPanel.getByRole("radio").nth(1).locator("..").textContent(), new RegExp(title));
-    assert.deepEqual(await bookSort.locator("option").allTextContents(), ["最近阅读", "书名", "作者", "进度", "最近添加"]);
+    assert.deepEqual(await (async () => {
+      await bookSort.click();
+      await page.getByRole("option", { name: "最近阅读", exact: true }).waitFor();
+      const labels = await page.getByRole("listbox").getByRole("option").allTextContents();
+      await page.keyboard.press("Escape");
+      return labels.map(text => text.trim());
+    })(), ["最近阅读", "书名", "作者", "进度", "最近添加"]);
     await bookSearch.fill("不能用标签挑书");
     await pickerPanel.getByText("没有找到符合条件的书。").waitFor();
     await bookSearch.fill("实录作者");
@@ -348,7 +364,7 @@ async function verifyAndroidMemory(browser, url, evidenceDir) {
     await ready();
     assert.deepEqual(await ids(), [replyId], "choose the live Edition, not the missing same-title hit");
     assert.equal(await search.inputValue(), query);
-    assert.equal(await sort.inputValue(), "recent");
+    assert.equal(await sort.inputValue(), "最近");
     assert.equal(await filter("对话").getAttribute("aria-pressed"), "true");
     assert.deepEqual(await page.evaluate(() => window.memoryFixture.queries.at(-1)),
       { query, filter: "conversation", sort: "recent", editionId });
@@ -356,7 +372,7 @@ async function verifyAndroidMemory(browser, url, evidenceDir) {
     await memory.getByRole("button", { name: "全选", exact: true }).click();
     await memory.getByText("已选 1 条", { exact: true }).waitFor();
     await page.evaluate(() => { window.memoryFixture.holdScope = true; });
-    await sort.selectOption("relevance");
+    await chooseOption(sort, "相关");
     await page.waitForFunction(() => window.memoryFixture.pending.scope);
     await picker.click();
     await draft("全部书籍");
@@ -367,7 +383,7 @@ async function verifyAndroidMemory(browser, url, evidenceDir) {
     assert.deepEqual(await ids(), [replyId, missingId], "a pending Edition search cannot replace the current scope");
     assert.equal(await row(missingId).getByRole("checkbox").isChecked(), false);
     await finish();
-    await sort.selectOption("recent");
+    await chooseOption(sort, "最近");
     await ready();
     await filter("标注").click();
     await memory.getByText("没有符合条件的记忆。").waitFor();
@@ -453,7 +469,7 @@ async function verifyAndroidMemory(browser, url, evidenceDir) {
     await details(title).getByRole("button", { name: "关闭条目详情" }).click();
     await details(title).waitFor({ state: "hidden" });
     assert.equal(await search.inputValue(), query);
-    assert.equal(await sort.inputValue(), "recent");
+    assert.equal(await sort.inputValue(), "最近");
     assert.deepEqual(await ids(), [missingId, replyId]);
 
     await memory.getByRole("button", { name: "清空搜索" }).click();
@@ -479,6 +495,8 @@ async function verifyAndroidMemory(browser, url, evidenceDir) {
     assert.ok(await shouldFocus(more(root)));
     await page.keyboard.press("Enter");
     await menuItem.waitFor();
+    await page.waitForFunction(() => document.activeElement?.matches("[role=menuitem]") &&
+      document.activeElement.textContent.includes("历史快照"));
     await page.keyboard.press("Enter");
     await snapshot.getByText("正在读取存档快照…").waitFor();
     await page.keyboard.press("Escape");

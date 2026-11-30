@@ -45,7 +45,7 @@ const open = async page => {
   await page.waitForSelector('.reader-root[data-screen-ready="true"]');
 };
 const openSettings = async page => {
-  if (!(await page.locator(".top-island").isVisible())) await page.keyboard.press("h");
+  if (!(await page.locator(".reader-top-bar").isVisible())) await page.keyboard.press("h");
   await page.getByRole("button", { name: "排版与主题设置" }).click();
   await settings(page).waitFor();
 };

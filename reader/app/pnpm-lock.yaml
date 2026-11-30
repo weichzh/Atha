@@ -41,6 +41,9 @@ importers:
       codemirror:
         specifier: 6.0.2
         version: 6.0.2
+      material:
+        specifier: 3.16.17
+        version: 3.16.17(svelte@5.56.8)
       prosemirror-markdown:
         specifier: 1.13.5
         version: 1.13.5
@@ -686,6 +689,23 @@ packages:
   markdown-it@14.3.0:
     resolution: {integrity: sha512-RCEsPjR+sr0x+AuYp601tKTkgFG4YEPLCzHST3cQ/fhlJkqAkz1L2/Qbp1j9qw5SBwQHFBoW8+hoN5xssOF0Tw==}
     hasBin: true
+
+  material@3.16.17:
+    resolution: {integrity: sha512-pyc/u2DTiCNZAXzVuvrruiiHIoPibMbct3tQ+VNHhXqasvElG1sprRoKM8qdZzLlwzuhaXKVCllx9OZmskC5gg==}
+    peerDependencies:
+      react: '>=18'
+      solid-js: '>=1.8 <2'
+      svelte: '>=5'
+      vue: '>=3.4.20'
+    peerDependenciesMeta:
+      react:
+        optional: true
+      solid-js:
+        optional: true
+      svelte:
+        optional: true
+      vue:
+        optional: true
 
   mdurl@2.1.0:
     resolution: {integrity: sha512-1+HBaOx0zi/dQWht8rNv9MYf9qqpqL/kxI0hXImU6Y547zM6Sni8BQibt7ifgMcYtQg41ao3Ivd6cnSM86inpg==}
@@ -1460,6 +1480,10 @@ snapshots:
       mdurl: 2.1.0
       punycode.js: 2.3.1
       uc.micro: 2.1.0
+
+  material@3.16.17(svelte@5.56.8):
+    optionalDependencies:
+      svelte: 5.56.8
 
   mdurl@2.1.0: {}
 

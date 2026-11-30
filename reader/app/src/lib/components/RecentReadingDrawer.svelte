@@ -1,4 +1,5 @@
 <script lang="ts">
+  import MaterialButton from "./ui/Button.svelte";
   import FluentIcon from "./ui/FluentIcon.svelte";
   import type { ShelfEntry } from "../../shelf-browse.ts";
   import BookCover from "./BookCover.svelte";
@@ -173,19 +174,10 @@
   }
 </script>
 
-<button
-  class="recent-fab"
-  type="button"
-  bind:this={launcher}
-  data-shelf-recent-return
-  aria-label="展开最近在读"
-  aria-haspopup="dialog"
-  aria-expanded={open}
-  title="最近在读"
-  onclick={showRecent}
+<MaterialButton kind="fab" class="recent-fab" type="button" bind:button={launcher} data-shelf-recent-return aria-label="展开最近在读" aria-haspopup="dialog" aria-expanded={open} title="最近在读" onclick={showRecent}
 >
   <FluentIcon name="book-open" size={24} />
-</button>
+</MaterialButton>
 
 {#if holdingCover}
   <div class="held-cover-scrim" aria-hidden="true"></div>
@@ -244,30 +236,19 @@
 </dialog>
 
 <style>
-  .recent-fab {
+  :global(.recent-fab) {
     position: fixed;
     z-index: 38;
     right: calc(24px + var(--app-safe-area-right));
     bottom: calc(24px + var(--app-safe-area-bottom));
-    width: var(--shelf-recent-fab-size);
-    height: var(--shelf-recent-fab-size);
-    display: grid;
-    place-items: center;
-    border-radius: var(--radius-md);
-    background: var(--accent);
-    color: var(--accent-ink);
-    box-shadow: var(--shadow-island);
     touch-action: manipulation;
   }
 
-  .recent-fab :global(svg) { pointer-events: none; }
-
   @media (hover: hover) {
-    .recent-fab:hover { background: var(--accent-hover); }
     .drawer-handle:hover { background: var(--bg-well); }
   }
 
-  .recent-fab[aria-expanded="true"] { opacity: 0; }
+  :global(.recent-fab[aria-expanded="true"]) { opacity: 0; }
 
   .recent-drawer {
     position: fixed;
@@ -292,8 +273,6 @@
 
   .recent-drawer::backdrop {
     background: var(--bg-scrim);
-    -webkit-backdrop-filter: blur(4px);
-    backdrop-filter: blur(4px);
     overflow: hidden;
     overscroll-behavior: contain;
   }
@@ -346,7 +325,7 @@
   }
 
   @media (max-width: 899px) {
-    .recent-fab {
+    :global(.recent-fab) {
       right: calc(16px + var(--app-safe-area-right));
       bottom: calc(var(--shell-mobile-nav-offset) + var(--shelf-recent-fab-gap) + var(--app-safe-area-bottom));
     }

@@ -1,9 +1,11 @@
 <script lang="ts">
+  import Overlay from "./ui/Overlay.svelte";
+  import MaterialButton from "./ui/Button.svelte";
   import FluentIcon from "./ui/FluentIcon.svelte";
-  import { Dialog, Slider, Switch, Tabs } from "bits-ui";
-  import { fade, scale } from "svelte/transition";
-  import { prefersReducedMotion as reducedMotion } from "svelte/motion";
-  import { cubicOut } from "svelte/easing";
+  import TabStrip from "./ui/TabStrip.svelte";
+  import { tabIdFor, tabPanelIdFor } from "material/components/tabs";
+  import MaterialSlider from "./ui/Slider.svelte";
+  import { Switch } from "material/svelte";
   import { readerTypography } from "../data/reader-application-preferences.ts";
   import { registerBackHandler } from "../data/back-stack.ts";
   import { uiPrefs, type PageTurnStyle } from "../data/ui-prefs.svelte.ts";
@@ -21,11 +23,10 @@
     open: boolean;
     engine: ReaderEngine;
     bookTitle: string;
-    portalTarget?: HTMLElement;
     onClosed?: () => void;
   }
 
-  let { open = $bindable(false), engine, bookTitle, portalTarget, onClosed }: Props = $props();
+  let { open = $bindable(false), engine, bookTitle, onClosed }: Props = $props();
 
   const componentId = $props.id();
   let activeTab = $state("global");
@@ -85,40 +86,20 @@
   }
 </script>
 
-<Dialog.Root bind:open>
-  <Dialog.Portal to={portalTarget}>
-    <Dialog.Overlay forceMount>
-      {#snippet child({ props, open: isOpen })}
-        {#if isOpen}
-          <div {...props} class="atha-dialog-overlay" transition:fade={{ duration: reducedMotion.current ? 0 : 150 }}></div>
-        {/if}
-      {/snippet}
-    </Dialog.Overlay>
-    <Dialog.Content forceMount onCloseAutoFocus={(event) => {
-      if (!onClosed) return;
-      event.preventDefault();
-      onClosed();
-    }}>
-      {#snippet child({ props, open: isOpen })}
-        {#if isOpen}
-          <div
-            {...props}
-            class="atha-dialog-content wide reader-sheet reader-settings-dialog"
-            transition:scale={{ start: 0.96, duration: reducedMotion.current ? 0 : 190, easing: cubicOut }}
-            onpointerdown={(e) => e.stopPropagation()}
-          >
-            <Dialog.Close class="settings-handle" aria-label="收起排版设置" />
-            <Dialog.Title class="dialog-heading">阅读排版设置</Dialog.Title>
-            <Dialog.Description class="settings-description">调整阅读默认、本书覆盖与本书 CSS。</Dialog.Description>
+<Overlay bind:open label="阅读排版设置" headline="阅读排版设置" size="large" mobileSheet closed={onClosed}>
+  <div class="reader-settings-dialog">
+    <div class="settings-close">
+      <MaterialButton kind="icon" aria-label="收起排版设置" onclick={() => (open = false)}>
+        <FluentIcon name="dismiss" size={20} />
+      </MaterialButton>
+    </div>
+            <div class="settings-scopes">
+              <TabStrip label="设置作用域" groupId={componentId} value={activeTab}
+                options={[{ value: "global", label: "默认" }, { value: "book", label: "本书" }, { value: "css", label: "CSS" }]}
+                select={(value) => (activeTab = value)} />
 
-            <Tabs.Root class="settings-scopes" bind:value={activeTab}>
-              <Tabs.List class="scope-tabs" aria-label="设置作用域">
-                <Tabs.Trigger value="global" class="scope-tab"><FluentIcon name="weather-sunny" size={15} />默认</Tabs.Trigger>
-                <Tabs.Trigger value="book" class="scope-tab"><FluentIcon name="slide-settings" size={15} />本书</Tabs.Trigger>
-                <Tabs.Trigger value="css" class="scope-tab"><FluentIcon name="code" size={15} />CSS</Tabs.Trigger>
-              </Tabs.List>
-
-              <Tabs.Content value="global" class="scope-panel" tabindex={-1}>
+              <div role="tabpanel" class="scope-panel" tabindex={-1} hidden={activeTab !== "global"}
+                id={tabPanelIdFor(componentId, "global")} aria-labelledby={tabIdFor(componentId, "global")}>
                 <div class="scope-content">
                   <p class="scope-note">所有书籍共用</p>
                   <div class="settings-grid">
@@ -127,62 +108,25 @@
                     </div>
 
                     <div class="setting-block">
-                      <div class="setting-head">
-                        <span id={`${componentId}-fontSize`} class="setting-label">页面字号</span>
-                        <span class="setting-val tabular">{appPrefs.fontSize} px</span>
-                      </div>
-                      <Slider.Root
-                        type="single"
-                        {...readerTypography.fontSize}
-                        value={appPrefs.fontSize}
-                        onValueCommit={(val) => void setGlobal({ fontSize: val })}
-                        class="atha-slider"
-                      >
-                        {#snippet children({ thumbItems })}
-                          <span class="atha-slider-track">
-                            <Slider.Range class="atha-slider-range" />
-                          </span>
-                          <Slider.Thumb index={0} class="atha-slider-thumb"
-                            aria-labelledby={`${componentId}-fontSize`} aria-valuetext={`${thumbItems[0].value} px`} />
-                        {/snippet}
-                      </Slider.Root>
+                      <MaterialSlider id={`${componentId}-fontSize`} label="页面字号" unit=" px"
+                        {...readerTypography.fontSize} value={appPrefs.fontSize}
+                        onCommit={(val) => void setGlobal({ fontSize: val })} />
                     </div>
 
                     <div class="setting-block">
-                      <div class="setting-head">
-                        <span id={`${componentId}-brightness`} class="setting-label">画面亮度</span>
-                        <span class="setting-val tabular">{appPrefs.brightness}%</span>
-                      </div>
-                      <Slider.Root
-                        type="single"
-                        {...readerTypography.brightness}
-                        value={appPrefs.brightness}
-                        onValueCommit={(val) => void setGlobal({ brightness: val })}
-                        class="atha-slider"
-                      >
-                        {#snippet children({ thumbItems })}
-                          <span class="atha-slider-track">
-                            <Slider.Range class="atha-slider-range" />
-                          </span>
-                          <Slider.Thumb index={0} class="atha-slider-thumb"
-                            aria-labelledby={`${componentId}-brightness`} aria-valuetext={`${thumbItems[0].value}%`} />
-                        {/snippet}
-                      </Slider.Root>
+                      <MaterialSlider id={`${componentId}-brightness`} label="画面亮度" unit="%"
+                        {...readerTypography.brightness} value={appPrefs.brightness}
+                        onCommit={(val) => void setGlobal({ brightness: val })} />
                     </div>
 
                     <div class="setting-block font-block">
                       <div class="setting-label">正文字体</div>
                       <div class="pill-group">
                         {#each readerTypography.fontFamily as f (f.value)}
-                          <button
-                            type="button"
-                            class="pill-btn"
-                            class:active={appPrefs.fontFamily === f.value}
-                            aria-pressed={appPrefs.fontFamily === f.value}
-                            onclick={() => void setGlobal({ fontFamily: f.value })}
+                          <MaterialButton variant={appPrefs.fontFamily === f.value ? "tonal" : "text"} class={[(appPrefs.fontFamily === f.value) ? "active" : ""].filter(Boolean).join(" ")} type="button" aria-pressed={appPrefs.fontFamily === f.value} onclick={() => void setGlobal({ fontFamily: f.value })}
                           >
                             {f.label}
-                          </button>
+                          </MaterialButton>
                         {/each}
                       </div>
                     </div>
@@ -191,15 +135,10 @@
                       <div class="setting-label">行间密度</div>
                       <div class="pill-group">
                         {#each readerTypography.density as d (d.value)}
-                          <button
-                            type="button"
-                            class="pill-btn"
-                            class:active={appPrefs.density === d.value}
-                            aria-pressed={appPrefs.density === d.value}
-                            onclick={() => void setGlobal({ density: d.value })}
+                          <MaterialButton variant={appPrefs.density === d.value ? "tonal" : "text"} class={[(appPrefs.density === d.value) ? "active" : ""].filter(Boolean).join(" ")} type="button" aria-pressed={appPrefs.density === d.value} onclick={() => void setGlobal({ density: d.value })}
                           >
                             {d.label}
-                          </button>
+                          </MaterialButton>
                         {/each}
                       </div>
                     </div>
@@ -207,23 +146,20 @@
                     <div class="setting-block">
                       <div class="setting-label">阅读控件</div>
                       <div class="pill-group" role="group" aria-label="阅读控件">
-                        <button type="button" class="pill-btn chrome-choice" class:active={uiPrefs.state.readerChromeStyle === "classic"}
-                          aria-pressed={uiPrefs.state.readerChromeStyle === "classic"}
-                          onclick={() => uiPrefs.update({ readerChromeStyle: "classic" })}>
+                        <MaterialButton variant={uiPrefs.state.readerChromeStyle === "classic" ? "tonal" : "text"} class={["chrome-choice", (uiPrefs.state.readerChromeStyle === "classic") ? "active" : ""].filter(Boolean).join(" ")} type="button" aria-pressed={uiPrefs.state.readerChromeStyle === "classic"} onclick={() => uiPrefs.update({ readerChromeStyle: "classic" })}>
                           <span class="chrome-choice-mark" aria-hidden="true"><FluentIcon name="checkmark" size={14} /></span>经典
-                        </button>
-                        <button type="button" class="pill-btn chrome-choice" class:active={uiPrefs.state.readerChromeStyle === "minimal"}
-                          aria-pressed={uiPrefs.state.readerChromeStyle === "minimal"}
-                          onclick={() => uiPrefs.update({ readerChromeStyle: "minimal" })}>
+                        </MaterialButton>
+                        <MaterialButton variant={uiPrefs.state.readerChromeStyle === "minimal" ? "tonal" : "text"} class={["chrome-choice", (uiPrefs.state.readerChromeStyle === "minimal") ? "active" : ""].filter(Boolean).join(" ")} type="button" aria-pressed={uiPrefs.state.readerChromeStyle === "minimal"} onclick={() => uiPrefs.update({ readerChromeStyle: "minimal" })}>
                           <span class="chrome-choice-mark" aria-hidden="true"><FluentIcon name="checkmark" size={14} /></span>极简
-                        </button>
+                        </MaterialButton>
                       </div>
                     </div>
                   </div>
                 </div>
-              </Tabs.Content>
+              </div>
 
-              <Tabs.Content value="book" class="scope-panel" tabindex={-1}>
+              <div role="tabpanel" class="scope-panel" tabindex={-1} hidden={activeTab !== "book"}
+                id={tabPanelIdFor(componentId, "book")} aria-labelledby={tabIdFor(componentId, "book")}>
                 <div class="scope-content">
                   <p class="scope-note">《{bookTitle}》</p>
                   <div class="settings-grid">
@@ -236,16 +172,10 @@
                           { value: "curl", label: "卷页" },
                           { value: "scroll", label: "连续滚动" },
                         ] as const as m (m.value)}
-                          <button
-                            type="button"
-                            class="pill-btn"
-                            class:active={activeTurnStyle === m.value}
-                            aria-pressed={activeTurnStyle === m.value}
-                            disabled={changingReadingMode}
-                            onclick={() => void selectPageTurn(m.value)}
+                          <MaterialButton variant={activeTurnStyle === m.value ? "tonal" : "text"} class={[(activeTurnStyle === m.value) ? "active" : ""].filter(Boolean).join(" ")} type="button" aria-pressed={activeTurnStyle === m.value} disabled={changingReadingMode} onclick={() => void selectPageTurn(m.value)}
                           >
                             {m.label}
-                          </button>
+                          </MaterialButton>
                         {/each}
                       </div>
                       <p class="setting-help">连续滚动仅用于本书；分页动效由所有分页书籍共用。</p>
@@ -262,15 +192,10 @@
                           { value: "standard", label: "标准 (32px)" },
                           { value: "wide", label: "宽 (48px)" },
                         ] as pm (pm.value)}
-                          <button
-                            type="button"
-                            class="pill-btn"
-                            class:active={bookPrefs.pageMargin === pm.value}
-                            aria-pressed={bookPrefs.pageMargin === pm.value}
-                            onclick={() => void setBook({ pageMargin: pm.value as PageMargin })}
+                          <MaterialButton variant={bookPrefs.pageMargin === pm.value ? "tonal" : "text"} class={[(bookPrefs.pageMargin === pm.value) ? "active" : ""].filter(Boolean).join(" ")} type="button" aria-pressed={bookPrefs.pageMargin === pm.value} onclick={() => void setBook({ pageMargin: pm.value as PageMargin })}
                           >
                             {pm.label}
-                          </button>
+                          </MaterialButton>
                         {/each}
                       </div>
                     </div>
@@ -282,15 +207,10 @@
                           { value: "none", label: "保持原样" },
                           { value: "two", label: "缩进两字" },
                         ] as ind (ind.value)}
-                          <button
-                            type="button"
-                            class="pill-btn"
-                            class:active={bookPrefs.paragraphIndent === ind.value}
-                            aria-pressed={bookPrefs.paragraphIndent === ind.value}
-                            onclick={() => void setBook({ paragraphIndent: ind.value as ParagraphIndent })}
+                          <MaterialButton variant={bookPrefs.paragraphIndent === ind.value ? "tonal" : "text"} class={[(bookPrefs.paragraphIndent === ind.value) ? "active" : ""].filter(Boolean).join(" ")} type="button" aria-pressed={bookPrefs.paragraphIndent === ind.value} onclick={() => void setBook({ paragraphIndent: ind.value as ParagraphIndent })}
                           >
                             {ind.label}
-                          </button>
+                          </MaterialButton>
                         {/each}
                       </div>
                     </div>
@@ -303,15 +223,10 @@
                           { value: "compact", label: "紧凑" },
                           { value: "comfortable", label: "宽松" },
                         ] as ps (ps.value)}
-                          <button
-                            type="button"
-                            class="pill-btn"
-                            class:active={bookPrefs.paragraphSpacing === ps.value}
-                            aria-pressed={bookPrefs.paragraphSpacing === ps.value}
-                            onclick={() => void setBook({ paragraphSpacing: ps.value as ParagraphSpacing })}
+                          <MaterialButton variant={bookPrefs.paragraphSpacing === ps.value ? "tonal" : "text"} class={[(bookPrefs.paragraphSpacing === ps.value) ? "active" : ""].filter(Boolean).join(" ")} type="button" aria-pressed={bookPrefs.paragraphSpacing === ps.value} onclick={() => void setBook({ paragraphSpacing: ps.value as ParagraphSpacing })}
                           >
                             {ps.label}
-                          </button>
+                          </MaterialButton>
                         {/each}
                       </div>
                     </div>
@@ -321,27 +236,26 @@
                         <div class="setting-label">书源样式</div>
                         <div class="switch-sub">关闭后保留阅读器基线排版与本书 CSS。</div>
                       </div>
-                      <Switch.Root
+                      <Switch
                         aria-label="书源样式"
                         checked={bookPrefs.sourceStyles}
-                        onCheckedChange={(checked) => void setBook({ sourceStyles: checked })}
-                        class="atha-switch"
-                      >
-                        <Switch.Thumb class="atha-switch-thumb" />
-                      </Switch.Root>
+                        onchange={({ detail: { checked } }) => void setBook({ sourceStyles: checked })}
+
+                       />
                     </div>
 
                     <div class="book-reset-row full-row">
-                      <button type="button" class="pill-btn" onclick={() => (confirmResetBook = true)}>
+                      <MaterialButton variant="tonal" type="button" onclick={() => (confirmResetBook = true)}>
                         <FluentIcon name="arrow-reset" size={14} />
                         <span>恢复本书默认覆盖</span>
-                      </button>
+                      </MaterialButton>
                     </div>
                   </div>
                 </div>
-              </Tabs.Content>
+              </div>
 
-              <Tabs.Content value="css" class="scope-panel" tabindex={-1}>
+              <div role="tabpanel" class="scope-panel" tabindex={-1} hidden={activeTab !== "css"}
+                id={tabPanelIdFor(componentId, "css")} aria-labelledby={tabIdFor(componentId, "css")}>
                 <div class="scope-content">
                   <p class="scope-note">仅用于本书</p>
                   {#if activeTab === "css" || cssVisited}
@@ -354,14 +268,10 @@
                     {/await}
                   {/if}
                 </div>
-              </Tabs.Content>
-            </Tabs.Root>
-          </div>
-        {/if}
-      {/snippet}
-    </Dialog.Content>
-  </Dialog.Portal>
-</Dialog.Root>
+              </div>
+            </div>
+  </div>
+</Overlay>
 
 <ConfirmDialog
   bind:open={confirmResetBook}
@@ -373,56 +283,13 @@
 />
 
 <style>
-  .atha-dialog-content.reader-settings-dialog {
+  .settings-close { display: flex; justify-content: flex-end; }
+
+  .reader-settings-dialog {
     display: flex;
     flex-direction: column;
     overflow: hidden;
-    padding-block: 4px 12px;
-  }
-
-  @media (min-width: 641px) {
-    .atha-dialog-content.reader-settings-dialog {
-      height: 560px;
-    }
-  }
-
-  .reader-settings-dialog :global(.dialog-heading) {
-    margin: 0 0 12px;
-    font-size: 18px;
-    line-height: 1.3;
-    font-weight: 650;
-  }
-
-  .reader-settings-dialog :global(.settings-description) {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-  }
-
-  .reader-settings-dialog :global(.settings-handle) {
-    align-self: center;
-    display: grid;
-    flex: none;
-    place-items: center;
-    width: 76px;
-    height: 44px;
-    border-radius: var(--radius-pill);
-    color: var(--ink-muted);
-  }
-
-  .reader-settings-dialog :global(.settings-handle:hover) {
-    background: var(--bg-well);
-    color: var(--ink-primary);
-  }
-
-  .reader-settings-dialog :global(.settings-handle::before) {
-    content: "";
-    width: 38px;
-    height: 4px;
-    border-radius: var(--radius-pill);
-    background: currentColor;
+    height: min(440px, 58dvh);
   }
 
   .reader-settings-dialog :global(.settings-scopes) {
@@ -430,39 +297,6 @@
     flex: 1;
     flex-direction: column;
     min-height: 0;
-  }
-
-  .reader-settings-dialog :global(.scope-tabs) {
-    display: grid;
-    flex: none;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 4px;
-    padding: 4px;
-    border-radius: var(--radius-pill);
-    background: var(--bg-well);
-  }
-
-  .reader-settings-dialog :global(.scope-tab) {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    gap: 6px;
-    min-height: 44px;
-    border-radius: var(--radius-pill);
-    font-size: 14px;
-    font-weight: 600;
-    color: var(--ink-secondary);
-  }
-
-  .reader-settings-dialog :global(.scope-tab:hover) {
-    background: var(--bg-well-hover);
-  }
-
-  .reader-settings-dialog :global(.scope-tab[aria-selected="true"]) {
-    background: var(--bg-pill-active);
-    color: var(--ink-primary);
-    font-weight: 700;
-    box-shadow: var(--shadow-xs);
   }
 
   .reader-settings-dialog :global(.scope-panel) {
@@ -522,35 +356,9 @@
     }
   }
 
-  .chrome-choice {
-    display: inline-flex;
-    align-items: center;
-    gap: 5px;
-  }
-
   .chrome-choice-mark {
     display: flex;
     visibility: hidden;
-  }
-
-  .chrome-choice[aria-pressed="true"] .chrome-choice-mark {
-    visibility: visible;
-  }
-
-  .settings-grid .pill-btn {
-    min-height: 44px;
-    padding-inline: 10px;
-  }
-
-  .settings-grid .pill-btn[aria-pressed="true"] {
-    background: var(--accent-soft);
-    color: var(--accent);
-  }
-
-  .setting-head {
-    display: flex;
-    justify-content: space-between;
-    align-items: baseline;
   }
 
   .setting-label {
@@ -563,12 +371,6 @@
     margin: 0;
     font-size: 13px;
     color: var(--ink-muted);
-  }
-
-  .setting-val {
-    font-size: 13px;
-    color: var(--accent);
-    font-weight: 600;
   }
 
   .pill-group {

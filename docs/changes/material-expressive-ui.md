@@ -1,0 +1,76 @@
+# 产品界面迁移到 Material 3 Expressive
+
+## Status
+
+accepted
+
+## Problem
+
+应用壳、阅读控件与不同设置页混用悬浮玻璃、定制控件和 shadcn-svelte 试用样式，同类操作的状态、尺寸和反馈不一致。
+
+## Scope
+
+以固定版本 `material@3.16.17` 迁移 Svelte 产品外围界面：主导航、书架及最近在读、记忆、应用设置及子页、经典/极简阅读控件、目录/搜索/进度/排版、选区、查词、笔记/对话、菜单、表单、确认以及空态。优先交给库组件渲染，使用默认主题；自有业务结构使用 Material 语义角色。保留书页 DOM/CSS、引擎和安全边界、持久化和偏好、原文回跳与历史快照、宿主 Back、键盘与手势。无发布、设备安装或用户数据操作。
+
+## Architecture Impact
+
+present
+
+- Design purpose: 应用壳只使用一个组件系统，为标准操作提供统一交互；正文继续独立。
+- Drivers / quality scenarios: 窄屏/宽屏、明暗、滑杆取消、输入法、键盘和焦点归还，兼顾系统 WebView 对新 API 的支持。
+- Modules / Interfaces / Seams / Adapters: `reader/app` 展示层及平台事件边界；不改 IPC、数据模型、偏好键及阅读内核。
+- Candidate and tradeoffs: 固定 md3.io 社区实现，使用 Svelte 组件或同库 light-DOM factory。拒绝重绘玻璃外壳或另加 React/Tailwind；需要按用到的组件核对事件与宿主兼容。
+- Evidence / ADR / review trigger: 生产前端、公开夹具窄宽屏、隔离 WebKitGTK；Android System WebView / Windows WebView2 分级报告。若需改变平台门槛或组件方向，交父线程确认。
+
+## Acceptance Criteria
+
+- 窄屏采用贴底 NavigationBar，宽屏采用 NavigationRail；标准操作由库控件承载，旧皮肤实际退役。新增依赖固定在 lockfile，许可证随源分发，无外部字体或 CDN。
+- 书架、记忆、设置与所有阅读交互入口仍可达；最近在读、进度和开书返回保留状态、位置和焦点。
+- 读书、翻页、选区、查词、笔记和对话、原文和快照、设置和恢复确认保留业务语义；好用的原生输入、手势、取消与 Back 不因换控件而丢失。
+- 应用色板使用 Material 默认；正文日间/夜间配色不变；安全区、触控区、键盘、可访问名称与状态保持。
+- 定向验证及实际界面证据足以给独立审查复核；真实目标缺口逐一注明。
+
+## Files And Steps
+
+1. 对照 `46b1db68`、现行文档和全页覆盖清单核对入口和契约。
+2. 先核对库构件与代表控件，继而迁移应用壳、阅读控件和业务界面。保留专业内容和内核边界。
+3. 更新界面代码地图、第三方通知及定向检查。在独立 worktree 留候选，交父线程独立审查。
+
+## Checks
+
+Svelte 类型、生产构建、书架/互动/消息/设置定向检查、窄宽屏明暗主流程与隔离 Linux WebKitGTK（如可用）、工作流差异门。
+
+## Iteration Control
+
+- Mode: `iterative`
+- Maximum repair iterations: `3`
+- Unchanged-delta limit: `1`
+- Human stop: 平台契约无法用所选库保留，或验证需要用户设备、用户数据或现有 GUI。
+- Per-iteration receipt: 在 Result 和 Evidence And Residual Risks 汇总，原始输出按需留在 `artifacts/local/`。
+
+## Rollback
+
+回退本 change 的候选提交恢复原 UI 和 lockfile；无需数据迁移、清库或重置偏好。
+
+## Approval
+
+用户：「好，开始开一个 Sol xhigh 做实现，将整体全部换成这个。开之前，先把仓库清理一下，main，clean。」父线程在清洁 `main` 的 `46b1db68` 上创建独立工作树。
+
+## Result
+
+候选已迁移主导航、书架、记忆、应用设置、经典/极简阅读控件与二级工作区。Material 默认 baseline 色板覆盖应用壳；正文的纸面、字体和版式仍走原引擎。书架/记忆/设置动作、排序和消息菜单、选项和滑杆、确认及底部面板均实际实例化 Material 构件。专业内容的保留理由见[界面地图](../codebase/READER-MOBILE-UI.md#手工调整入口)。
+
+- Iteration 1：核对 npm 包、构件、默认样式、MIT 和 Apache-2.0 归属；完成主导航、浅深主题映射和代表控件。条目、滑杆和输入保留 native DOM 接口；导航等独立构件用 Svelte 封装。Vite 实图暴露窄屏搜索最小宽度和操作入口位置问题。
+- Iteration 2：完成全区域组合，恢复窄屏搜索与安全区；处理触摸取消、菜单双地标、对话框 Back、标签与面板对应关系。Chromium 走主流程、书架首开/最近在读、消息/设置专项。
+- Iteration 3：按实机模拟与 WebKitGTK 证据修复焦点名称和工具栏包围盒，原生验证等待可信点击命中而非只等元素存在。隔离原生窗口使用公开 EPUB，实测选区经 Atha 工具条写入 X11 clipboard 并比对原文。余量是完整独立审查和未覆盖的真实目标。
+
+## Review
+
+留待父线程独立审查；当前状态保持 `accepted`。提审前关闭一个 Chromium 组合用例差异：`reader-chrome.browser.mjs` 走完极简/经典、进度、样式和手势后，桌面阶段等待「选区操作 → 复制」超时，未覆盖该脚本最后的复制拒绝与重试。单独新开的 Chromium 桌面页可显示同一选区工具栏；原生 Linux 的可信选择和系统剪贴板通过。组合用例与独立用例的环境差异仍需定位。
+
+## Evidence And Residual Risks
+
+- 库为 md3.io 社区实现 `floor/material`，npm `3.16.17` 只解析 Svelte 可选 peer，使用上游默认 CSS。pnpm 为本次固定版本生成单项 release-age 例外，未放开其他版本。生产资源随包携带上游 LICENSE/NOTICE；没有联网字体或外部组件资源。
+- `artifacts/local/material-expressive/` 保存本地截图与验证日志。Chromium 专项覆盖 320 CSS px 浅色、1440 CSS px 深色，包括导航、查询/排序、最近在读回焦、挑书、历史快照、排版滑杆取消、确认 Back、原书检索和笔记。隔离的 390 CSS px WebKitGTK 2.54.3 probe 覆盖 Shadow 导航、滑杆键盘输入和原生顶层模态；同机 Tauri/Xvfb 的 `clipboard` 专项另外验证可信鼠标、EPUB 章节/搜索及系统剪贴板。
+- 定向单测 124 项、Svelte 类型与生产前端构建通过；Chromium 的 `--settings-sections`、`--memory`、书架分组、最近在读/首开、笔记搜索与 Android Insets/IME 模拟通过。
+- 无 Android System WebView 或 Windows WebView2 实测；华为 WebView 114 的实现差异、实体键盘/软键盘、系统级返回及辅助技术需在对应目标复验。仓库的运行平台门槛保持不变。

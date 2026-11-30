@@ -107,7 +107,7 @@ async function wideCases(page) {
   await page.evaluate(() => window.__athaHandleBack());
   await thread(page).waitFor({ state: "hidden" });
   assert.equal(await search(page).inputValue(), "现场的归现场");
-  assert.match(await panel(page).getByRole("combobox", { name: "按章节筛选" }).innerText(), new RegExp(secondChapter));
+  assert.match(await panel(page).getByRole("combobox", { name: "按章节筛选" }).inputValue(), new RegExp(secondChapter));
   assert.ok(await elsewhere.evaluate(el => document.activeElement === el), "Back restores result focus");
   await panel(page).getByRole("button", { name: "清空搜索" }).click();
   assert.equal(await search(page).inputValue(), "");
@@ -161,7 +161,7 @@ async function narrowCases(page) {
   await thread(page).waitFor({ state: "hidden" });
   await page.waitForFunction(top => Math.abs(document.querySelector(".pane-b-list").scrollTop - top) <= 1, saved);
   assert.equal(await search(page).inputValue(), scrollTerm);
-  assert.match(await panel(page).getByRole("combobox", { name: "按章节筛选" }).innerText(), /第一章/);
+  assert.match(await panel(page).getByRole("combobox", { name: "按章节筛选" }).inputValue(), /第一章/);
   assert.ok(await oldest.evaluate(el => document.activeElement === el));
 
   await scroller.evaluate(el => { el.scrollTop = 0; });
