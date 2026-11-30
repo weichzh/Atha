@@ -13,6 +13,7 @@ const labels = ["书名", "作者", "进度", "最近添加"];
 const ranges = (page) => page.getByRole("tablist", { name: "藏书范围" });
 const range = (page, name) => ranges(page).getByRole("tab", { name, exact: true });
 const focused = (control) => control.evaluate((el) => el === document.activeElement);
+const status = (page) => page.locator(".shelf-sort-row").getByRole("status");
 const group = (page) => page.getByRole("group", { name: "书架排序" });
 const option = (page, name) => group(page).getByRole("button", { name, exact: true });
 const query = (page) => page.getByRole("searchbox");
@@ -23,7 +24,7 @@ async function assertSort(page, name, direction) {
   assert.equal(await option(page, name).getAttribute("aria-pressed"), "true");
   assert.equal(await group(page).locator('[aria-pressed="true"]').count(), 1);
   assert.match(await option(page, name).ariaSnapshot(), /\[pressed\]/u);
-  assert.equal(await group(page).getByRole("status").textContent().then((value) => value.trim()), `${name}：${direction}`);
+  assert.equal(await status(page).textContent().then((value) => value.trim()), `${name}：${direction}`);
   assert.ok(await option(page, name).evaluate((el) =>
     document.getElementById(el.getAttribute("aria-describedby"))?.textContent.includes(el.title)));
 }
@@ -42,12 +43,14 @@ async function assertToolbarsFit(page) {
   const bound = await page.locator(".shelf-header").evaluate((header) => {
     const box = (selector) => header.querySelector(selector).getBoundingClientRect();
     const [tabs, search, add, sort, view, select] = [
-      ".range-tabs", ".search-pill", ".import-btn", ".sort-strip", ".shelf-layout-toggle", ".select-trigger",
+      ".range-tabs", ".search-pill", ".import-btn",
+      header.querySelector(".sort-strip").getClientRects().length ? ".sort-strip" : ".sort-menu-trigger",
+      ".shelf-layout-toggle", ".select-trigger",
     ].map(box);
     return document.documentElement.scrollWidth <= innerWidth &&
       tabs.left >= 0 && tabs.right <= search.left && search.right <= add.left && add.right <= innerWidth &&
       tabs.y === search.y && search.y === add.y &&
-      sort.right <= view.left && view.right <= select.left && select.right <= innerWidth &&
+      sort.right <= view.left && view.right <= select.left && Math.abs(select.right - add.right) < 1 &&
       Math.abs((sort.top + sort.bottom) / 2 - (view.top + view.bottom) / 2) < 1 && view.y === select.y && search.bottom <= sort.top &&
       [tabs, search, add, view, select].every((rect) => rect.height >= 44);
   });
@@ -85,25 +88,22 @@ async function exercise(browser, url, width, captures) {
       await page.screenshot({ path: join(captures, "mobile-360.png") });
       await page.setViewportSize({ width: 320, height: 800 });
       await assertToolbarsFit(page);
-      const strip = group(page);
-      if (await strip.evaluate((el) => el.scrollWidth > el.clientWidth)) {
-        const box = await strip.boundingBox();
-        const session = await page.context().newCDPSession(page);
-        try {
-          const point = (dx) => [{ x: Math.round(box.x + box.width - 30 - dx), y: Math.round(box.y + box.height / 2) }];
-          const viewX = (await page.getByRole("button", { name: "清单列表" }).boundingBox()).x;
-          await session.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: point(0) });
-          for (const dx of [12, 24, 54, 84]) {
-            await session.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: point(dx) });
-          }
-          await session.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
-          await page.waitForFunction(() => document.querySelector(".sort-strip").scrollLeft > 0);
-          assert.equal((await page.getByRole("button", { name: "清单列表" }).boundingBox()).x, viewX);
-          await assertSort(page, "书名", "A–Z");
-        } finally {
-          await session.detach();
-        }
-      }
+      const trigger = page.getByRole("button", { name: "排序", exact: true });
+      const menu = page.getByRole("menu", { name: "书架排序" });
+      assert.equal(await group(page).count(), 0);
+      assert.ok(await trigger.evaluate(el => {
+        const { x, y, width, height } = el.getBoundingClientRect();
+        return width >= 44 && height >= 44 && el.contains(document.elementFromPoint(x + width / 2, y + height / 2));
+      }));
+      assert.equal(await trigger.evaluate(el =>
+        document.getElementById(el.getAttribute("aria-describedby")).textContent.trim()), "书名：A–Z");
+      await trigger.tap();
+      assert.deepEqual((await menu.getByRole("menuitem").allTextContents()).map(text => text.trim()), labels);
+      assert.equal(await menu.evaluate(el => getComputedStyle(el).outlineStyle), "none");
+      await page.screenshot({ path: join(captures, "mobile-320-sort.png") });
+      assert.ok(await page.evaluate(() => window.__athaHandleBack()), "system Back closes the compact menu first");
+      await menu.waitFor({ state: "hidden" });
+      await page.waitForFunction(() => document.activeElement?.matches(".sort-menu-trigger"));
       await range(page, "全部藏书").focus();
       await page.keyboard.press("ArrowRight");
       await assertRange(page, "收藏");
@@ -130,22 +130,24 @@ async function exercise(browser, url, width, captures) {
       await assertOrder(page, [a, b, c, d, e]);
 
       for (const control of [query(page), page.getByRole("button", { name: "导入", exact: true }),
-        ...labels.map((label) => option(page, label)),
+        trigger,
         page.getByRole("button", { name: "清单列表" }), page.getByRole("button", { name: "选择", exact: true })]) {
         await page.keyboard.press("Tab");
         assert.ok(await focused(control), "Tab follows the visual rows");
       }
       await page.keyboard.press("Shift+Tab");
       await page.keyboard.press("Shift+Tab");
-      assert.ok(await focused(option(page, "最近添加")));
-      assert.ok(await option(page, "最近添加").evaluate((el) => {
-        const strip = el.closest(".sort-strip").getBoundingClientRect();
-        const option = el.getBoundingClientRect();
-        return option.left >= strip.left - 1 && option.right <= strip.right + 1;
-      }));
+      assert.ok(await focused(trigger));
       await page.keyboard.press("Space");
-      await assertSort(page, "最近添加", "由新到旧");
+      await menu.getByRole("menuitem", { name: "最近添加", exact: true }).press("Enter");
+      await menu.waitFor({ state: "hidden" });
+      assert.equal((await status(page).textContent()).trim(), "最近添加：由新到旧");
       await assertOrder(page, [e, d, c, b, a]);
+      await trigger.tap();
+      await menu.getByRole("menuitem", { name: "最近添加", exact: true }).tap();
+      await menu.waitFor({ state: "hidden" });
+      assert.equal((await status(page).textContent()).trim(), "最近添加：由旧到新");
+      await assertOrder(page, [a, b, c, d, e]);
       await page.setViewportSize({ width, height: 800 });
       await option(page, "书名").tap();
     }

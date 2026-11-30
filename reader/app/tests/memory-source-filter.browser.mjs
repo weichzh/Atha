@@ -22,7 +22,7 @@ export async function verifyMemorySourceFilter(browser, url, evidenceDir) {
   }, seed);
   try {
     await page.goto(url);
-    await page.getByRole("tab", { name: "记忆" }).click();
+    await page.getByRole("navigation", { name: "主导航" }).getByRole("button", { name: "记忆" }).click();
     const memory = page.getByRole("main", { name: "记忆" });
     const group = memory.getByRole("group", { name: "记忆筛选" });
     const filter = name => group.getByRole("button", { name, exact: true });

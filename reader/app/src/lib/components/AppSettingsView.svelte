@@ -3,7 +3,6 @@
     ArrowLeft,
     BookMarked,
     BookOpen,
-    Check,
     ChevronRight,
     Database,
     Download,
@@ -49,6 +48,9 @@
     type ShelfDesktopDensity,
     type ShelfMobileColumns,
   } from "../data/ui-prefs.svelte.ts";
+  import Button from "./ui/Button.svelte";
+  import RadioGroup from "./ui/RadioGroup.svelte";
+  import Slider from "./ui/Slider.svelte";
   import ConfirmDialog from "./ConfirmDialog.svelte";
 
   let appTheme = $state<AppTheme>(getAppTheme());
@@ -275,22 +277,6 @@
     return true;
   }
 
-  function changeTypographyRange(field: "fontSize" | "brightness", input: HTMLInputElement) {
-    if (!saveTypography(field, input.valueAsNumber) && readerDefaults) {
-      input.valueAsNumber = readerDefaults[field];
-    }
-  }
-
-  function changeTypographyChoice<K extends "fontFamily" | "density">(
-    field: K, value: ReaderTypography[K], input: HTMLInputElement,
-  ) {
-    if (saveTypography(field, value)) return;
-    // The browser has already unchecked the previous radio before change fires.
-    for (const option of input.closest("fieldset")!.querySelectorAll<HTMLInputElement>("input")) {
-      option.checked = option.value === readerDefaults?.[field];
-    }
-  }
-
   function executeResetDefaults() {
     if (resetGlobalReaderDefaults()) {
       readerDefaults = { ...DEFAULT_APPLICATION_PREFS };
@@ -364,41 +350,8 @@
 </script>
 
 {#snippet typographyRange(field: "fontSize" | "brightness", label: string, unit: string, value: number)}
-  <div class="typography-range app-field-focus">
-    <div class="typography-range-head">
-      <label for={`app-typography-${field}`}>{label}</label>
-      <span class="typography-value tabular" aria-hidden="true">{value}{unit}</span>
-    </div>
-    <input
-      id={`app-typography-${field}`}
-      type="range"
-      {...readerTypography[field]}
-      {value}
-      aria-valuetext={`${value}${unit}`}
-      onchange={(event) => changeTypographyRange(field, event.currentTarget)}
-    />
-  </div>
-{/snippet}
-
-{#snippet typographyChoices<K extends "fontFamily" | "density">(field: K, label: string, value: ReaderTypography[K])}
-  <fieldset class="preference-options">
-    <legend>{label}</legend>
-    <div class="choice-row">
-      {#each readerTypography[field] as option (option.value)}
-        <label class="preference-choice typography-choice app-field-focus">
-          <input
-            type="radio"
-            name={`app-typography-${field}`}
-            value={option.value}
-            checked={option.value === value}
-            onchange={(event) => changeTypographyChoice(field, option.value as ReaderTypography[K], event.currentTarget)}
-          />
-          <span class="typography-choice-mark" aria-hidden="true"><Check size={14} /></span>
-          {option.label}
-        </label>
-      {/each}
-    </div>
-  </fieldset>
+  <Slider id={`app-typography-${field}`} {label} {unit} {value} {...readerTypography[field]}
+    onCommit={(next) => saveTypography(field, next)} />
 {/snippet}
 
 <svelte:window bind:innerWidth={width} />
@@ -588,23 +541,25 @@
             {#if readerDefaults}
               <div class="preference-rows typography-preferences">
                 {@render typographyRange("fontSize", "页面字号", " px", readerDefaults.fontSize)}
-                {@render typographyChoices("fontFamily", "正文字体", readerDefaults.fontFamily)}
-                {@render typographyChoices("density", "行距", readerDefaults.density)}
+                <RadioGroup label="正文字体" value={readerDefaults.fontFamily} options={readerTypography.fontFamily}
+                  onCommit={(next) => saveTypography("fontFamily", next)} />
+                <RadioGroup label="行距" value={readerDefaults.density} options={readerTypography.density}
+                  onCommit={(next) => saveTypography("density", next)} />
                 {@render typographyRange("brightness", "画面亮度", "%", readerDefaults.brightness)}
               </div>
             {:else}
               <p class="block-desc">无法读取全书默认排版。请重新打开此项设置。</p>
             {/if}
             <div class="typography-status" role="status">{typographyError}</div>
-            <div class="action-surface">
+            <div class="action-surface typography-actions">
               <div class="action-info">
                 <div class="action-title">恢复全书阅读默认排版</div>
                 <div class="action-sub">将阅读主题、亮度、字号（19px）、字体与行距还原至出厂基线；各书的独立覆盖不受影响。</div>
               </div>
-              <button type="button" class="pill-btn typography-reset" onclick={() => (confirmResetOpen = true)}>
+              <Button class="typography-reset" onclick={() => (confirmResetOpen = true)}>
                 <RotateCcw size={15} />
                 <span>恢复默认</span>
-              </button>
+              </Button>
             </div>
           </section>
 
@@ -947,8 +902,7 @@
     font-size: 14px;
   }
 
-  .preference-choice[aria-pressed="true"],
-  .typography-choice:has(input:checked) {
+  .preference-choice[aria-pressed="true"] {
     background: var(--accent-soft);
     color: var(--accent);
   }
@@ -960,59 +914,22 @@
     accent-color: var(--accent);
   }
 
-  .typography-block { max-width: 500px; }
-  .typography-preferences { gap: 16px; }
-
-  .typography-range { border-radius: var(--radius-md); }
-
-  .typography-range-head {
-    display: flex;
-    justify-content: space-between;
-    gap: 8px;
-    font-size: 13.5px;
-    font-weight: 600;
+  .typography-block { max-width: 540px; }
+  .typography-preferences {
+    max-width: none;
+    gap: 14px;
+    border-radius: var(--radius-md);
   }
-
-  .typography-value { color: var(--ink-secondary); }
-
-  .typography-range input {
-    display: block;
-    width: 100%;
-    height: 44px;
-    margin: 0;
-    accent-color: var(--accent);
-    -webkit-tap-highlight-color: transparent;
-  }
-
-  .typography-choice {
-    position: relative;
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
-    padding-inline: 7px;
-    cursor: pointer;
-    -webkit-tap-highlight-color: transparent;
-  }
-
-  @media (hover: hover) {
-    .typography-choice:hover:not(:has(input:checked)) { background: var(--bg-well-hover); }
-  }
-
-  .typography-choice:active:has(input) { background: var(--press-fill); }
-
-  .typography-choice input {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    clip-path: inset(50%);
-  }
-
-  .typography-choice-mark { display: flex; visibility: hidden; }
-  .typography-choice:has(input:checked) .typography-choice-mark { visibility: visible; }
 
   .typography-status { color: var(--danger); font-size: 14px; }
   .typography-status:empty { position: absolute; }
-  .typography-reset { min-height: 44px; }
+  .action-surface.typography-actions {
+    padding: 12px 2px 0;
+    gap: 10px 16px;
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+  }
 
   .preference-hint {
     margin: -4px 0 8px;

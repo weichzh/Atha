@@ -123,7 +123,7 @@ try {
   await batch.getByText("已选 1 册").waitFor();
   await page.keyboard.press("Escape");
   await batch.waitFor({ state: "hidden" });
-  await page.getByRole("tab", { name: "记忆" }).click();
+  await page.getByRole("navigation", { name: "主导航" }).getByRole("button", { name: "记忆" }).click();
   const search = page.getByRole("searchbox", { name: "搜索笔记与回复" });
   await right("memory search", search);
   await record("ContextMenu", () => search.press("ContextMenu"), keyboardMenu("ContextMenu"));
@@ -146,7 +146,7 @@ try {
   await client.send("Input.insertText", { text: "试用" });
   assert.equal(await search.inputValue(), "试用");
 
-  await page.getByRole("tab", { name: "设置" }).click();
+  await page.getByRole("navigation", { name: "主导航" }).getByRole("button", { name: "设置" }).click();
   await right("settings heading", page.getByRole("heading", { name: "设置", exact: true }));
 
   const demo = new URL("../public/demo/", import.meta.url);

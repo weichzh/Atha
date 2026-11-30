@@ -551,7 +551,7 @@
 <style>
   .app-frame {
     min-height: 100vh;
-    padding: var(--safe-area-top) var(--safe-area-right) var(--safe-area-bottom) var(--safe-area-left);
+    padding: var(--app-safe-area-top) var(--app-safe-area-right) var(--app-safe-area-bottom) var(--app-safe-area-left);
     background: var(--bg-canvas);
     color: var(--ink-primary);
   }
@@ -559,7 +559,7 @@
   .app-frame :global(.library-shell),
   .app-frame :global(.memory-shell),
   .app-frame :global(.settings-shell) {
-    min-height: calc(100vh - var(--safe-area-top) - var(--safe-area-bottom));
+    min-height: calc(100vh - var(--app-safe-area-top) - var(--app-safe-area-bottom));
   }
 
   .app-frame.behind-opening {
@@ -622,8 +622,8 @@
 
   .opening-back {
     position: fixed;
-    top: calc(var(--safe-area-top) + 12px);
-    left: calc(var(--safe-area-left) + 12px);
+    top: calc(var(--app-safe-area-top) + 12px);
+    left: calc(var(--app-safe-area-left) + 12px);
     z-index: 99;
     width: 44px;
     height: 44px;

@@ -61,7 +61,7 @@ async function verify(browser, url, name, sample) {
       await route.fulfill({ json: manifest });
     });
     await page.goto(url);
-    await page.getByRole("tab", { name: "记忆" }).click();
+    await page.getByRole("navigation", { name: "主导航" }).getByRole("button", { name: "记忆" }).click();
     await page.getByRole("heading", { name: "最近记忆片段" }).waitFor();
     const note = "合成验收：精确回跳";
     const before = await page.evaluate(({ chapters, sample, progressKey, note }) => {

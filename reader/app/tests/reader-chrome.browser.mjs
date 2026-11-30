@@ -184,9 +184,13 @@ async function verifySettings(page, label, motion, key) {
   await confirmation.waitFor({ state: "hidden" });
 
   await scope(page, "默认").click();
-  const brightness = dialog.locator('[aria-label="画面亮度"] [role="slider"]');
+  const fontSize = dialog.getByRole("slider", { name: "页面字号" });
+  const brightness = dialog.getByRole("slider", { name: "画面亮度" });
+  assert.equal(await fontSize.getAttribute("aria-valuetext"), `${await fontSize.getAttribute("aria-valuenow")} px`);
+  assert.equal(await brightness.getAttribute("aria-valuetext"), "100%");
   await brightness.press("ArrowLeft");
   await page.waitForFunction(key => JSON.parse(localStorage.getItem(key))?.preferences?.brightness === 99, appKey);
+  assert.equal(await brightness.getAttribute("aria-valuetext"), "99%");
   assert.equal((await readerData())[1], book, "default preference changes must not write the book record");
   await brightness.press("ArrowRight");
   await page.waitForFunction(key => JSON.parse(localStorage.getItem(key))?.preferences?.brightness === 100, appKey);
@@ -299,6 +303,7 @@ try {
   await settings(phone).getByRole("radiogroup", { name: "日间默认" }).getByRole("radio", { name: "暖纸" }).tap();
   await settings(phone).getByRole("radiogroup", { name: "当前书页色调" }).getByRole("radio", { name: "暖纸" }).tap();
   await phone.waitForSelector('.reader-root[data-reader-theme="paper"]');
+  await phone.waitForFunction(key => JSON.parse(localStorage.getItem(key))?.preferences?.theme === "paper", appKey);
   await settings(phone).getByRole("radiogroup", { name: "当前书页色调" }).getByRole("radio", { name: "深色" }).tap();
   await phone.waitForSelector('.reader-root[data-reader-theme="dark"]');
   await settings(phone).getByRole("button", { name: "收起排版设置" }).tap();

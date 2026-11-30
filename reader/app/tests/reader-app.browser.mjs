@@ -531,18 +531,18 @@ async function verifyRecentAndShelfLayout(browser, previewUrl) {
     await history.waitFor({ state: "detached" });
     await phone.getByRole("button", { name: "退出选择" }).click();
     await history.waitFor();
-    await nav.getByRole("tab", { name: "设置" }).click();
+    await nav.getByRole("button", { name: "设置" }).click();
     await phone.getByRole("button", { name: /书架布局/ }).click();
     await phone.getByRole("group", { name: "手机封面列数" }).getByRole("button", { name: "2 列" }).click();
-    await nav.getByRole("tab", { name: "书架" }).click();
+    await nav.getByRole("button", { name: "书架" }).click();
     assert.equal(await columns(), 2);
-    await nav.getByRole("tab", { name: "设置" }).click();
+    await nav.getByRole("button", { name: "设置" }).click();
     await phone.getByRole("button", { name: /书架布局/ }).click();
     await phone.getByRole("group", { name: "手机封面列数" }).getByRole("button", { name: "4 列" }).click();
     await phone.getByRole("group", { name: "桌面封面密度" }).getByRole("button", { name: "紧凑" }).click();
     await phone.getByLabel("封面下显示书名和作者").uncheck();
     assert.equal(await phone.getByLabel("继续阅读默认收起").count(), 0);
-    await nav.getByRole("tab", { name: "书架" }).click();
+    await nav.getByRole("button", { name: "书架" }).click();
     assert.equal(await columns(), 4);
     assert.equal(await phone.locator(".book-info").count(), 0);
     await assertNoHorizontalOverflow(phone, "shelf-four-columns");
@@ -567,7 +567,7 @@ async function verifyRootSettingsToolbar(browser, url, evidenceDir) {
     const page = await browser.newPage({ viewport: { width, height: 800 }, reducedMotion: "reduce" });
     try {
       await page.goto(url);
-      await page.getByRole("tab", { name: "设置", exact: true }).click();
+      await page.getByRole("navigation", { name: "主导航" }).getByRole("button", { name: "设置", exact: true }).click();
       const settings = page.getByRole("region", { name: "设置", exact: true });
       const title = settings.getByRole("heading", { level: 1, name: "设置" });
       assert.equal(await title.evaluate(el => getComputedStyle(el).clipPath), "inset(50%)");
@@ -612,7 +612,7 @@ async function verifySettingsSections(browser, previewUrl) {
       if (!localStorage.getItem(key)) localStorage.setItem(key, JSON.stringify({ pageTurnStyle: "scroll" }));
     });
     await phone.goto(previewUrl);
-    await phone.getByRole("tab", { name: "设置" }).click();
+    await phone.getByRole("navigation", { name: "主导航" }).getByRole("button", { name: "设置" }).click();
     await index.waitFor();
     await assertNoHorizontalOverflow(phone, "settings-index-390");
     await phone.screenshot({ path: path.join(screenshotDir, "settings-index-mobile-390.png"), animations: "disabled" });
@@ -683,13 +683,13 @@ async function verifySettingsSections(browser, previewUrl) {
     await phone.screenshot({ path: path.join(screenshotDir, "reading-controls-mobile-390.png"), animations: "disabled" });
 
     await phone.reload();
-    await phone.getByRole("tab", { name: "设置" }).click();
+    await phone.getByRole("navigation", { name: "主导航" }).getByRole("button", { name: "设置" }).click();
     await index.getByRole("button", { name: /阅读与翻页/ }).click();
     assert.equal(await minimal.getAttribute("aria-pressed"), "true");
     assert.equal(await cover.getAttribute("aria-pressed"), "true");
     assert.equal(await pull.isChecked(), false);
     assert.equal(await swipe.isChecked(), false);
-    await phone.getByRole("tab", { name: "书架" }).click();
+    await phone.getByRole("navigation", { name: "主导航" }).getByRole("button", { name: "书架" }).click();
     await phone.locator(".book-open-trigger").first().click();
     await waitForReaderEntry(phone);
     await phone.keyboard.press("h");
@@ -710,7 +710,7 @@ async function verifyGraphiteShell(browser, previewUrl) {
     try {
       await page.goto(previewUrl);
       const navigation = page.getByRole("navigation", { name: "主导航" });
-      const settings = navigation.getByRole("tab", { name: "设置" });
+      const settings = navigation.getByRole("button", { name: "设置" });
       await settings.click();
       const dark = page.getByRole("radio", { name: "黑曜石暗色" });
       if (!(await dark.isVisible())) await page.locator('[data-setting="appearance"]').click();
@@ -732,11 +732,11 @@ async function verifyGraphiteShell(browser, previewUrl) {
       await assertNoHorizontalOverflow(page, `graphite-settings-${width}`);
       await page.screenshot({ path: path.join(screenshotDir, `graphite-settings-${width}.png`), animations: "disabled" });
 
-      const memory = navigation.getByRole("tab", { name: "记忆" });
+      const memory = navigation.getByRole("button", { name: "记忆" });
       await memory.click();
       await page.locator(".memory-shell").waitFor();
       assert.equal(await frame.evaluate((node) => getComputedStyle(node).backgroundColor), "rgb(21, 21, 22)");
-      const library = navigation.getByRole("tab", { name: "书架" });
+      const library = navigation.getByRole("button", { name: "书架" });
       await library.click();
       const firstBook = page.locator(".book-open-trigger").first();
       await firstBook.waitFor();
@@ -801,7 +801,7 @@ async function verifySettingsRemovalDuringBack(browser, previewUrl) {
   });
   try {
     await phone.goto(previewUrl);
-    await phone.getByRole("tab", { name: "设置" }).click();
+    await phone.getByRole("navigation", { name: "主导航" }).getByRole("button", { name: "设置" }).click();
     await phone.getByRole("button", { name: /离线词典/ }).click();
     const panel = phone.getByRole("region", { name: "离线词典管理" });
     await panel.getByRole("button", { name: "移除词典：隔离测试词典" }).click();
@@ -927,7 +927,7 @@ async function verifyReadingMemoryRecent(browser, previewUrl) {
     };
   });
   try {
-    const tab = page.getByRole("tab", { name: "记忆" });
+    const tab = page.getByRole("navigation", { name: "主导航" }).getByRole("button", { name: "记忆" });
     const search = page.getByRole("searchbox", { name: "搜索笔记与回复" });
     const results = page.getByRole("region", { name: "记忆检索结果" });
     const ready = page.locator('.memory-hits[aria-busy="false"]');
@@ -1352,7 +1352,7 @@ async function run() {
     await page.waitForTimeout(300);
 
     // 8. Reading Memory (06-memory-light-1440.png)
-    await page.getByRole("tab", { name: "记忆" }).click();
+    await page.getByRole("navigation", { name: "主导航" }).getByRole("button", { name: "记忆" }).click();
     await page.waitForSelector(".memory-shell");
     await page.waitForTimeout(350);
     await assertNoHorizontalOverflow(page, "memory-light-1440");
@@ -1443,7 +1443,7 @@ async function run() {
     await verifyMemorySnapshotImage(page);
 
     // 9. App Settings (07-settings-light-1440.png)
-    await page.getByRole("tab", { name: "设置" }).click();
+    await page.getByRole("navigation", { name: "主导航" }).getByRole("button", { name: "设置" }).click();
     await page.waitForSelector(".settings-shell");
     await page.waitForTimeout(350);
     await assertNoHorizontalOverflow(page, "settings-light-1440");
@@ -1454,7 +1454,7 @@ async function run() {
 
     // 10. Dark Library (08-library-dark-1440.png)
     await page.getByRole("radio", { name: "黑曜石暗色" }).click();
-    await page.getByRole("tab", { name: "书架" }).click();
+    await page.getByRole("navigation", { name: "主导航" }).getByRole("button", { name: "书架" }).click();
     await page.waitForSelector(".book-card");
     await page.waitForTimeout(350);
     await page.screenshot({
@@ -1463,9 +1463,9 @@ async function run() {
     });
 
     // Reset App Theme back to Light for mobile shots
-    await page.getByRole("tab", { name: "设置" }).click();
+    await page.getByRole("navigation", { name: "主导航" }).getByRole("button", { name: "设置" }).click();
     await page.getByRole("radio", { name: "浅色纸感" }).click();
-    await page.getByRole("tab", { name: "书架" }).click();
+    await page.getByRole("navigation", { name: "主导航" }).getByRole("button", { name: "书架" }).click();
     await page.waitForSelector(".book-card");
 
     // 11. Mobile 390x844 (10-library-mobile-390.png & 11-reader-mobile-notes-390.png)

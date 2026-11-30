@@ -129,7 +129,7 @@ async function verifyAndroidMemory(browser, url, evidenceDir) {
     };
   }, { editionId, rootId, replyId, missingId, title, author, missingTitle, query, selectedText, replyText, missingText, sampleCapture });
 
-  const tab = name => page.getByRole("tab", { name, exact: true });
+  const navButton = name => page.getByRole("navigation", { name: "主导航" }).getByRole("button", { name, exact: true });
   const memory = page.getByRole("main", { name: "记忆" });
   const search = memory.getByRole("searchbox");
   const sort = memory.getByRole("combobox", { name: "记忆排序" });
@@ -164,7 +164,7 @@ async function verifyAndroidMemory(browser, url, evidenceDir) {
     await page.goto(url);
     for (const width of [320, 360, 390, 1440]) {
       await page.setViewportSize({ width, height: width === 320 ? 640 : 844 });
-      await tab("记忆").click();
+      await navButton("记忆").click();
       await ready();
       await page.evaluate(() => window.scrollTo(0, 0));
       const heading = memory.getByRole("heading", { level: 1, name: "记忆" });
@@ -261,10 +261,10 @@ async function verifyAndroidMemory(browser, url, evidenceDir) {
         assert.ok(await shouldFocus(entry(replyId)));
         assert.equal(await page.evaluate(() => window.scrollY), beforeScroll);
       }
-      await tab("书架").click();
+      await navButton("书架").click();
     }
 
-    await tab("记忆").click();
+    await navButton("记忆").click();
     await ready();
     assert.equal(await sort.inputValue(), "recent");
     assert.deepEqual(await ids(), [missingId, replyId, rootId]);
@@ -417,7 +417,8 @@ async function verifyAndroidMemory(browser, url, evidenceDir) {
     await row(replyId).getByRole("checkbox").check();
     await row(missingId).getByRole("checkbox").check();
 
-    const host = { top: 16, right: 0, left: 0, bottom: 20, hostWidth: 320, hostHeight: 640, imeVisible: false };
+    const insets = { top: 16, right: 0, left: 0, bottom: 20 };
+    const host = { ...insets, appInsets: insets, hostWidth: 320, hostHeight: 640, imeVisible: false };
     const send = msg => page.evaluate(geometry => window.AthaSystemBars.onmessage({ data: JSON.stringify(geometry) }), msg);
     await send(host);
     await memory.getByRole("button", { name: "展开搜索" }).tap();
@@ -558,7 +559,7 @@ async function verifyBrowserClipboardAndReturn(browser, url, evidenceDir) {
   page.setDefaultTimeout(6000);
   try {
     await page.goto(url);
-    await page.getByRole("tab", { name: "记忆" }).click();
+    await page.getByRole("navigation", { name: "主导航" }).getByRole("button", { name: "记忆" }).click();
     const memory = page.getByRole("main", { name: "记忆" });
     await memory.locator(".hit-row").first().waitFor();
     await page.screenshot({ path: join(evidenceDir, "390-demo-detailed.png"), animations: "disabled" });

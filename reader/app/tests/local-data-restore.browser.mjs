@@ -138,7 +138,7 @@ async function run(browser, url, mode) {
     await page.addInitScript(installRestoreFixture, mode);
     await page.goto(url);
     await group(page, "A").waitFor();
-    await page.getByRole("tab", { name: "设置" }).click();
+    await page.getByRole("navigation", { name: "主导航" }).getByRole("button", { name: "设置" }).click();
     await page.locator('[data-setting="storage"]').click();
     await button(page, "从备份文件恢复").click();
     await button(page, "开始恢复").click();
@@ -164,7 +164,7 @@ async function run(browser, url, mode) {
       } else {
         const ok = mode === "success";
         await page.getByText(ok ? "已从 .atha-data 备份完整恢复" : "恢复失败，已还原原有资料库").waitFor();
-        await page.getByRole("tab", { name: "书架" }).click();
+        await page.getByRole("navigation", { name: "主导航" }).getByRole("button", { name: "书架" }).click();
         await group(page, ok ? "B" : "A").waitFor();
         assert.deepEqual((await traces(page)).slice(3), {
           success: ["commit-ok", "write:29", "finish:29", "shelf:B:29"],
