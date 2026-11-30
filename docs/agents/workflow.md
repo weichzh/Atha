@@ -44,6 +44,8 @@ Linux 验收使用同次构建保留的候选及同目录下的 `fixtures/`。�
 
 默认在 `0.1.x` 线上递增补丁版本；只有用户明确要求时才提高次版本或主版本。
 
+每次发版从同一个版本标签交付 Linux x86_64 AppImage 和 Android ARM64 APK。APK 用 `hermes send` 作为附件发给维护者，核对附件回执。正式公开前，GitHub Release 的安装包只附 AppImage；维护者确认正式公开后，再把届时纳入支持范围并通过验收的各平台正式安装包一并附到 GitHub Release。
+
 Linux AppImage 分开打包和复验。保留输出的包路径和 JSON 收据；脚本不装包、不触碰既有包：
 
 ```bash
@@ -52,4 +54,6 @@ package=$(bash scripts/check-reader-candidate.sh --build-only --application "$ap
 bash scripts/check-reader-candidate.sh --appimage "$package" --fixtures "$(dirname "$app")/fixtures"
 ```
 
-记录上版 tag（首发记录公开基底）、本次候选提交、版本及实际安装包。从这段差异列出用户会遇到的变化，在预定目标平台验证安装或覆盖升级、启动和受影响的真实操作。记录所用包、证据和未测项；模拟器与 debug build 的结果分别记录。获准后发布已验证的包；重新构建或换包时，先复核受影响的证据。PCT-AL10 的构建、校验与安装边界见 [真机流程](references.md#pct-al10-真机与-adb-取证)。
+Android APK 按[真机流程](references.md#pct-al10-真机与-adb-取证)构建和校验。发出前核对实际 APK 的版本、应用 ID、版本码和签名，确认与已交付版本的覆盖升级兼容性。正式公开前如需切换签名，先确认现有试装版的迁移路径。
+
+记录上版 tag（首发记录公开基底）、本次候选提交、版本及实际安装包。从这段差异列出用户会遇到的变化，在预定目标平台验证安装或覆盖升级、启动和受影响的真实操作。记录所用包、证据和未测项；模拟器与 debug build 的结果分别记录。获准后发布已验证的包；重新构建或换包时，先复核受影响的证据。
