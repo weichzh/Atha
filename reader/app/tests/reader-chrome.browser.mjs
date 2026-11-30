@@ -432,18 +432,30 @@ try {
       return attach.call(this, this.classList.contains("reader-content-host") ? { ...options, mode: "open" } : options);
     };
   });
+  await desktop.bringToFront();
   const desktopKey = await open(desktop);
-  const select = () => desktop.locator(".reader-content-host").evaluate(host => {
-    const paragraph = host.shadowRoot.querySelector("p");
-    const range = document.createRange();
-    range.selectNodeContents(paragraph);
-    window.getSelection().removeAllRanges();
-    window.getSelection().addRange(range);
-    return range.toString().trim();
-  });
-  const copy = desktop.getByRole("toolbar", { name: "选区操作" }).getByRole("button", { name: "复制" });
+  const select = async () => {
+    const { x, y } = await desktop.locator(".reader-content-host").evaluate(host => {
+      const text = host.shadowRoot.querySelector("p").firstChild;
+      const start = text.textContent.indexOf("MARGINS");
+      if (start < 0) throw new Error("Expected the sample EPUB opening line");
+      const range = document.createRange();
+      range.setStart(text, start);
+      range.setEnd(text, start + "MARGINS".length);
+      const box = range.getBoundingClientRect();
+      return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+    });
+    await desktop.mouse.dblclick(x, y);
+    return desktop.evaluate(() => window.getSelection().toString().trim());
+  };
+  // The Material toolbar role lives inside shadow DOM; its slotted buttons
+  // remain light-DOM siblings of that shadow subtree for Playwright locators.
+  const selectionActions = desktop.locator(".selection-capsule");
+  const toolbar = selectionActions.getByRole("toolbar", { name: "选区操作" });
+  const copy = selectionActions.getByRole("button", { name: "复制", exact: true });
   const selectedText = await select();
-  assert.ok(selectedText.length > 0);
+  assert.equal(selectedText, "MARGINS");
+  await toolbar.waitFor();
   await copy.click();
   await desktop.getByRole("status").getByText("已复制").waitFor();
   assert.equal(await desktop.evaluate(() => navigator.clipboard.readText()), selectedText);
@@ -452,10 +464,12 @@ try {
   await desktop.evaluate(() => {
     navigator.clipboard.writeText = () => Promise.reject(new DOMException("Fixture denied clipboard", "NotAllowedError"));
   });
-  await select();
+  assert.equal(await select(), selectedText);
+  await toolbar.waitFor();
   await copy.click();
   await desktop.getByRole("status").getByText("未能复制，请重试").waitFor();
   assert.equal(await copy.isVisible(), true);
+  assert.equal(await desktop.evaluate(() => window.getSelection().toString().trim()), selectedText);
   await desktop.keyboard.press("Escape");
   await copy.waitFor({ state: "detached" });
   await desktop.getByRole("status").getByText("未能复制，请重试").waitFor({ state: "hidden" });

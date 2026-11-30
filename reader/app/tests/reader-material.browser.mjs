@@ -53,6 +53,13 @@ async function perform(width, height, theme) {
     await shelfSearch.fill("潮汐");
     const book = page.locator("[data-shelf-open]").first();
     await book.waitFor();
+    if (width < 900) {
+      const field = await shelfSearch.boundingBox();
+      const clear = await button("清空搜索").boundingBox();
+      const importBook = await button("导入").boundingBox();
+      assert.ok(field.width >= 110 && field.x + field.width <= clear.x && clear.height >= 44 &&
+        field.y + field.height <= importBook.y, JSON.stringify({ field, clear, importBook }));
+    }
     await save("shelf");
     const fab = button("展开最近在读");
     await fab.click();
@@ -128,6 +135,18 @@ async function perform(width, height, theme) {
     if (!(await button("排版与主题设置").isVisible())) await page.keyboard.press("h");
     await button("排版与主题设置").click();
     const settings = page.getByRole("dialog", { name: "阅读排版设置" });
+    if (width < 900) {
+      const heading = await settings.getByRole("heading", { name: "阅读排版设置" }).boundingBox();
+      const close = await button("收起排版设置").boundingBox();
+      assert.ok(heading.x + heading.width < close.x &&
+        Math.abs(heading.y + heading.height / 2 - close.y - close.height / 2) < 1, "heading and close share a row");
+      const track = (name) => settings.getByRole("slider", { name }).evaluate(
+        (slider) => slider.closest(".mtrl-slider").getBoundingClientRect().toJSON());
+      const font = await track("页面字号");
+      const brightness = await track("画面亮度");
+      assert.ok(font.width > 220 && brightness.width > 220 && brightness.y > font.y, JSON.stringify({ font, brightness }));
+      await save("reader-default-settings");
+    }
     await settings.getByRole("tab", { name: "本书" }).click();
     await save("reader-book-settings");
     await back();

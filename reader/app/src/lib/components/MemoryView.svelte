@@ -347,7 +347,7 @@
         {/if}
         <div class="search-field" id={searchId} inert={!searchOpen}>
           <MaterialTextField type="search" aria-label={filter === "source" ? "搜索原文" : "搜索笔记与回复"}
-            placeholder={filter === "source" ? "搜索原文…" : "搜索原文、笔记与回复…"}
+            placeholder={filter === "source" ? "搜索原文…" : "搜索记忆…"}
             value={query} bind:input={searchInput} oninput={(event) => handleSearchInput(event.currentTarget.value)} />
           {#if query}
             <MaterialButton kind="icon" variant="standard" class="clear-search" type="button" aria-label="清空搜索" onclick={() => { handleSearchInput(""); searchInput.focus({ preventScroll: true }); }}>

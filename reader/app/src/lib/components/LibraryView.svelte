@@ -950,7 +950,7 @@
               }))} />
           </div>
         {/if}
-        <div class="search-pill" data-slot="input-group" role="group" aria-label={scope ? "搜索组内" : "搜索与导入"}>
+        <div class="search-pill" data-slot="input-group" role="group" aria-label={scope ? "搜索组内" : "搜索藏书"}>
           <MaterialTextField
             type="search"
             data-slot="input-group-control"
@@ -959,18 +959,13 @@
             bind:value={searchQuery}
             bind:input={searchInput}
           />
-          <div class="search-actions" data-slot="input-group-addon" data-align="inline-end">
-            {#if searchQuery}
+          {#if searchQuery}
+            <div class="search-actions" data-slot="input-group-addon" data-align="inline-end">
               <MaterialButton kind="icon" variant="standard" class="clear-search" type="button" aria-label="清空搜索" onclick={clearSearchFromInput}>
                 <FluentIcon name="dismiss" size={14} />
               </MaterialButton>
-            {/if}
-            {#if !scope}
-              <MaterialButton kind="icon" variant="filled" class="import-btn" type="button" data-slot="input-group-button" aria-label="导入" title="导入书籍" disabled={batchBusy} onclick={handleImport}>
-                <FluentIcon name="add" size={20} />
-              </MaterialButton>
-            {/if}
-          </div>
+            </div>
+          {/if}
         </div>
       </div>
 
@@ -985,6 +980,11 @@
           <ShelfOrderMenu bind:order={sort} bind:open={sortMenuOpen} />
         {/if}
         <div class="bar-controls">
+          {#if !scope}
+            <MaterialButton kind="icon" variant="filled" class="import-btn" type="button" aria-label="导入" title="导入书籍" disabled={batchBusy} onclick={handleImport}>
+              <FluentIcon name="add" size={20} />
+            </MaterialButton>
+          {/if}
           {#if !selecting}
             <MaterialButton kind="icon" variant="standard" class="shelf-layout-toggle" type="button" data-slot="button" aria-label={layout === "grid" ? "清单列表" : "封面网格"} title={layout === "grid" ? "切换清单列表" : "切换封面网格"} onclick={() => (layout = layout === "grid" ? "list" : "grid")}
             >

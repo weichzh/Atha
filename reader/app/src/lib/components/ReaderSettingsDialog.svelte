@@ -86,9 +86,10 @@
   }
 </script>
 
-<Overlay bind:open label="阅读排版设置" headline="阅读排版设置" size="large" mobileSheet closed={onClosed}>
+<Overlay bind:open label="阅读排版设置" size="large" mobileSheet closed={onClosed}>
   <div class="reader-settings-dialog">
-    <div class="settings-close">
+    <div class="settings-heading">
+      <h2>阅读排版设置</h2>
       <MaterialButton kind="icon" aria-label="收起排版设置" onclick={() => (open = false)}>
         <FluentIcon name="dismiss" size={20} />
       </MaterialButton>
@@ -103,20 +104,20 @@
                 <div class="scope-content">
                   <p class="scope-note">所有书籍共用</p>
                   <div class="settings-grid">
-                    <div class="setting-block full-row">
-                      <ReaderThemeSettings {engine} />
-                    </div>
-
-                    <div class="setting-block">
+                    <div class="setting-block reading-slider">
                       <MaterialSlider id={`${componentId}-fontSize`} label="页面字号" unit=" px"
                         {...readerTypography.fontSize} value={appPrefs.fontSize}
                         onCommit={(val) => void setGlobal({ fontSize: val })} />
                     </div>
 
-                    <div class="setting-block">
+                    <div class="setting-block reading-slider">
                       <MaterialSlider id={`${componentId}-brightness`} label="画面亮度" unit="%"
                         {...readerTypography.brightness} value={appPrefs.brightness}
                         onCommit={(val) => void setGlobal({ brightness: val })} />
+                    </div>
+
+                    <div class="setting-block full-row">
+                      <ReaderThemeSettings {engine} />
                     </div>
 
                     <div class="setting-block font-block">
@@ -283,7 +284,19 @@
 />
 
 <style>
-  .settings-close { display: flex; justify-content: flex-end; }
+  .settings-heading {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+  }
+
+  .settings-heading h2 {
+    margin: 0;
+    font-size: var(--mtrl-sys-typescale-title-large-font-size, 22px);
+    font-weight: var(--mtrl-sys-typescale-title-large-font-weight, 400);
+    line-height: var(--mtrl-sys-typescale-title-large-line-height, 28px);
+  }
 
   .reader-settings-dialog {
     display: flex;
@@ -350,6 +363,7 @@
       gap: 14px 12px;
     }
 
+    .reading-slider,
     .font-block,
     .margin-block {
       grid-column: 1 / -1;

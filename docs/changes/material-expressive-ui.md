@@ -43,7 +43,7 @@ Svelte 类型、生产构建、书架/互动/消息/设置定向检查、窄宽�
 ## Iteration Control
 
 - Mode: `iterative`
-- Maximum repair iterations: `3`
+- Maximum repair iterations: `4`
 - Unchanged-delta limit: `1`
 - Human stop: 平台契约无法用所选库保留，或验证需要用户设备、用户数据或现有 GUI。
 - Per-iteration receipt: 在 Result 和 Evidence And Residual Risks 汇总，原始输出按需留在 `artifacts/local/`。
@@ -56,6 +56,8 @@ Svelte 类型、生产构建、书架/互动/消息/设置定向检查、窄宽�
 
 用户：「好，开始开一个 Sol xhigh 做实现，将整体全部换成这个。开之前，先把仓库清理一下，main，clean。」父线程在清洁 `main` 的 `46b1db68` 上创建独立工作树。
 
+追加一轮获批：用户回复「改呗」，只处理 Chromium 选区复制验证和窄屏搜索／排版面板布局，不扩大迁移范围。
+
 ## Result
 
 候选已迁移主导航、书架、记忆、应用设置、经典/极简阅读控件与二级工作区。Material 默认 baseline 色板覆盖应用壳；正文的纸面、字体和版式仍走原引擎。书架/记忆/设置动作、排序和消息菜单、选项和滑杆、确认及底部面板均实际实例化 Material 构件。专业内容的保留理由见[界面地图](../codebase/READER-MOBILE-UI.md#手工调整入口)。
@@ -64,9 +66,11 @@ Svelte 类型、生产构建、书架/互动/消息/设置定向检查、窄宽�
 - Iteration 2：完成全区域组合，恢复窄屏搜索与安全区；处理触摸取消、菜单双地标、对话框 Back、标签与面板对应关系。Chromium 走主流程、书架首开/最近在读、消息/设置专项。
 - Iteration 3：按实机模拟与 WebKitGTK 证据修复焦点名称和工具栏包围盒，原生验证等待可信点击命中而非只等元素存在。隔离原生窗口使用公开 EPUB，实测选区经 Atha 工具条写入 X11 clipboard 并比对原文。余量是完整独立审查和未覆盖的真实目标。
 
+- Iteration 4：窄屏把导入移到书架第二行，首行给搜索留空间；记忆用短占位语，书内排版将标题与关闭同行，字号和亮度窄屏各占一行。书架加载完成后重新同步 Material Tabs 的键盘停靠点，并保留强制色下的焦点和选中标记。Chromium 实际鼠标双击选中固定书文，分别检查 Material Shadow DOM 内的工具栏与插槽中的按钮，以免定位器漏查插槽；真实复制和注入拒绝均通过，拒绝时原文选区和操作栏仍在，Escape 正常退出。书架排序与键盘、记忆、320 浅色与 1440 深色主流程、生产构建和类型检查均通过；原生 Android/Windows 缺口不变，达到本地收尾条件。
+
 ## Review
 
-留待父线程独立审查；当前状态保持 `accepted`。提审前关闭一个 Chromium 组合用例差异：`reader-chrome.browser.mjs` 走完极简/经典、进度、样式和手势后，桌面阶段等待「选区操作 → 复制」超时，未覆盖该脚本最后的复制拒绝与重试。单独新开的 Chromium 桌面页可显示同一选区工具栏；原生 Linux 的可信选择和系统剪贴板通过。组合用例与独立用例的环境差异仍需定位。
+本地收尾已关闭 Chromium 复制拒绝验证缺口和窄屏布局问题；全量迁移差异的独立审查尚未结束，状态保持 `accepted`。
 
 ## Evidence And Residual Risks
 

@@ -37,6 +37,7 @@
   $effect(() => {
     if (!tabs) return;
     const next = value;
+    let availabilityChanged = false;
     for (const tab of tabs.getTabs()) {
       const config = options.find((option) => option.value === tab.getValue());
       if (!config) continue;
@@ -45,10 +46,14 @@
       tab.setAriaLabel(config.label);
       tab.element.title = config.label;
       if (config.icon && config.icon !== tab.getIcon()) tab.setIcon(config.icon);
-      if (disabled) tab.disable();
-      else tab.enable();
+      if (tab.isDisabled() !== disabled) {
+        availabilityChanged = true;
+        if (disabled) tab.disable();
+        else tab.enable();
+      }
     }
-    if (tabs.getActiveTab()?.getValue() !== next) tabs.setActiveTab(next);
+    // The library syncs the roving tab stop on activation, not on enable/disable.
+    if (availabilityChanged || tabs.getActiveTab()?.getValue() !== next) tabs.setActiveTab(next);
   });
 </script>
 
@@ -56,4 +61,17 @@
 
 <style>
   .tabs-mount { min-inline-size: 0; }
+
+  @media (forced-colors: active) {
+    .tabs-mount :global(.mtrl-tabs__indicator) {
+      forced-color-adjust: none;
+      background-color: Highlight;
+    }
+
+    .tabs-mount :global(.mtrl-tab:focus-visible) {
+      /* The app's forced-color focus text uses HighlightText. */
+      background-color: Highlight;
+      outline-color: HighlightText;
+    }
+  }
 </style>
