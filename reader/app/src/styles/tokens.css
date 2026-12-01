@@ -89,8 +89,47 @@
 [data-theme-mode="light"] { color-scheme: light; }
 [data-theme-mode="dark"] { color-scheme: dark; }
 
+/* Classic navigation only: keep the Opus palette off the shared pages and book. */
+.classic-navigation {
+  --bg-glass-strong: rgba(255, 254, 252, 0.96);
+  --bg-sidebar: #F0EEE8;
+  --bg-well: rgba(28, 25, 21, 0.045);
+  --bg-well-hover: rgba(28, 25, 21, 0.075);
+  --bg-surface: #FFFFFF;
+  --line-soft: rgba(28, 25, 21, 0.08);
+  --accent: #A8442C;
+  --accent-soft: rgba(168, 68, 44, 0.10);
+  --ink-primary: var(--reader-ink-light);
+  --ink-secondary: #5C5850;
+  --ink-muted: #6C665C;
+  --focus-fill: #cbdfe9;
+  --press-fill: #e4d9d1;
+  --shadow-xs: 0 1px 3px rgba(26, 25, 22, 0.05);
+  --shadow-island: 0 4px 16px rgba(26, 25, 22, 0.06), 0 16px 40px -8px rgba(26, 25, 22, 0.11);
+}
+
+:root[data-app-theme="dark"] .classic-navigation {
+  --bg-glass-strong: #2D2C2E;
+  --bg-sidebar: #1B1B1C;
+  --bg-well: #222223;
+  --bg-well-hover: #303033;
+  --bg-surface: #242425;
+  --line-soft: rgba(255, 255, 255, 0.07);
+  --accent: #EAB68F;
+  --accent-soft: #393033;
+  --ink-primary: #F2EEEB;
+  --ink-secondary: #C6BFC0;
+  --ink-muted: #AEA6A8;
+  --focus-fill: #405865;
+  --press-fill: #51423d;
+  --shadow-xs: 0 1px 3px rgba(0, 0, 0, 0.26);
+  --shadow-island: 0 8px 24px rgba(0, 0, 0, 0.36), 0 20px 48px -10px rgba(0, 0, 0, 0.45);
+  --shell-nav-shadow: 0 7px 21px rgba(0, 0, 0, 0.34);
+}
+
 @media (forced-colors: active) {
-  :root, :root[data-app-theme], [data-reader-theme] {
+  :root, :root[data-app-theme], [data-reader-theme],
+  :root[data-app-theme] .classic-navigation {
     --focus-fill: Highlight;
     --focus-cue: Highlight;
     --focus-cue-ink: HighlightText;

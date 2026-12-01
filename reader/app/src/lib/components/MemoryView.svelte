@@ -567,7 +567,7 @@
 
 <style>
   .memory-shell {
-    padding: 36px 40px 96px 124px;
+    padding: 36px 40px 96px;
     max-width: 1480px;
     margin: 0 auto;
     min-height: 100vh;

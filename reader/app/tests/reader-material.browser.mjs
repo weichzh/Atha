@@ -38,7 +38,9 @@ async function perform(width, height, theme) {
   try {
     await page.goto(origin + "/");
     await nav.waitFor();
-    assert.equal(await nav.getByRole("button").count(), 3);
+    assert.deepEqual(await nav.getByRole("button").evaluateAll(buttons => buttons.map(
+      button => button.getAttribute("aria-label") || button.textContent.trim()
+    )), [...(width >= 900 ? ["展开主导航"] : []), "书架", "记忆", "设置"]);
     const navBounds = await nav.boundingBox();
     if (width < 900) assert.deepEqual([navBounds.x, navBounds.width, navBounds.y + navBounds.height], [0, width, height]);
     else assert.ok(navBounds.x < 100 && navBounds.width <= 100);

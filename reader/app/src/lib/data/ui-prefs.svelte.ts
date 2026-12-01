@@ -10,7 +10,10 @@ export type ShelfDesktopDensity = "comfortable" | "standard" | "compact";
 export type PageTurnStyle = "slide" | "cover" | "curl" | "scroll";
 export type ReaderChromeStyle = "classic" | "minimal";
 
+export type UiStyle = "material" | "classic";
+
 export interface UiPreferences {
+  uiStyle: UiStyle;
   shelfMobileColumns: ShelfMobileColumns;
   shelfDesktopDensity: ShelfDesktopDensity;
   shelfShowMeta: boolean;
@@ -25,6 +28,7 @@ export interface UiPreferences {
 const STORAGE_KEY = "atha.ui.prefs.v1";
 
 const DEFAULTS: UiPreferences = {
+  uiStyle: "material",
   shelfMobileColumns: 3,
   shelfDesktopDensity: "standard",
   shelfShowMeta: true,
@@ -40,6 +44,7 @@ function sanitize(raw: unknown): UiPreferences {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return { ...DEFAULTS };
   const obj = raw as Record<string, unknown>;
   return {
+    uiStyle: obj.uiStyle === "classic" ? "classic" : DEFAULTS.uiStyle,
     shelfMobileColumns: [2, 3, 4].includes(Number(obj.shelfMobileColumns))
       ? (Number(obj.shelfMobileColumns) as ShelfMobileColumns)
       : DEFAULTS.shelfMobileColumns,
@@ -79,6 +84,14 @@ class UiPrefsStore {
     const next = sanitize({ ...this.state, ...patch });
     this.state = next;
     this.persist(next);
+  }
+
+  setUiStyle(uiStyle: UiStyle): boolean {
+    if (uiStyle === this.state.uiStyle) return true;
+    const next = { ...this.state, uiStyle };
+    if (!this.persist(next)) return false;
+    this.state = next;
+    return true;
   }
 
   setAnnotationHighlight(patch: Partial<Pick<UiPreferences, "annotationHighlightColor" | "annotationHighlightStrength">>): boolean {

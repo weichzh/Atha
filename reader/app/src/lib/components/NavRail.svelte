@@ -2,20 +2,13 @@
   import { NavigationBar, NavigationBarItem, NavigationRail, NavigationRailItem } from "material/svelte";
   import { fluentMarkup } from "../icons/catalog.ts";
   import brandIcon from "../../../src-tauri/icons/app-icon.svg?no-inline";
-  import type { AppRoute } from "../types.ts";
+  import { destinations, type NavigationProps } from "../primary-navigation.ts";
 
-  type Destination = Exclude<AppRoute, "reader">;
-  let { activeTab, onSelect, bookCount }: {
-    activeTab: Destination;
-    onSelect: (tab: Destination) => void;
-    bookCount: number;
-  } = $props();
+  let { activeTab, onSelect, bookCount }: NavigationProps = $props();
 
-  const items = [
-    { value: "library", label: "书架", icon: fluentMarkup("library"), selectedIcon: fluentMarkup("library-filled") },
-    { value: "memory", label: "记忆", icon: fluentMarkup("sparkle"), selectedIcon: fluentMarkup("sparkle-filled") },
-    { value: "settings", label: "设置", icon: fluentMarkup("settings"), selectedIcon: fluentMarkup("settings-filled") },
-  ] as const;
+  const items = destinations.map(({ id, label, icon, activeIcon }) => ({
+    value: id, label, icon: fluentMarkup(icon), selectedIcon: fluentMarkup(activeIcon),
+  }));
 
   function select(event: CustomEvent<{ value: string }>) {
     const destination = items.find((item) => item.value === event.detail.value);
@@ -29,7 +22,7 @@
       <img src={brandIcon} width="32" height="32" alt="Atha" />
       <span class="tabular">{bookCount} 册</span>
     </div>
-    <NavigationRail noToggle aria-label="主导航" value={activeTab} onchange={select}>
+    <NavigationRail expandLabel="展开主导航" collapseLabel="收起主导航" aria-label="主导航" value={activeTab} onchange={select}>
       {#each items as item (item.value)}
         <NavigationRailItem value={item.value} label={item.label}
           icon={item.icon} selectedIcon={item.selectedIcon} />
@@ -37,7 +30,7 @@
     </NavigationRail>
   </div>
   <div class="compact-navigation">
-    <NavigationBar aria-label="主导航" value={activeTab} itemLayout="vertical" onchange={select}>
+    <NavigationBar aria-label="主导航" value={activeTab} onchange={select}>
       {#each items as item (item.value)}
         <NavigationBarItem value={item.value} label={item.label}
           icon={item.icon} selectedIcon={item.selectedIcon} />
@@ -48,8 +41,10 @@
 
 <style>
   .nav-shell {
-    position: fixed;
-    inset: 0 auto 0 0;
+    position: sticky;
+    top: 0;
+    height: 100dvh;
+    overflow-y: auto;
     z-index: 30;
     padding: var(--app-safe-area-top) 0 var(--app-safe-area-bottom) var(--app-safe-area-left);
     background: var(--mtrl-sys-color-surface);
@@ -68,8 +63,11 @@
 
   @media (max-width: 899px) {
     .nav-shell {
+      position: fixed;
       inset: auto 0 0;
-      padding: 0 var(--app-safe-area-right) var(--app-safe-area-bottom) var(--app-safe-area-left);
+      height: auto;
+      /* The stock bar already includes env(safe-area-inset-bottom). */
+      padding: 0 var(--app-safe-area-right) max(0px, calc(var(--app-safe-area-bottom) - env(safe-area-inset-bottom, 0px))) var(--app-safe-area-left);
       background: var(--mtrl-sys-color-surface-container);
     }
 

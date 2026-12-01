@@ -30,10 +30,17 @@
 
 <MaterialButton variant="tonal" bind:button={anchor} class="sort-menu-trigger" data-slot="dropdown-menu-trigger"
   aria-haspopup="menu" aria-expanded={open} aria-label={`排序：${option[1]} · ${direction}`}>
-  <FluentIcon name="arrow-sort" size={16} />
-  <span class="sort-field">{option[1]}</span>
-  <FluentIcon name={directionIcon} size={13} />
-  <span class="sort-direction">{direction}</span>
+  <span class="order-label">
+    <span class="order-part"><FluentIcon name="arrow-sort" size={16} /> <span class="sort-field">{option[1]}</span></span>
+    <span class="order-part"><FluentIcon name={directionIcon} size={13} /> <span class="sort-direction">{direction}</span></span>
+  </span>
 </MaterialButton>
 <AnchoredMenu {anchor} label="书架排序" class="shelf-sort-menu" {items} {checked}
   bind:open {select} position="bottom-start" />
+
+<style>
+  /* Keep both the field and its direction readable when the toolbar column narrows. */
+  :global(.sort-menu-trigger) { max-inline-size: 100%; }
+  .order-label { white-space: normal; }
+  .order-part { display: inline-block; white-space: nowrap; }
+</style>

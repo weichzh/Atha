@@ -33,6 +33,7 @@
     type ReaderChromeStyle,
     type ShelfDesktopDensity,
     type ShelfMobileColumns,
+    type UiStyle,
   } from "../data/ui-prefs.svelte.ts";
   import MaterialButton from "./ui/Button.svelte";
   import RadioGroup from "./ui/RadioGroup.svelte";
@@ -59,6 +60,8 @@
     { value: "light", label: "浅色", icon: "weather-sunny" },
     { value: "dark", label: "深色", icon: "weather-moon" },
   ];
+
+  const styleChoices = [{ value: "material", label: "Material 3" }, { value: "classic", label: "经典" }] as const;
 
   type Section = "appearance" | "shelf" | "reading" | "typography" | "dictionary" | "storage";
   type SettingsGroup = { title: string; items: { id: Section; label: string; keywords: string; icon: FluentIconName; detail: string }[] };
@@ -89,7 +92,7 @@
     {
       title: "界面与书架",
       items: [
-        { id: "appearance", label: "外观主题", keywords: "应用外观 主题 深色 浅色 夜间", icon: "palette",
+        { id: "appearance", label: "外观主题", keywords: "应用外观 主题 深色 浅色 夜间 界面风格 主导航 Material 3 MD3 经典", icon: "palette",
           detail: themeOptions.find((option) => option.value === appTheme)?.label ?? "" },
         { id: "shelf", label: "书架布局", keywords: "封面 列数 密度", icon: "grid",
           detail: `${uiPrefs.state.shelfMobileColumns} 列 · ${densityChoices.find((opt) => opt.value === uiPrefs.state.shelfDesktopDensity)?.label ?? ""}` },
@@ -206,6 +209,12 @@
       return false;
     });
   });
+
+  function selectStyle(next: UiStyle) {
+    const saved = uiPrefs.setUiStyle(next);
+    if (!saved) notify("未能保存主导航风格");
+    return saved;
+  }
 
   function selectTheme(next: AppTheme) {
     appTheme = next;
@@ -394,10 +403,11 @@
               <h2 id="current-setting-heading">应用外观</h2>
               <span class="scope-tag">作用域：书架、记忆与设置界面</span>
             </div>
-            <p class="block-desc">决定书房工具界面的明暗呈现，不会覆盖书籍正文内的日间 / 纸色 / 夜间主题。</p>
-
-            <RadioGroup label="应用外观模式" value={appTheme} options={themeOptions}
-              direction="vertical" onCommit={(next) => { selectTheme(next); return true; }} />
+            <div class="preference-rows">
+              <RadioGroup label="主导航风格" value={uiPrefs.state.uiStyle} options={styleChoices} onCommit={selectStyle} />
+              <RadioGroup label="应用外观模式" value={appTheme} options={themeOptions}
+                direction="vertical" onCommit={(next) => { selectTheme(next); return true; }} />
+            </div>
           </section>
 
         {:else if section === "shelf"}
@@ -605,7 +615,7 @@
 
 <style>
   .settings-shell {
-    padding: 36px 40px 96px 124px;
+    padding: 36px 40px 96px;
     max-width: 1180px;
     margin: 0 auto;
     min-height: 100vh;

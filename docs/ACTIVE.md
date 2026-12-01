@@ -1,5 +1,6 @@
 # 当前工作
 
+- `change`：运行时界面风格第一阶段（主导航） → `docs/changes/runtime-navigation-style.md`
 - `change`：产品界面迁移到 Material 3 Expressive → `docs/changes/material-expressive-ui.md`
 
 - `change`：Atha 0.1.2 发版 → `docs/changes/release-0-1-2.md`

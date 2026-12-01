@@ -9,18 +9,19 @@
     onCommit: (value: Value) => boolean;
   } = $props();
 
-  let selected = $state<string | null>("");
-  $effect.pre(() => { selected = value; });
-
   function commit(event: CustomEvent<{ value: string | null }>) {
     const option = options.find(({ value }) => value === event.detail.value);
-    if (option && !onCommit(option.value)) selected = value;
+    if (option && !onCommit(option.value)) {
+      // The Material adapter reads the host value after this callback, so restore
+      // the control itself before it publishes a rejected native radio selection.
+      (event.currentTarget as HTMLElement & { value: string }).value = value;
+    }
   }
 </script>
 
 <div>
   <div class="group-label">{label}</div>
-  <Radios aria-label={label} {direction} bind:value={selected} onchange={commit}>
+  <Radios aria-label={label} {direction} {value} onchange={commit}>
     {#each options as option (option.value)}
       <Radio {...option} />
     {/each}

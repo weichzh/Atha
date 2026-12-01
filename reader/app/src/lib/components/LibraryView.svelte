@@ -126,6 +126,7 @@
   let selection = $state<ReadonlyMap<string, string>>(new Map());
   let batchBusy = $state(false);
   const canMoveGroupBatch = $derived(!batchBusy && !groupBatchInvalid && groupBatch.length > 0);
+  let batchBarHeight = $state(0);
   let selectionToggle = $state<HTMLButtonElement>();
   let selectionOrigin: HTMLElement | undefined;
   let press: { id: number; x: number; y: number; target: HTMLElement } | undefined;
@@ -916,6 +917,7 @@
 <main
   class="library-shell"
   class:selecting
+  style:--batch-bar-height={selecting ? `${batchBarHeight}px` : undefined}
   class:has-recent={recentEntries.length > 0}
   bind:this={pageEl}
   aria-label="书架"
@@ -971,11 +973,6 @@
       </div>
 
       <div class="shelf-sort-row" role={selecting ? "group" : undefined} aria-label={selecting ? "批量选择" : undefined}>
-        {#if !scope}
-          <MaterialButton kind="icon" variant="filled" class="import-btn" type="button" aria-label="导入" title="导入书籍" disabled={batchBusy} onclick={handleImport}>
-            <FluentIcon name="add" size={20} />
-          </MaterialButton>
-        {/if}
         <div class="shelf-row-context">
           {#if selecting}
             <div class="selection-scope">
@@ -987,6 +984,11 @@
             <ShelfOrderMenu bind:order={sort} bind:open={sortMenuOpen} />
           {/if}
         </div>
+        {#if !scope}
+          <MaterialButton kind="icon" variant="filled" class="import-btn" type="button" aria-label="导入" title="导入书籍" disabled={batchBusy} onclick={handleImport}>
+            <FluentIcon name="add" size={20} />
+          </MaterialButton>
+        {/if}
         <div class="bar-controls">
           {#if !selecting}
             <MaterialButton kind="icon" variant="standard" class="shelf-layout-toggle" type="button" data-slot="button" aria-label={layout === "grid" ? "清单列表" : "封面网格"} title={layout === "grid" ? "切换清单列表" : "切换封面网格"} onclick={() => (layout = layout === "grid" ? "list" : "grid")}
@@ -1005,7 +1007,7 @@
     </header>
 
     {#if selecting}
-      <div class="shelf-actions toolbar-surface" role="group" aria-label="选中书籍操作">
+      <div class="shelf-actions toolbar-surface" bind:clientHeight={batchBarHeight} role="group" aria-label="选中书籍操作">
         <div class="selection-options">
           {#if selectedBooks.length === 0}
             <span class="selection-hint">点按书籍，可选多册</span>
@@ -1349,7 +1351,7 @@
 
 <style>
   .library-shell {
-    padding: 36px 40px 96px 124px;
+    padding: 36px 40px 96px;
     max-width: 1480px;
     margin: 0 auto;
     min-height: 100vh;
@@ -1464,11 +1466,11 @@
   }
 
   .bar-controls { gap: var(--shelf-controls-gap); }
-  .shelf-row-context { order: -1; margin-inline-end: auto; }
+  .shelf-row-context { flex: 1; min-inline-size: 0; }
   /* Reserve the mode controls' footprint so switching modes never moves Import. */
   .shelf-layout-slot { inline-size: 44px; }
   .bar-controls :global(.select-trigger) { inline-size: 64px; }
-  .selection-scope { white-space: nowrap; }
+  .selection-scope { flex-wrap: wrap; gap: var(--shelf-controls-gap); white-space: nowrap; }
   .selection-count { color: var(--ink-secondary); font-size: 14px; font-weight: 500; }
 
 
@@ -1746,7 +1748,7 @@
   .shelf-actions {
     position: fixed;
     z-index: 42;
-    left: max(124px, calc((100vw - 1480px) / 2 + 124px));
+    /* Static inline position follows the shelf when the side navigation expands. */
     bottom: calc(24px + var(--app-safe-area-bottom));
     display: flex;
     align-items: center;
@@ -1859,7 +1861,7 @@
     }
 
     .shelf-actions {
-      inset-inline: 0;
+      inset-inline: var(--batch-inset-start, 0px) 0;
       bottom: 0;
       border-radius: var(--radius-lg) var(--radius-lg) 0 0;
       padding: 8px calc(10px + var(--app-safe-area-right)) calc(10px + var(--app-safe-area-bottom)) calc(10px + var(--app-safe-area-left));
@@ -1868,10 +1870,15 @@
     .selection-options {
       width: 100%;
       justify-content: center;
+      flex-wrap: wrap;
       gap: 6px;
     }
 
-    .library-shell.has-recent {
+    .library-shell.selecting {
+      padding-bottom: max(var(--shell-mobile-content-tail), var(--batch-bar-height));
+    }
+
+    .library-shell.has-recent:not(.selecting) {
       padding-bottom: calc(var(--shell-mobile-content-tail) + var(--shelf-recent-fab-offset));
     }
   }

@@ -1,5 +1,5 @@
 ---
-description: Material 3 Expressive 应用壳与阅读外围界面的代码、行为和手工调整入口。
+description: 双主导航、Material 3 Expressive 应用壳与阅读外围界面的代码、行为和手工调整入口。
 ---
 
 # 阅读界面代码地图
@@ -12,7 +12,7 @@ description: Material 3 Expressive 应用壳与阅读外围界面的代码、行
 | ----------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
 | `reader/app/src/main.ts`、`App.svelte`、`lib/data/back-stack.ts`                                            | 阅读入口、首屏外观预置、Android/Web 同文档开书、键盘与原生返回分发                             |
 | `reader/app/src/lib/components/BookOpeningCover.svelte`、`lib/data/open-transition.ts`                      | 同文档开书：克隆封面解码后接替原图，测得真实纸幅才沿书脊翻开，等比放大正文及页眉页脚           |
-| `reader/app/src/lib/components/NavRail.svelte`                                                              | 左侧 Material NavigationRail（>= 900 px）与贴底的 NavigationBar（< 900 px）                    |
+| `reader/app/src/lib/components/{NavRail,ClassicNavigation}.svelte`                                          | 按风格渲染主导航；两者共用 `lib/primary-navigation.ts` 的目的地                                |
 | `reader/app/src/lib/components/LibraryView.svelte`、`BookCover.svelte`                                      | Material 书架、双向排序与搜索、网格/清单、崩溃恢复、拖放导入与桌面单书菜单                     |
 | `reader/app/src/lib/components/RecentReadingDrawer.svelte`                                                  | 最近在读浮动按钮、原生模态抽屉、把手手势与开书时原位保留封面                                   |
 | `reader/app/src/lib/components/MemoryView.svelte`、`MemoryBookPicker.svelte`、`SnapshotPreview.svelte`      | 记忆：全文检索、密度切换、筛选排序、选择复制、按版本挑书与原文／快照                           |
@@ -33,7 +33,7 @@ description: Material 3 Expressive 应用壳与阅读外围界面的代码、行
 
 ```text
 tauri://localhost/（或未带阅读参数的浏览器预览）
-├─ NavRail（宽屏 NavigationRail / 窄屏 NavigationBar）
+├─ NavRail（Material 3）或 ClassicNavigation（经典）
 └─ LibraryView（main.library-shell[aria-busy]）| MemoryView | AppSettingsView
    └─ .shelf-catalog [data-shelf-open]（C4 同文档返回焦点与位置锚点）
 
@@ -63,11 +63,12 @@ tauri://localhost/index.html?manifest=...&state=...（或打开书籍后切换�
 - **颜色与动效 Token**：`reader/app/src/styles/tokens.css` 将业务外层接到 Material 的 baseline 角色；正文色板独立在 `book-theme.css`；`library.test.ts` 检查 `app.css` 等功能样式保持零硬编码颜色字面量；
 - **界面图标**：正式应用控件统一用 `components/ui/FluentIcon.svelte`，从 `reader/assets/fluent-icons.json` 取 Microsoft Fluent System Icons。书架、收藏、书签和当前主导航用同一套线框／实心变体；图标按钮沿用控件名称，装饰 SVG 对读屏隐藏。静态阅读入口和书页图片失败图标从同一图标目录生成，`python3 scripts/update-fluent-icons.py --check` 离线检查投影。应用标志、封面和书中插图不在界面图标目录内。
 - **书架封面光影**：只有书架网格和清单的单册封面使用 `BookCover.svelte` 的 `shelfShadow`。两层影画在实际封面上，清单缩短软影；同文档开书克隆接手时，隐藏原图及其阴影。分组预览和「最近在读」沿用原样式。
-- **应用外观**：「跟随系统／浅色／深色」使用 Material baseline。原设置值不变，导航尺寸、正文配色不随应用壳色板改变。阅读控件沿用和书页明暗相匹配的 Material 模式，色片与书页仍使用原阅读色板。
+- **主导航风格**：设置 → 外观主题 → 主导航风格。设备偏好 `atha.ui.prefs.v1.uiStyle` 在首次挂载前读入；缺少或无法识别时使用 `material`。`classic` 只替换主导航，共享页面继续使用 Material。两套导航的断点以 CSS px 计：Material 在 900 起用可展开的库侧轨，否则用贴底的库导航栏；经典在 600 以下用浮动底栏，600 起用 84 px 侧轨，宽至少 1100 且高至少 560 时用 232 px 侧栏。经典导航颜色只在 `.classic-navigation` 上定义。
+- **应用明暗**：「跟随系统／浅色／深色」独立于主导航风格；共享页面使用 Material baseline。阅读控件沿用和书页明暗相匹配的 Material 模式，色片与书页仍使用原阅读色板。
 - **应用壳与阅读外围 UI**：`reader/app/src/styles/app.css` 及对应组件 scoped `<style>`；
 - **标注高亮**：书内样式面板默认页由 `AnnotationHighlightControls.svelte` 提供颜色与清晰度预览；`annotation-highlight-style.ts` 维护纯标注的明暗色板，默认色与 `book-theme.css` 一致。
 - **书内正文排版**：`reader/app/src/styles/book-reader.css`（及静态模板回退 `reader/atha-reader.css`）；
-- **交互原语**：固定 `material@3.16.17`。导航、AppBar、Toolbar、Badge、Card、Radios、Switch 直接走 `material/svelte`；`components/ui/` 通过同库 factory 生成 Button、Menu、Tabs、Slider、Select、TextField（含多行）、Checkbox、RadioChoice、InputChip、Dialog 和 BottomSheet，适配原生焦点、表单、输入法、宿主 Back 与提交。库控件使用默认主题和所选 stock variant，不加入 Tailwind、外部字体或运行时 CDN。
+- **交互原语**：固定 `material@3.16.17`。Material 导航、AppBar、Toolbar、Badge、Card、Radios、Switch 直接走 `material/svelte`；`components/ui/` 通过同库 factory 生成 Button、Menu、Tabs、Slider、Select、TextField（含多行）、Checkbox、RadioChoice、InputChip、Dialog 和 BottomSheet，适配原生焦点、表单、输入法、宿主 Back 与提交。库控件使用默认主题和所选 stock variant，不加入 Tailwind、外部字体或运行时 CDN。
 
 ### 保留的业务容器与必要适配
 
@@ -85,7 +86,7 @@ tauri://localhost/index.html?manifest=...&state=...（或打开书籍后切换�
 
 ## 交互连接与当前状态
 
-- 书架整理：从「选择」、长按进入多选，桌面右键或 Shift+F10 后选「选中此书」。滚动时顶栏仍可全选当前结果或完成；底栏随册数显示操作，窄屏暂替底部导航。退出恢复原焦点。批量移出和删除逐册执行，确认时锁定目标，遇错停止后续写入。
+- 书架整理：从「选择」、长按进入多选，桌面右键或 Shift+F10 后选「选中此书」。滚动时顶栏仍可全选当前结果或完成；底栏随册数显示操作，窄屏暂替底部导航；经典侧轨仍可见时，操作区避开它。退出恢复原焦点。批量移出和删除逐册执行，确认时锁定目标，遇错停止后续写入。
 - 书架工具栏：`LibraryView.svelte` 首行放 Material 图标 Tabs 和搜索（有查询时显示清除）；导入与视图、选择放在第二行右侧。`ShelfOrderMenu.svelte` 用 Material Menu 显示排序字段和方向；选择时不挪动或替换首行，第二行左侧原地换成全选和已选数，右侧保留导入（分组内没有）和完成。在选择中，Escape 或宿主 Back 先让正在编辑的搜索框失焦，查询保持；再次退出选择。文件夹独立保留返回和组名，其搜索组不含导入或收藏。
 - 书架排序：收起的按钮常显当前字段与实际方向；菜单单独选字段和方向，选择另一个字段使用其默认方向。书名／作者默认 A–Z，进度默认由高到低，最近添加默认由新到旧；Escape 或宿主 Back 收起菜单并回到按钮。`shelf-browse.ts` 保留拼音与数字自然序，同值以书名及 Edition ID 定序；进度只用 `shelf-reading.ts` 投影的匹配 Edition 和保存 Locator 的百分比，未知两向都在末尾。搜索仍匹配书名、作者、标签、主题和系列。
 - 书架会话：`atha.app.shelf.session.v1` 的 `range` 区分全部藏书与收藏，`scope` 仍是分组 ID。旧收藏排序两向都归为全部藏书和书名默认，旧书名 Z–A 映射书名反向，旧最近阅读回书名默认。开书返回恢复范围、查询、方向、布局、位置和来源焦点；来源书不再出现在当前结果中时，焦点回当前范围标签或分组标题。离开文件夹回原文件夹和位置。
