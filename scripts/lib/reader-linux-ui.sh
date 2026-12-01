@@ -217,9 +217,9 @@ return {favorite: Boolean(document.querySelector(".book-card:has([title=ShelfGat
   select_shelf_book "$card" keyboard
   webdriver_click_element '.selection-options button[aria-label="编辑信息"]' || die 'could not open classification'
   wait_for_script 'return {open: Boolean(document.querySelector(".edit-dialog"))};' '.open' 'classification dialog did not open' >/dev/null
-  set_text_input '.edit-form label:nth-of-type(1) textarea' '原生验收标签'
-  set_text_input '.edit-form label:nth-of-type(2) textarea' '原生验收主题'
-  set_text_input '.edit-form label:nth-of-type(3) textarea' '原生验收系列'
+  set_text_input '.edit-form textarea[name="tags"]' '原生验收标签'
+  set_text_input '.edit-form textarea[name="subjects"]' '原生验收主题'
+  set_text_input '.edit-form textarea[name="series"]' '原生验收系列'
   webdriver_click_element '.edit-form button[type=submit]' || die 'could not save fixture classification'
   wait_for_script 'return {saved: document.querySelector(".toast-banner")?.textContent === "已保存分类信息"};' \
     '.saved' 'classification did not save' >/dev/null
@@ -443,7 +443,7 @@ return true;' >/dev/null
   wait_for_script "$books_state" \
     ".ids == [\"\",\"$public_id\"] and .titles == [\"全部书籍\",\"Atha FB2 Gate\"]" \
     'author search did not resolve to the registered Edition' >/dev/null
-  webdriver_click_element "$panel label.picker-row:has(input[value=\"$public_id\"])" ||
+  webdriver_click_element "$panel .mtrl-radios__item:has(> input[value=\"$public_id\"]) > label.picker-row" ||
     die 'could not draft a book scope'
   click_label "$panel button" '取消'
   wait_for_script '
@@ -452,7 +452,7 @@ return {focus: document.activeElement?.matches(".memory-picker-trigger"),
   hits: document.querySelectorAll(".hit-row").length};' \
     '.focus and .query == "公共记忆" and .hits == 2' 'picker cancel lost the search or trigger focus' >/dev/null
   webdriver_click_element "$picker" || die 'could not reopen the memory book picker'
-  webdriver_click_element "$panel label.picker-row:has(input[value=\"$public_id\"])" ||
+  webdriver_click_element "$panel .mtrl-radios__item:has(> input[value=\"$public_id\"]) > label.picker-row" ||
     die 'could not choose the registered Edition'
   click_label "$panel button" '确认'
   wait_for_script '
@@ -489,7 +489,7 @@ return {filter: reader ? getComputedStyle(reader).filter : null};' \
   wait_for_script '
 return JSON.parse(localStorage.getItem("atha.reader.application.v1") || "null")?.preferences;' \
     '.density == "comfortable" and .brightness == 101' 'book did not update shared line spacing' >/dev/null
-  webdriver_click_element '.reader-settings-dialog button[aria-label="收起排版设置"]' || die 'could not close book typography'
+  click_label 'dialog[aria-label="阅读排版设置"] .mtrl-dialog__footer button' '关闭' || die 'could not close book typography'
   reader_back
   nav_tab '设置'
   settings_section typography
@@ -630,7 +630,7 @@ return {query: document.querySelector(".memory-shell input[type=search]")?.value
     '.query == "公共记忆" and .scope == "挑书：Atha FB2 Gate" and .hits == 1' \
     'reader return did not preserve memory search and Edition scope' >/dev/null
   webdriver_click_element '.memory-picker-trigger' || die 'could not reopen the picker after source return'
-  webdriver_click_element '.memory-book-picker label.picker-row:has(input[value=""])' ||
+  webdriver_click_element '.memory-book-picker .mtrl-radios__item:has(> input[value=""]) > label.picker-row' ||
     die 'could not choose all books after source return'
   click_label '.memory-book-picker button' '确认'
   wait_for_script '
@@ -705,11 +705,11 @@ verify_desktop_workspace() {
 const dialog = document.querySelector(".directory-dialog");
 const r = dialog?.getBoundingClientRect();
 return {toc: dialog?.querySelectorAll(".toc-jump").length,
-  tabs: [...dialog?.querySelectorAll(".dir-tab") ?? []].map(el => el.textContent.trim()),
+  tabs: [...dialog?.querySelectorAll(".dir-tabs [role=tab]") ?? []].map(el => el.textContent.trim()),
   fits: r && r.left >= 0 && r.right <= innerWidth + 1 && r.bottom <= innerHeight + 1};' \
       '.fits and .toc >= 3 and .tabs[0] == "目录" and .tabs[2] == "全书搜索"' \
       'directory and search entry did not fit' >/dev/null
-    webdriver_click_element 'button[aria-label="关闭目录"]' || die 'could not dismiss directory'
+    webdriver_click_element 'dialog[aria-label="目录、书签与全书搜索"] :is(button[aria-label="关闭目录"], button[aria-label="关闭面板"])' || die 'could not dismiss directory'
     wait_for_script '
 return {closed: !document.querySelector(".directory-dialog"),
   focused: Boolean(document.activeElement.closest(".reader-shell"))};' \
@@ -798,7 +798,7 @@ setTimeout(() => {
 return {results: [...document.querySelectorAll(".directory-dialog .dir-list button")].filter(el =>
   el.textContent.includes("第二节正文")).length};' \
     '.results == 1' 'reader search did not find fixture body text' >/dev/null
-  webdriver_click_element 'button[aria-label="关闭目录"]' || die 'could not dismiss book search'
+  webdriver_click_element 'dialog[aria-label="目录、书签与全书搜索"] :is(button[aria-label="关闭目录"], button[aria-label="关闭面板"])' || die 'could not dismiss book search'
   wait_for_script 'return {closed: !document.querySelector(".directory-dialog")};' \
     '.closed' 'reader search did not return to the reading screen' >/dev/null
   jq -cn '{directorySearch:true, dismissSearch:true, externalImageCsp:true}'
@@ -891,7 +891,7 @@ return {paged: document.querySelector(".reader")?.dataset.readingMode === "paged
     wait_for_script '
 return {size: JSON.parse(localStorage.getItem("atha.reader.application.v1") || "null")?.preferences?.fontSize};' \
       ".size == $((size + 1))" 'font-size change did not save' >/dev/null
-    webdriver_click_element '[aria-label="当前书页色调"] [role=radio][aria-label="深色"]' || die 'could not select the current dark theme'
+    webdriver_click_element '[aria-label="当前书页色调"] .mtrl-radios__item:has(> input[aria-label="深色"]) > label' || die 'could not select the current dark theme'
     wait_for_script '
 return {tone: document.querySelector(".reader-root")?.dataset.readerTheme,
   saved: JSON.parse(localStorage.getItem("atha.reader.application.v1") || "null")?.preferences?.theme};' \
@@ -919,18 +919,18 @@ verify_reader_themes() {
   open_book public
   reader_chrome keyboard
   webdriver_click_element 'button[aria-label="排版与主题设置"]' || die 'could not open reading settings'
-  webdriver_click_element '[aria-label="当前书页色调"] [role=radio][aria-label="浅白"]' || die 'could not set explicit light theme'
+  webdriver_click_element '[aria-label="当前书页色调"] .mtrl-radios__item:has(> input[aria-label="浅白"]) > label' || die 'could not set explicit light theme'
   wait_for_script '
 return {theme: JSON.parse(localStorage.getItem("atha.reader.application.v1"))?.preferences?.theme};
 ' '.theme == "light"' 'explicit light theme did not save' >/dev/null
-  webdriver_click_element '[aria-label="日间默认"] [role=radio][aria-label="暖纸"]' || die 'could not set day default'
-  webdriver_click_element '[aria-label="夜间默认"] [role=radio][aria-label="暖暗"]' || die 'could not set night default'
+  webdriver_click_element '[aria-label="日间默认"] .mtrl-radios__item:has(> input[aria-label="暖纸"]) > label' || die 'could not set day default'
+  webdriver_click_element '[aria-label="夜间默认"] .mtrl-radios__item:has(> input[aria-label="暖暗"]) > label' || die 'could not set night default'
   wait_for_script '
 const p = JSON.parse(localStorage.getItem("atha.reader.application.v1"))?.preferences;
 return {day: p?.dayTheme, night: p?.nightTheme, current: document.querySelector(".reader-root")?.dataset.readerTheme};
 ' '.day == "paper" and .night == "warm-dark" and .current == "light"' 'defaults changed the current explicit theme' >/dev/null
   capture_public_ui reader-theme-defaults
-  webdriver_click_element '.reader-settings-dialog :is([aria-label="关闭设置"], [aria-label="收起排版设置"])' ||
+  click_label 'dialog[aria-label="阅读排版设置"] .mtrl-dialog__footer button' '关闭' ||
     die 'could not close reading settings'
   wait_for_script 'return {closed: !document.querySelector(".reader-settings-dialog")};' \
     '.closed' 'reader settings did not close' >/dev/null
@@ -962,18 +962,19 @@ const page = document.querySelector(".page").getBoundingClientRect();
 return {x: page.left + 112, y: page.top + 54};')
   perform_pointer_action "$point" tap || die 'could not click the EPUB illustration'
   wait_for_script '
-const popup = document.querySelector(".atha-lightbox");
+const popup = document.querySelector(".atha-lightbox[open]");
 return {opened: Boolean(popup?.querySelector(".lightbox-stage img, .lightbox-stage svg")),
-  fits: popup?.getBoundingClientRect().width === innerWidth};' \
+  fits: popup?.matches(":modal") && popup.getBoundingClientRect().left >= 0 &&
+    popup.getBoundingClientRect().right <= innerWidth + 1};' \
     '.opened and .fits' 'the reader did not open the EPUB illustration' >/dev/null
   point=$(execute_sync '
 const r = document.querySelector(".lightbox-stage img,.lightbox-stage svg").getBoundingClientRect();
 return {x: r.left + r.width / 2, y: r.top + r.height / 2};')
   perform_pointer_action "$point" tap || die 'could not click inside the preview'
-  [[ $(execute_sync 'return Boolean(document.querySelector(".atha-lightbox"));') == true ]] ||
+  [[ $(execute_sync 'return Boolean(document.querySelector(".atha-lightbox[open]"));') == true ]] ||
     die 'clicking the illustration dismissed its preview'
   perform_pointer_action '{"x":4,"y":4}' tap || die 'could not click the lightbox backdrop'
-  wait_for_script 'return {closed: !document.querySelector(".atha-lightbox")};' \
+  wait_for_script 'return {closed: !document.querySelector(".atha-lightbox[open]")};' \
     '.closed' 'lightbox backdrop did not restore reading' >/dev/null
 }
 
@@ -1101,11 +1102,11 @@ return [...document.querySelectorAll(".selection-capsule button")].find(el =>
 
   reader_chrome keyboard
   webdriver_click_element 'button[aria-label="排版与主题设置"]' || die 'could not open reading settings'
-  click_label '.highlight-choice' '青绿'
-  click_label '.highlight-choice' '清晰'
+  webdriver_click_element '.highlight-controls .mtrl-radios__item:has(> input[aria-label="青绿"]) > label' || die 'could not choose highlight option'
+  webdriver_click_element '.highlight-controls .mtrl-radios__item:has(> input[aria-label="清晰"]) > label' || die 'could not choose highlight option'
   wait_for_script 'return {style: document.querySelector(".reader-content-host")?.dataset.annotationHighlight};' \
     '.style == "teal-clear"' 'annotation style did not apply' >/dev/null
-  webdriver_click_element '.reader-settings-dialog :is([aria-label="关闭设置"], [aria-label="收起排版设置"])' ||
+  click_label 'dialog[aria-label="阅读排版设置"] .mtrl-dialog__footer button' '关闭' ||
     die 'could not close reading settings'
   wait_for_script 'return {closed: !document.querySelector(".reader-settings-dialog")};' \
     '.closed' 'reading settings did not close' >/dev/null
@@ -1140,8 +1141,8 @@ verify_selection_translation() {
   for dismissal in close escape; do
     webdriver_click_element '.selection-capsule button[aria-label="翻译"]' || die 'could not open selection translation'
     wait_for_script '
-const panel = document.querySelector(".translation-panel");
-return {title: panel?.querySelector(".translation-title")?.textContent,
+const panel = document.querySelector(".translation-panel[open]");
+return {title: panel?.querySelector(".mtrl-dialog__title")?.textContent,
   status: panel?.querySelector(".translation-status")?.textContent,
   toolboxHidden: !document.querySelector(".selection-capsule")};' \
       '.title == "翻译" and .status == "暂未接入翻译" and .toolboxHidden' \
@@ -1153,7 +1154,7 @@ return {title: panel?.querySelector(".translation-title")?.textContent,
       webdriver_key $'\uE00C' || die 'could not send Escape to translation'
     fi
     wait_for_script '
-return {panelClosed: !document.querySelector(".translation-panel"),
+return {panelClosed: !document.querySelector(".translation-panel[open]"),
   copyAvailable: Boolean(document.querySelector(".selection-capsule [aria-label=复制]"))};' \
       '.panelClosed and .copyAvailable' 'closing translation did not restore the selection' >/dev/null
     same_reader_position "$original_source_position" "$(execute_sync "$reader_position_script")" ||

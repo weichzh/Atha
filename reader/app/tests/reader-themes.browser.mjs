@@ -32,9 +32,10 @@ const settings = page => page.getByRole("dialog", { name: "阅读排版设置" }
 const group = (page, name) => settings(page).getByRole("radiogroup", { name, exact: true });
 const choice = (page, name, label) => group(page, name).getByRole("radio", { name: label, exact: true });
 const current = (page, label) => choice(page, "当前书页色调", label);
+const radioLabel = locator => locator.locator("..").locator("label");
 const choose = async locator => {
-  await locator.click();
-  await locator.page().waitForFunction(el => el.getAttribute("aria-checked") === "true", await locator.elementHandle());
+  await radioLabel(locator).click();
+  await locator.page().waitForFunction(el => el.checked, await locator.elementHandle());
 };
 const settled = page => page.evaluate(() => new Promise(resolve =>
   requestAnimationFrame(() => requestAnimationFrame(resolve))));
@@ -50,7 +51,7 @@ const openSettings = async page => {
   await settings(page).waitFor();
 };
 const closeSettings = async page => {
-  await settings(page).getByRole("button", { name: /^(关闭设置|收起排版设置)$/ }).click();
+  await settings(page).getByRole("button", { name: /^(关闭面板|关闭)$/ }).click();
   await settings(page).waitFor({ state: "hidden" });
 };
 const toggle = async (page, target) => {
@@ -168,7 +169,7 @@ try {
   // The clips are real separately colored sheets; checked state is a fill and checkmark.
   for (const [label, theme] of [["浅白", "light"], ["暖纸", "paper"], ["深色", "dark"], ["暖暗", "warm-dark"]]) {
     const item = choice(page, theme === "light" || theme === "paper" ? "日间默认" : "夜间默认", label);
-    assert.deepEqual(await item.evaluate(el => {
+    assert.deepEqual(await radioLabel(item).evaluate(el => {
       const swatch = getComputedStyle(el.querySelector(".theme-swatch"));
       const button = getComputedStyle(el);
       const { width, height } = el.getBoundingClientRect();
@@ -176,7 +177,7 @@ try {
     }), [...palette[theme].slice(0, 2), "0px", "none", true]);
   }
   for (const radio of await group(page, "当前书页色调").getByRole("radio").all()) {
-    const { width, height } = await radio.boundingBox();
+    const { width, height } = await radioLabel(radio).boundingBox();
     assert.ok(width >= 44 && height >= 44, `undersized current control: ${width} × ${height}`);
   }
   await screenshot(page, "day-settings-360");
@@ -185,14 +186,14 @@ try {
   assert.deepEqual(savedPrefs, { ...standard, theme: "paper", dayTheme: "paper", nightTheme: "warm-dark" });
 
   await page.evaluate(() => { window.failThemeSave = true; });
-  await choice(page, "夜间默认", "深色").click();
+  await radioLabel(choice(page, "夜间默认", "深色")).click();
   await settings(page).getByText("未能保存阅读主题，请重试。").waitFor();
-  assert.equal(await choice(page, "夜间默认", "暖暗").getAttribute("aria-checked"), "true");
+  assert.equal(await choice(page, "夜间默认", "暖暗").isChecked(), true);
   assert.equal(await read(page), saved);
   assert.deepEqual(await readWrites(page), [originalWrites[0], originalWrites[1] + 2]);
-  await current(page, "暖暗").click();
+  await radioLabel(current(page, "暖暗")).click();
   await settings(page).getByText("未能保存阅读主题，请重试。").waitFor();
-  assert.equal(await current(page, "暖纸").getAttribute("aria-checked"), "true");
+  assert.equal(await current(page, "暖纸").isChecked(), true);
   await assertPalette(page, "paper");
   await containsPoint(page, startingPoint);
   await page.evaluate(() => { window.failThemeSave = false; });

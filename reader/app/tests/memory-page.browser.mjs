@@ -157,7 +157,11 @@ async function verifyAndroidMemory(browser, url, evidenceDir) {
   const pickerPanel = page.getByRole("dialog", { name: "挑书", exact: true });
   const bookSearch = pickerPanel.getByRole("searchbox", { name: "查找书名或作者" });
   const bookSort = pickerPanel.getByRole("combobox", { name: "挑书排序" });
-  const draft = (name) => pickerPanel.getByRole("radio", { name }).locator("..").click();
+  const draft = async (name) => {
+    const radio = pickerPanel.getByRole("radio", { name });
+    await radio.locator("..").locator("label").click();
+    assert.equal(await radio.isChecked(), true);
+  };
   const confirm = () => pickerPanel.getByRole("button", { name: "确认", exact: true }).click();
   const cancel = () => pickerPanel.getByRole("button", { name: "取消" }).click();
   const pickerClosed = async () => {

@@ -55,7 +55,7 @@ async function waitForReaderEntry(page) {
 }
 
 async function verifyFootnotePreview(browser, previewUrl) {
-  const page = await browser.newPage({ viewport: { width: 1280, height: 820 }, hasTouch: true });
+  const page = await browser.newPage({ viewport: { width: 1000, height: 820 }, hasTouch: true });
   const release = Promise.withResolvers();
   const requestedPaths = [];
   try {
@@ -75,6 +75,7 @@ async function verifyFootnotePreview(browser, previewUrl) {
         <a id="note-marker" href="ch2.xhtml#fn-marker" role="doc-noteref">[4]</a>
         <a id="note-image" href="ch3.xhtml#fn-image" role="doc-noteref">[5]</a>
         <a id="ordinary-link" href="ch2.xhtml#sec-2">普通链接</a></p>
+      <table id="preview-table" style="width:100%"><tbody><tr><td>表格中的原文</td></tr></tbody></table>
       <aside id="fn-near"><p>同章注释 <a href="#note-near" role="doc-backlink">↩</a></p></aside>`);
     const ch2 = (await chapter("ch2.xhtml")).replace("<body>", `<body>
       <p><a id="fn-marker"></a>这段注释的锚点本身没有文字。</p>`);
@@ -108,6 +109,22 @@ async function verifyFootnotePreview(browser, previewUrl) {
       localStorage.getItem("atha.reader.progress.a1b2c3d4e5f60718.v1"));
     const originalLocator = await storedLocator();
     assert.ok(originalLocator, "fixture opened at a saved reading position");
+
+    const table = page.locator("#preview-table");
+    const preview = page.getByRole("dialog", { name: "表格预览", exact: true });
+    for (const dismiss of ["backdrop", "回退", "button"]) {
+      await table.click();
+      await preview.waitFor({ timeout: 6000 });
+      assert.ok(await preview.evaluate(el => el.matches(":modal")));
+      const content = preview.getByText("表格中的原文");
+      await content.click();
+      assert.ok(await preview.isVisible(), "clicking the preview content leaves the dialog open");
+      if (dismiss === "backdrop") await page.mouse.click(4, 4);
+      else if (dismiss === "回退") assert.equal(await page.evaluate(() => window.__athaHandleBack()), true);
+      else await preview.getByRole("button", { name: "关闭大图" }).click();
+      await preview.waitFor({ state: "hidden" });
+      assert.equal(await storedLocator(), originalLocator);
+    }
 
     const near = page.locator("#note-near");
     await near.focus();
@@ -320,6 +337,17 @@ async function verifyShelfSelection(browser, previewUrl) {
     assert.equal((await booksAt(desktop)).find(book => book.title === first).hasCustomCover, false);
     await desktop.keyboard.press("Escape");
     await edit.waitFor({ state: "hidden" });
+    await selectionCount(desktop, 1);
+    await group(desktop).getByRole("button", { name: "编辑信息" }).click();
+    await edit.getByRole("textbox", { name: "标签（每行一个）" }).fill("验收标签\n多行标签");
+    await edit.getByRole("textbox", { name: "主题" }).fill("书架验证主题");
+    await edit.getByRole("textbox", { name: "系列" }).fill("书架验证系列");
+    await edit.getByRole("button", { name: "保存更改" }).click();
+    await edit.waitFor({ state: "hidden" });
+    const classified = (await booksAt(desktop)).find(book => book.title === first);
+    assert.deepEqual(classified.tags, ["验收标签", "多行标签"]);
+    assert.deepEqual(classified.subjects, ["书架验证主题"]);
+    assert.deepEqual(classified.series, ["书架验证系列"]);
     await selectionCount(desktop, 1);
     await card(desktop, second).click();
     await group(desktop).getByRole("button", { name: "收藏", exact: true }).click();
@@ -561,13 +589,13 @@ async function verifyRecentAndShelfLayout(browser, previewUrl) {
     await phone.goto(previewUrl);
     await history.waitFor();
     const mobileBar = await nav.boundingBox();
-    assert.deepEqual([mobileBar.x, mobileBar.width, mobileBar.y + mobileBar.height], [12, 366, 834],
-      "the 390px bottom island leaves 12px side gaps and a 10px bottom gap without system insets");
-    assert.equal(await nav.evaluate(el => getComputedStyle(el).backdropFilter), "none", "the mobile glass does not sample the backdrop");
+    assert.deepEqual([mobileBar.x, mobileBar.width, mobileBar.y + mobileBar.height], [0, 390, 844],
+      "the stock NavigationBar is edge-to-edge without system insets");
+    assert.equal(await nav.evaluate(el => getComputedStyle(el).backdropFilter), "none", "navigation does not sample the backdrop");
     assert.equal(await columns(), 3);
     const fab = await history.boundingBox();
     assert.deepEqual([fab.width, fab.height], [56, 56]);
-    assert.equal(mobileBar.y - fab.y - fab.height, 12, "the recent FAB sits clear of the nav island");
+    assert.equal(mobileBar.y - fab.y - fab.height, 12, "the recent FAB sits clear of the NavigationBar");
     await phone.locator(".book-grid .cover-art img.loaded").first().waitFor();
     await phone.screenshot({ path: path.join(screenshotDir, "17-shelf-fab-mobile-390.png"), animations: "disabled" });
 
@@ -603,14 +631,16 @@ async function verifyRecentAndShelfLayout(browser, previewUrl) {
     await history.waitFor();
     await nav.getByRole("button", { name: "设置" }).click();
     await phone.getByRole("button", { name: /书架布局/ }).click();
-    await phone.getByRole("group", { name: "手机封面列数" }).getByRole("button", { name: "2 列" }).click();
+    await phone.getByRole("radiogroup", { name: "手机封面列数" }).getByText("2 列", { exact: true }).click();
     await nav.getByRole("button", { name: "书架" }).click();
     assert.equal(await columns(), 2);
     await nav.getByRole("button", { name: "设置" }).click();
     await phone.getByRole("button", { name: /书架布局/ }).click();
-    await phone.getByRole("group", { name: "手机封面列数" }).getByRole("button", { name: "4 列" }).click();
-    await phone.getByRole("group", { name: "桌面封面密度" }).getByRole("button", { name: "紧凑" }).click();
-    await phone.getByLabel("封面下显示书名和作者").uncheck();
+    await phone.getByRole("radiogroup", { name: "手机封面列数" }).getByText("4 列", { exact: true }).click();
+    await phone.getByRole("radiogroup", { name: "桌面封面密度" }).getByText("紧凑", { exact: true }).click();
+    const metadata = phone.getByRole("switch", { name: "封面下显示书名和作者" });
+    await metadata.click();
+    assert.equal(await metadata.isChecked(), false);
     assert.equal(await phone.getByLabel("继续阅读默认收起").count(), 0);
     await nav.getByRole("button", { name: "书架" }).click();
     assert.equal(await columns(), 4);
@@ -1078,6 +1108,7 @@ async function run() {
   const shelfEntryOnly = process.argv.includes("--shelf-entry");
   const memoryOnly = process.argv.includes("--memory");
   const rootToolbarsOnly = process.argv.includes("--root-toolbars");
+  const conversationEditorOnly = process.argv.includes("--conversation-editor");
   const readerWorkspaceOnly = process.argv.includes("--reader-workspace");
   await fs.mkdir(screenshotDir, { recursive: true });
 
@@ -1102,6 +1133,12 @@ async function run() {
       args: ["--no-sandbox", "--disable-gpu"],
     });
 
+    if (process.argv.includes("--reader-media")) {
+      await verifyFootnotePreview(browser, previewUrl);
+      console.log("Structured preview and anchored footnotes passed.");
+      return;
+    }
+
     if (process.argv.includes("--settings-sections")) {
       await verifySettingsSections(browser, previewUrl);
       console.log("Application settings sections, Back, and scoped reader controls passed.");
@@ -1118,6 +1155,12 @@ async function run() {
       if (rootToolbarsOnly) await verifyRootSettingsToolbar(browser, previewUrl, evidenceDir);
       await verifyReadingMemoryJump(browser, previewUrl);
       console.log("Memory page: query, selection, clipboard, snapshots, geometry, IME and original passage passed");
+      return;
+    }
+
+    if (conversationEditorOnly) {
+      await verifyConversationEditor(browser, previewUrl, screenshotDir);
+      console.log("Conversation editor: drafts, rich text and layout passed");
       return;
     }
 
@@ -1637,7 +1680,8 @@ async function run() {
     await page.waitForFunction(() => document.documentElement.dataset.sectionPosition === "2 / 3");
     await openToc();
     assert.equal(await nested.getAttribute("aria-current"), "location");
-    await page.getByRole("button", { name: "关闭目录" }).click();
+    await page.getByRole("dialog", { name: "目录、书签与全书搜索" })
+      .getByRole("button", { name: "关闭面板", exact: true }).click();
 
     // Direct URL jumps use the saved source anchor, including a later section.
     const memoryTarget = await page.evaluate(() => {

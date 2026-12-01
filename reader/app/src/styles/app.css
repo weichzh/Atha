@@ -68,7 +68,7 @@ button:disabled:not([class^="mtrl-"]) {
 
 @media (forced-colors: active) {
   :is(button, a[href], summary, textarea, select, [role="menuitem"], [role="switch"], [role="slider"],
-      input:not([type="checkbox"], [type="radio"], [type="range"])):focus-visible,
+      input:not([type="checkbox"], [type="radio"], [type="range"])):not([class^="mtrl-"]):focus-visible,
     .app-field-focus:has(input:focus-visible) {
     forced-color-adjust: none;
     --ink-primary: HighlightText;

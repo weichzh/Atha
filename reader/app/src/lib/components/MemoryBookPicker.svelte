@@ -1,4 +1,7 @@
 <script lang="ts">
+  import { MediaQuery } from "svelte/reactivity";
+  import { fluentMarkup } from "../icons/catalog.ts";
+  import RadioChoice from "./ui/RadioChoice.svelte";
   import SelectField from "./ui/SelectField.svelte";
   import Overlay from "./ui/Overlay.svelte";
   import MaterialTextField from "./ui/TextField.svelte";
@@ -89,22 +92,24 @@
       if (request === revision) checking = false;
     }
   }
+  const compactTrigger = new MediaQuery("(max-width: 420px)");
 </script>
 
-<MaterialButton class="memory-picker-trigger" variant={currentBook ? "tonal" : "outlined"}
-  aria-haspopup="dialog" aria-expanded={open}
-  aria-label={currentBook ? `挑书：${currentBook.title}` : "挑书"}
-  title={currentBook ? `挑书：${currentBook.title}` : "挑书"}
-  onclick={() => { onOpenChange(true); open = true; }}>
-  <FluentIcon name="library" size={18} /><span class="picker-caption">挑书</span>
-</MaterialButton>
+{#key compactTrigger.current}
+  <MaterialButton class="memory-picker-trigger" kind={compactTrigger.current ? "icon" : "button"}
+    icon={compactTrigger.current ? undefined : fluentMarkup("library")}
+    variant={currentBook ? "tonal" : "outlined"} aria-haspopup="dialog" aria-expanded={open}
+    aria-label={currentBook ? `挑书：${currentBook.title}` : "挑书"}
+    title={currentBook ? `挑书：${currentBook.title}` : "挑书"}
+    onclick={() => { onOpenChange(true); open = true; }}>
+    {#if compactTrigger.current}<FluentIcon name="library" size={24} />{:else}挑书{/if}
+  </MaterialButton>
+{/key}
 <Overlay bind:open label="挑书" headline="挑书" mobileSheet focusPanel class="memory-book-picker" closed={() => onOpenChange(false)}>
   <div class="picker-body">
       <div class="picker-tools">
-        <label class="picker-search">
-          <FluentIcon name="search" size={16} />
-          <MaterialTextField type="search" aria-label="查找书名或作者" placeholder="查找书名或作者" bind:value={query} />
-        </label>
+        <MaterialTextField type="search" leadingIcon={fluentMarkup("search")}
+          aria-label="查找书名或作者" placeholder="查找书名或作者" bind:value={query} />
         <div class="picker-order">
           <SelectField label="挑书排序" value={order.field}
             options={orders.map(([value, label]) => ({ value, label }))}
@@ -116,18 +121,19 @@
         </div>
       </div>
       <div class="picker-list" role="radiogroup" aria-label="记忆书籍范围">
-        <label class="picker-row app-field-focus" class:chosen={choice === null}>
-          <input type="radio" name={radioName} value="" checked={choice === null} disabled={checking} onchange={() => choose(null)} />
-          <span class="picker-cover all-books"><FluentIcon name="book-open" size={17} /></span>
-          <span class="picker-book"><strong>全部书籍</strong></span>
-          {#if choice === null}<FluentIcon name="checkmark" size={18} />{/if}
-        </label>
+        <RadioChoice class="picker-row" name={radioName} value="" label="全部书籍" checked={choice === null} disabled={checking} choose={() => choose(null)}>
+          <span class="picker-content">
+            <span class="picker-cover all-books"><FluentIcon name="book-open" size={17} /></span>
+            <span class="picker-book"><strong>全部书籍</strong></span>
+          </span>
+        </RadioChoice>
         {#each matches as entry, index (entry.book.id)}
           {@const { book, author, fact } = entry}
           {@const checked = choice?.id === book.id}
-          <label class="picker-row app-field-focus" class:chosen={checked}>
-            <input type="radio" name={radioName} value={book.id} {checked}
-              disabled={checking} onchange={() => choose(book)} />
+          <RadioChoice class="picker-row" name={radioName} value={book.id}
+            label={author ? `${book.title} ${author}` : book.title} {checked}
+            disabled={checking} choose={() => choose(book)}>
+            <span class="picker-content">
             <span class="picker-cover"><BookCover {book} {index} compact showFavorite={false} /></span>
             <span class="picker-book">
               <strong>{book.title}</strong>
@@ -138,8 +144,8 @@
             {:else if order.field === "progress" && fact?.percent != null}
               <span class="picker-fact tabular">{fact.percent}%</span>
             {/if}
-            {#if checked}<FluentIcon name="checkmark" size={18} />{/if}
-          </label>
+            </span>
+          </RadioChoice>
         {:else}
           <p class="picker-empty" role="status">{query.trim() ? "没有找到符合条件的书。" : "书架上还没有书。"}</p>
         {/each}
@@ -157,37 +163,8 @@
 </Overlay>
 
 <style>
-  @media (max-width: 420px) {
-    .picker-caption { display: none; }
-    :global(.memory-picker-trigger.mtrl-button) { min-inline-size: 44px; padding-inline: 8px; }
-  }
+  :global(.memory-picker-trigger) { flex: none; }
 
-  :global(.memory-picker-trigger) {
-    flex: none;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    gap: 6px;
-    min-width: 44px;
-    min-height: 44px;
-    padding-inline: 10px;
-    background: var(--bg-well);
-    color: var(--ink-secondary);
-  }
-  :global(.memory-picker-trigger.scoped) {
-    color: var(--accent);
-    background: var(--accent-soft);
-  }
-  :global(.memory-picker-trigger.scoped:hover) {
-    background: var(--accent-soft-hover);
-  }
-
-  :global(.memory-book-picker .picker-title) {
-    margin: 0;
-    font-size: 20px;
-    line-height: 1.25;
-    font-weight: 650;
-  }
   .picker-body {
     display: flex;
     flex-direction: column;
@@ -195,14 +172,7 @@
     max-block-size: min(520px, calc(100dvh - 148px - var(--app-safe-area-top) - var(--app-safe-area-bottom)));
   }
   .picker-tools { display: grid; gap: 6px; flex: none; }
-  .picker-search {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    min-height: 44px;
-    padding-inline: 12px;
-    color: var(--ink-secondary);
-  }
+
 
 
   .picker-order { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
@@ -216,20 +186,8 @@
     overflow: auto;
     overscroll-behavior: contain;
   }
-  .picker-row {
-    position: relative;
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    min-height: 48px;
-    padding: 5px 10px;
-    border-radius: var(--radius-xs);
-    cursor: pointer;
-  }
-  .picker-row:hover { background: var(--bg-well); }
-  .picker-row.chosen { background: var(--accent-soft); color: var(--accent); }
-  .picker-row input { position: absolute; width: 1px; height: 1px; opacity: 0; }
-  .picker-row > :global(svg) { flex: none; }
+  .picker-list :global(.picker-row .mtrl-radios__text) { min-inline-size: 0; flex: 1; }
+  .picker-content { display: flex; align-items: center; gap: 8px; min-inline-size: 0; }
   .picker-cover { width: 26px; flex: none; }
   .all-books { display: grid; min-height: 36px; place-items: center; }
   .picker-book { flex: 1; min-width: 0; }

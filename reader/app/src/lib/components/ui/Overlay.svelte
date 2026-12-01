@@ -8,16 +8,18 @@
 
   let {
     open = $bindable(false), label, headline, role = "dialog", size = "medium",
-    mobileSheet = false, modalClose = true, canDismiss, closed, initialFocus, focusPanel = false,
+    mobileSheet = false, modalClose = true, dialogCloseLabel, focusCloseAction = false, canDismiss, closed, initialFocus, focusPanel = false,
     class: className, children,
   }: {
     open: boolean;
     label: string;
     headline?: string;
     role?: "dialog" | "alertdialog";
-    size?: "small" | "medium" | "large";
+    size?: "small" | "medium" | "large" | "fullwidth";
     mobileSheet?: boolean;
     modalClose?: boolean;
+    dialogCloseLabel?: string;
+    focusCloseAction?: boolean;
     canDismiss?: () => boolean;
     closed?: () => void;
     focusPanel?: boolean;
@@ -48,7 +50,7 @@
       });
       const handle = instance.element.querySelector("button");
       const nameHandle = () => handle?.setAttribute("aria-label",
-        instance.getState() === "expanded" ? "收起面板" : "展开面板");
+        instance.getState() === "expanded" ? "关闭面板" : "展开面板");
       instance.on("stateChange", nameHandle);
       nameHandle();
       return instance;
@@ -56,6 +58,11 @@
     const instance = createDialog({
       container: host, layer: "top", ariaLabel: label, role, size,
       title: headline, class: className, autofocus: !focusPanel, closeOnOverlayClick: modalClose, closeOnEscape: false,
+      // Use the stock size that keeps the established 44px touch target.
+      buttons: dialogCloseLabel ? [{
+        text: dialogCloseLabel, size: "m", autofocus: focusCloseAction,
+        attributes: { ariaLabel: dialogCloseLabel },
+      }] : undefined,
       on: {
         beforeclose: (event) => { if (open && canDismiss?.() === false) event.preventDefault?.(); },
         close: notifyClose,

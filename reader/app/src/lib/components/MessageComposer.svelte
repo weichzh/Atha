@@ -1,6 +1,8 @@
 <script lang="ts">
   import Overlay from "./ui/Overlay.svelte";
   import MaterialTextField from "./ui/TextField.svelte";
+  import MaterialTextArea from "./ui/TextArea.svelte";
+  import InputChip from "./ui/InputChip.svelte";
   import MaterialButton from "./ui/Button.svelte";
   import { Editor, type JSONContent } from "@tiptap/core";
   import FluentIcon from "./ui/FluentIcon.svelte";
@@ -22,9 +24,9 @@
     referenceChipLabels?: { id: string; label: string }[];
     editingLabel?: string | null;
     submitLabel?: string;
-    onClearReply?: () => void;
-    onRemoveReference?: (id: string) => void;
-    onCancelEdit?: () => void;
+    onClearReply: () => void;
+    onRemoveReference: (id: string) => void;
+    onCancelEdit: () => void;
     onSubmit: (payload: ComposerSubmitPayload) => Promise<boolean> | boolean;
   }
 
@@ -291,34 +293,14 @@
   {#if editingLabel || replyChipLabel || referenceChipLabels.length > 0}
     <div class="composer-chips">
       {#if editingLabel}
-        <span class="context-chip edit-chip">
-          <span>正在编辑 · {editingLabel}</span>
-          {#if onCancelEdit}
-            <button type="button" aria-label="取消编辑" onclick={onCancelEdit}>
-              <FluentIcon name="dismiss" size={12} />
-            </button>
-          {/if}
-        </span>
+        <InputChip label={`正在编辑 · ${editingLabel}`} removeLabel="取消编辑" remove={onCancelEdit} />
       {/if}
       {#if replyChipLabel}
-        <span class="context-chip">
-          <span>回复 · {replyChipLabel}</span>
-          {#if onClearReply}
-            <button type="button" aria-label="取消回复" onclick={onClearReply}>
-              <FluentIcon name="dismiss" size={12} />
-            </button>
-          {/if}
-        </span>
+        <InputChip label={`回复 · ${replyChipLabel}`} removeLabel="取消回复" remove={onClearReply} />
       {/if}
       {#each referenceChipLabels as ref (ref.id)}
-        <span class="context-chip">
-          <span>引用 · {ref.label}</span>
-          {#if onRemoveReference}
-            <button type="button" aria-label="移除引用" onclick={() => onRemoveReference(ref.id)}>
-              <FluentIcon name="dismiss" size={12} />
-            </button>
-          {/if}
-        </span>
+        <InputChip label={`引用 · ${ref.label}`} removeLabel="移除引用"
+          remove={() => onRemoveReference(ref.id)} />
       {/each}
     </div>
   {/if}
@@ -328,7 +310,7 @@
   {/if}
 
   <div class="composer-line">
-    <div class="composer-pill">
+    <div class="composer-pill" class:markdown={mode === "markdown"}>
       <MaterialButton kind="icon" variant="standard" class="format-toggle" type="button" aria-label="排版工具" aria-controls="message-format-tools" aria-expanded={showFormatBar} disabled={editingLocked} onclick={() => (showFormatBar = !showFormatBar)}
       >
         <FluentIcon name="text-font" size={19} />
@@ -343,15 +325,10 @@
           hidden={mode === "markdown"}
         ></div>
         {#if mode === "markdown"}
-          <textarea
-            class="markdown-textarea"
-            aria-label="Markdown 源码"
-            readonly={editingLocked}
-            bind:value={markdownSource}
-            oninput={updateHasContent}
-            onkeydown={(event) => handleSubmitKey(event)}
-            placeholder="支持 **粗体**、*斜体*、> 引用、## 标题、[链接](https://...)…"
-          ></textarea>
+          <MaterialTextArea class="markdown-textarea" label="Markdown 源码" rows={3}
+            readonly={editingLocked} bind:value={markdownSource}
+            oninput={updateHasContent} onkeydown={(event) => handleSubmitKey(event)}
+            placeholder="支持 **粗体**、*斜体*、> 引用、## 标题、[链接](https://...)…" />
         {/if}
       </div>
     </div>
@@ -412,14 +389,12 @@
               为防止脚本注入，仅接收以 http:// 或 https:// 开头的外部链接。
             </p>
             <form class="link-form" onsubmit={submitLinkModal}>
-              <div class="link-input-wrap">
-                <MaterialTextField
-                  type="text"
-                  aria-label="链接地址"
-                  bind:value={linkUrl}
-                  placeholder="https://example.com"
-                />
-              </div>
+              <MaterialTextField
+                type="text"
+                aria-label="链接地址"
+                bind:value={linkUrl}
+                placeholder="https://example.com"
+              />
               {#if linkError}
                 <p class="link-err" role="alert">{linkError}</p>
               {/if}
@@ -445,25 +420,6 @@
     gap: 6px;
     max-height: 5.5rem;
     overflow: auto;
-  }
-
-  .context-chip {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    padding: 3px 10px;
-    border-radius: var(--radius-pill);
-    background: var(--accent-soft);
-    color: var(--accent);
-    font-size: 12px;
-    font-weight: 500;
-  }
-
-  .context-chip button {
-    display: inline-flex;
-    align-items: center;
-    color: inherit;
-    opacity: 0.75;
   }
 
   .composer-toolbar {
@@ -506,19 +462,19 @@
     gap: 8px;
   }
 
-  .composer-pill {
-    flex: 1;
-    min-inline-size: 0;
+  .composer-pill { flex: 1; min-inline-size: 0; }
+
+  .composer-pill:not(.markdown) {
     border-radius: var(--radius-md);
     background: var(--bg-well);
   }
 
-  .composer-pill:focus-within { background: var(--bg-well-hover); }
-  .composer-pill:has(.editor-area :global(:focus-visible)) {
+  .composer-pill:not(.markdown):focus-within { background: var(--bg-well-hover); }
+  .composer-pill:not(.markdown):has(.editor-area :global(:focus-visible)) {
     background: var(--focus-fill);
   }
   @media (forced-colors: active) {
-    .composer-pill:has(.editor-area :global(:focus-visible)) {
+    .composer-pill:not(.markdown):has(.editor-area :global(:focus-visible)) {
       forced-color-adjust: none;
       color: HighlightText;
       --ink-muted: HighlightText;
@@ -555,33 +511,16 @@
     max-block-size: min(17rem, 38dvh);
   }
 
-  .expanded .editor-area :global(.ProseMirror),
-  .expanded .markdown-textarea {
+  .expanded .editor-area :global(:is(.ProseMirror, .markdown-textarea)) {
     min-height: min(11rem, 32dvh);
   }
 
-  .markdown-textarea {
-    display: block;
-    width: 100%;
-    min-height: 4.5rem;
-    padding: 10px 0;
-    font-family: var(--font-mono);
-    font-size: 13px;
-    line-height: 1.55;
-    resize: vertical;
-  }
+  .editor-area :global(.markdown-textarea) { font-family: var(--font-mono); }
 
   .link-form {
     display: flex;
     flex-direction: column;
     gap: 12px;
-  }
-
-  .link-input-wrap {
-    height: 42px;
-    padding: 0 14px;
-    display: flex;
-    align-items: center;
   }
 
   .link-err {

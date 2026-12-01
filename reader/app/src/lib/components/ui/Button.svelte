@@ -1,6 +1,7 @@
 <script lang="ts">
   import { bindNativeAttributes } from "./native-attributes.ts";
-  import { onMount, type Snippet } from "svelte";
+  import { onMount, untrack, type Snippet } from "svelte";
+  import { createAttachmentKey, type Attachment } from "svelte/attachments";
   import type { HTMLButtonAttributes } from "svelte/elements";
   import createButton from "material/components/button";
   import createIconButton from "material/components/icon-button";
@@ -11,10 +12,11 @@
 
   // Keep a real light-DOM button for forms, focus return, and native bridge probes.
   // Material owns all parts and interaction feedback; the snippet is Atha's label.
-  let { children, class: className, kind = "button", variant,
+  let { children, class: className, kind = "button", variant, icon,
     tone = "default", button = $bindable(), ...attributes }: HTMLButtonAttributes & {
     children?: Snippet;
     kind?: "button" | "icon" | "fab";
+    icon?: string;
     variant?: "text" | "tonal" | "filled" | "outlined" | "standard";
     tone?: "default" | "error";
     button?: HTMLButtonElement;
@@ -30,7 +32,7 @@
       ? createFab({ ariaLabel: label, icon: "<span></span>" })
       : kind === "icon"
         ? createIconButton({ ariaLabel: label, variant: variant ?? "standard", icon: "<span></span>" })
-        : createButton({ variant: variant ?? "text", text: content });
+        : createButton({ variant: variant ?? "text", text: content, icon });
     if (kind !== "button") component.icon.getElement()?.replaceChildren(content);
     component.element.classList.add("atha-material-action");
     host.append(component.element);
@@ -67,6 +69,18 @@
   });
 
   $effect(() => { if (button) return bindNativeAttributes(button, attributes); });
+
+  // Bits Popover supplies a Svelte attachment for its trigger reference. Attach
+  // it to the actual button, once, instead of pointing focus restoration at the mount.
+  const attachmentKey = createAttachmentKey().description;
+  $effect(() => {
+    const node = button;
+    if (!node) return;
+    const cleanup = untrack(() => Object.getOwnPropertySymbols(attributes)
+      .filter((key) => key.description === attachmentKey)
+      .map((key) => (Reflect.get(attributes, key) as Attachment<HTMLButtonElement>)(node)));
+    return () => cleanup.forEach((dispose) => dispose?.());
+  });
 </script>
 
 <span class="mount" bind:this={host}>

@@ -97,3 +97,9 @@
     --press-fill: ButtonText;
   }
 }
+
+/* The inline book quotation is content, not part of the dark Material shell. */
+.reader-root[data-reader-theme="warm-dark"] {
+  --reader-quote-ink: var(--reader-ink-warm-dark);
+  --reader-quote-background: #3b2e24;
+}

@@ -1,5 +1,7 @@
 <script lang="ts">
   import Overlay from "./ui/Overlay.svelte";
+  import TabStrip from "./ui/TabStrip.svelte";
+  import { tabIdFor, tabPanelIdFor } from "material/components/tabs";
   import MaterialTextField from "./ui/TextField.svelte";
   import MaterialButton from "./ui/Button.svelte";
   import FluentIcon from "./ui/FluentIcon.svelte";
@@ -25,6 +27,7 @@
   import type { ComposerSubmitPayload, RootNoteItem } from "../types.ts";
   import ConfirmDialog from "./ConfirmDialog.svelte";
   import MessageActionMenu from "./MessageActionMenu.svelte";
+  import QuoteAction from "./QuoteAction.svelte";
   import MessageComposer from "./MessageComposer.svelte";
   import SnapshotPreview from "./SnapshotPreview.svelte";
 
@@ -80,7 +83,14 @@
   let openingHit = $state<string>();
   let openRequest = 0;
   let focusedHit = $state<NotesHit>();
-  let threadScope = $state<"current" | "chapter" | "book">("current");
+  const scopeOptions = [
+    { value: "current", label: "当前" },
+    { value: "chapter", label: "本章" },
+    { value: "book", label: "本书" },
+  ] as const;
+  let threadScope = $state<(typeof scopeOptions)[number]["value"]>("current");
+  const componentId = $props.id();
+  const threadScopeId = `${componentId}-scope`;
   let threadSort = $state<"time" | "position">("time");
 
   let paneBEl = $state<HTMLElement | null>(null);
@@ -98,9 +108,7 @@
 
   // Action menu state
   let activeMenu = $state<{ message: MessageView; anchor: HTMLElement; rootId: string } | null>(null);
-  const quoteActionsId = $props.id();
-  const quoteMenuTriggerId = (rootId: string) => `${quoteActionsId}-source-${rootId}`;
-  let quoteMenuAnchor = $state<HTMLButtonElement>();
+  const quoteMenuTriggerId = (rootId: string) => `${componentId}-source-${rootId}`;
   let exportAnchor = $state<HTMLButtonElement>();
 
   // Modals: Snapshot, Revisions, Confirm Delete
@@ -646,9 +654,9 @@
 
         <div class="pane-b-controls">
           <div class="pane-search">
-            <FluentIcon name="search" size={14} class="search-icon" />
             <MaterialTextField
               type="search"
+              leadingIcon={fluentMarkup("search")}
               aria-label="搜索笔记"
               placeholder="搜笔记、回复和原文"
               bind:input={searchInputEl}
@@ -719,15 +727,18 @@
               {#each result.hits as hit (hitKey(hit))}
                 {@const excerpt = matchExcerpt(hit, searchTerm)}
                 {@const label = chapterLabel(hit.section)}
-                <button
+                <MaterialButton
                   type="button"
                   class="search-result"
+                  variant={mode === "thread" && focusedHit && hitKey(focusedHit) === hitKey(hit) &&
+                    focusedHit.target.versionId === hit.target.versionId ? "tonal" : "text"}
                   data-result-key={hitKey(hit)}
                   aria-current={mode === "thread" && focusedHit && hitKey(focusedHit) === hitKey(hit) &&
                     focusedHit.target.versionId === hit.target.versionId ? "true" : undefined}
                   aria-busy={openingHit === hitKey(hit)}
                   onclick={() => void openSearchHit(hit)}
                 >
+                  <span class="result-copy">
                   <span class="result-meta">
                     <span>{hit.target.kind === "source" ? "原文" : hit.messageId === hit.target.rootMessageId ? "笔记" : "回复"}</span>
                     <span class="result-chapter" title={label}>{label}</span>
@@ -742,7 +753,8 @@
                   <span class="result-excerpt">
                     {excerpt.before}{#if excerpt.match}<mark>{excerpt.match}</mark>{/if}{excerpt.after}
                   </span>
-                </button>
+                  </span>
+                </MaterialButton>
               {/each}
             {/if}
           {:else if filteredRoots.length === 0}
@@ -798,7 +810,7 @@
 
           <div class="pane-actions">
             {#if isWideLandscape}
-              <MaterialButton variant={focusThread ? "tonal" : "tonal"} class={["focus-toggle", (focusThread) ? "active" : ""].filter(Boolean).join(" ")} type="button" aria-pressed={focusThread} onclick={onToggleFocusThread}
+              <MaterialButton variant="tonal" class="focus-toggle" type="button" aria-pressed={focusThread} onclick={onToggleFocusThread}
               >
                 <FluentIcon name="layout-column-two" size={14} />
                 <span>{focusThread ? "退出专注" : "专注对话"}</span>
@@ -812,17 +824,9 @@
 
         {#if !pendingDraft}
           <div class="scope-bar">
-            <div class="scope-pills" role="tablist" aria-label="对话范围">
-              {#each [
-                { value: "current", label: "当前" },
-                { value: "chapter", label: "本章" },
-                { value: "book", label: "本书" },
-              ] as opt (opt.value)}
-                <MaterialButton variant={threadScope === opt.value ? "tonal" : "text"} class={["scope-pill", (threadScope === opt.value) ? "active" : ""].filter(Boolean).join(" ")} type="button" role="tab" aria-selected={threadScope === opt.value} onclick={() => (threadScope = opt.value as typeof threadScope)}
-                >
-                  {opt.label}
-                </MaterialButton>
-              {/each}
+            <div class="scope-tabs">
+              <TabStrip label="对话范围" groupId={threadScopeId} value={threadScope} options={scopeOptions}
+                select={(value) => (threadScope = value)} />
             </div>
 
             {#if threadScope !== "current"}
@@ -834,7 +838,18 @@
           </div>
         {/if}
 
-        <div class="thread-scroll" bind:this={threadScrollEl}>
+        {#if !pendingDraft}
+          {#each scopeOptions as { value } (value)}
+            {#if value !== threadScope}
+              <div role="tabpanel" id={tabPanelIdFor(threadScopeId, value)}
+                aria-labelledby={tabIdFor(threadScopeId, value)} hidden></div>
+            {/if}
+          {/each}
+        {/if}
+        <div class="thread-scroll" bind:this={threadScrollEl}
+          role={pendingDraft ? undefined : "tabpanel"}
+          id={pendingDraft ? undefined : tabPanelIdFor(threadScopeId, threadScope)}
+          aria-labelledby={pendingDraft ? undefined : tabIdFor(threadScopeId, threadScope)}>
           {#if pendingDraft}
             <div class="editorial-quote-box">
               <div class="quote-head">
@@ -881,13 +896,7 @@
                         </button>
                       </p>
                     </blockquote>
-                    <MaterialButton kind="icon" id={quoteMenuTriggerId(rootMsg.id)} class="quote-more"
-                      aria-label="更多原文操作" bind:button={quoteMenuAnchor}>
-                      <FluentIcon name="more-horizontal" size={18} />
-                    </MaterialButton>
-                    <AnchoredMenu anchor={quoteMenuAnchor} label="更多原文操作" class="quote-menu"
-                      items={[{ id: "snapshot", text: "历史快照", icon: fluentMarkup("history") }]}
-                      select={() => void openSnapshotForRoot(rootMsg.id)} />
+                    <QuoteAction id={quoteMenuTriggerId(rootMsg.id)} openSnapshot={() => void openSnapshotForRoot(rootMsg.id)} />
                   </div>
 
                   {#if textMessages.length === 0}
@@ -1144,11 +1153,11 @@
     min-width: 340px;
   }
 
-  .workspace-overlay.wide:has(:global(.focus-toggle.active)) .pane-b {
+  .workspace-overlay.wide:has(:global(.focus-toggle[aria-pressed="true"])) .pane-b {
     width: 360px;
   }
 
-  .workspace-overlay.wide:has(:global(.focus-toggle.active)) .pane-c {
+  .workspace-overlay.wide:has(:global(.focus-toggle[aria-pressed="true"])) .pane-c {
     flex: 1;
     width: auto;
   }
@@ -1219,50 +1228,9 @@
   }
 
   .pane-search {
-    min-height: 42px;
-    padding: 0 8px 0 12px;
     display: flex;
     align-items: center;
     gap: 8px;
-  }
-
-  .pane-search :global(.search-icon) {
-    color: var(--ink-muted);
-    flex: none;
-  }
-
-  .search-result:focus-visible {
-    background: var(--focus-fill);
-  }
-
-  :global(.chapter-select-trigger) {
-    width: 100%;
-    justify-content: space-between !important;
-  }
-
-  :global(.notes-chapter-menu) {
-    z-index: 72;
-    inline-size: var(--bits-select-anchor-width);
-    max-block-size: var(--bits-select-content-available-height);
-    overflow: auto;
-    padding: 4px;
-    border-radius: var(--radius-md);
-  }
-
-  :global(.notes-chapter-menu .select-item) {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px;
-    min-block-size: 40px;
-    padding: 6px 8px;
-    border-radius: var(--radius-xs);
-    font-size: 13px;
-    cursor: pointer;
-  }
-
-  :global(.notes-chapter-menu .select-item[data-highlighted]) {
-    background: var(--focus-fill);
   }
 
   .pane-b-list {
@@ -1300,24 +1268,14 @@
     font-size: 13px;
   }
 
-  .search-result {
-    flex: none;
-    display: grid;
-    grid-template-columns: minmax(0, 1fr);
-    gap: 5px;
-    padding: 10px;
-    border-block-end: 1px solid color-mix(in srgb, var(--ink-muted) 20%, transparent);
-    border-radius: var(--radius-xs);
+  .search-list :global(.search-result) {
+    width: 100%;
+    height: auto;
     text-align: start;
   }
 
-  .search-result:hover {
-    background: var(--bg-well-hover);
-  }
-
-  .search-result[aria-current="true"] {
-    background: var(--accent-soft);
-  }
+  .search-list :global(.search-result .mtrl-button__text) { width: 100%; min-width: 0; }
+  .result-copy { display: block; white-space: normal; }
 
   .result-meta {
     display: flex;
@@ -1458,13 +1416,7 @@
     margin-bottom: 14px;
   }
 
-  .scope-pills {
-    display: inline-flex;
-    padding: 3px;
-    border-radius: var(--radius-pill);
-    background: var(--bg-well);
-    gap: 2px;
-  }
+  .scope-tabs { min-inline-size: 0; }
 
   .thread-scroll {
     flex: 1;
@@ -1489,7 +1441,7 @@
     min-inline-size: 0;
     padding: 10px 12px;
     border-radius: var(--radius-md) var(--radius-md) var(--radius-md) 4px;
-    background: var(--quote-tint);
+    background: var(--reader-quote-background, var(--quote-tint));
     display: flex;
     flex-direction: column;
     gap: 6px;
@@ -1524,12 +1476,6 @@
   .saved-quote :global(.quote-more) {
     grid-column: 2;
     grid-row: 1;
-    display: grid;
-    place-items: center;
-    width: 36px;
-    height: 36px;
-    border-radius: var(--radius-pill);
-    color: var(--ink-secondary);
   }
 
   .quote-jump {
@@ -1549,39 +1495,9 @@
   }
 
   @media (hover: hover) {
-    .quote-jump:hover,
-    .saved-quote :global(.quote-more:hover) {
+    .quote-jump:hover {
       background: var(--bg-well-hover);
     }
-  }
-
-  .saved-quote :global(.quote-more[data-state="open"]) {
-    background: var(--bg-well-hover);
-  }
-
-  :global(.quote-menu) {
-    z-index: 72;
-    padding: 4px;
-    border-radius: var(--radius-sm);
-    background: var(--bg-surface);
-    box-shadow: var(--shadow-popover);
-    outline: none;
-  }
-
-  :global(.quote-menu-item) {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    min-height: 36px;
-    padding-inline: 10px;
-    border-radius: var(--radius-xs);
-    font-size: 13px;
-    outline: none;
-    cursor: pointer;
-  }
-
-  :global(.quote-menu-item[data-highlighted]) {
-    background: var(--focus-fill);
   }
 
   .source-quote {
@@ -1589,7 +1505,7 @@
     font-family: var(--font-serif);
     font-size: 14px;
     line-height: 1.72;
-    color: var(--ink-primary);
+    color: var(--reader-quote-ink, var(--ink-primary));
   }
 
   .source-quote p {
@@ -1661,17 +1577,8 @@
   }
 
   @media (pointer: coarse) {
-    .saved-quote :global(.quote-more) {
-      width: 44px;
-      height: 44px;
-    }
-
-    .quote-jump,
-  :global(.quote-menu-item) {
-      min-height: 44px;
-    }
-
     .quote-jump {
+      min-height: 44px;
       padding-block: 10px;
     }
   }
@@ -1736,18 +1643,7 @@
     min-width: 164px;
   }
 
-  :global(.export-popover .menu-item) {
-    display: flex;
-    align-items: center;
-    gap: 9px;
-    padding: 8px 12px;
-    border-radius: var(--radius-xs);
-    font-size: 13px;
-  }
 
-  :global(.export-popover .menu-item:hover) {
-    background: var(--bg-well);
-  }
 
   .modal-head {
     display: flex;

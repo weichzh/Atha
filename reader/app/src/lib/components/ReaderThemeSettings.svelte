@@ -1,6 +1,6 @@
 <script lang="ts">
   import FluentIcon from "./ui/FluentIcon.svelte";
-  import { RadioGroup } from "bits-ui";
+  import RadioChoice from "./ui/RadioChoice.svelte";
   import {
     DEFAULT_DAY_THEME, DEFAULT_NIGHT_THEME, READER_DAY_THEMES, READER_NIGHT_THEMES, READER_THEMES,
   } from "../../../../web/reader-themes.mjs";
@@ -8,6 +8,7 @@
   import type { ReaderTheme } from "../types.ts";
 
   let { engine }: { engine: ReaderEngine } = $props();
+  const id = $props.id();
   const prefs = $derived(engine.preferences.application);
   const labels: Record<ReaderTheme, string> = {
     system: "跟随系统", light: "浅白", paper: "暖纸", dark: "深色", "warm-dark": "暖暗",
@@ -22,13 +23,15 @@
   let failed = $state(false);
 
   async function change(field: typeof groups[number]["field"], value: string) {
-    if (saving) return;
+    if (saving) return false;
     failed = false;
     saving = true;
     try {
       await engine.updatePreferences("application", { [field]: value });
+      return true;
     } catch {
       failed = true;
+      return false;
     } finally {
       saving = false;
     }
@@ -39,24 +42,18 @@
   {#each groups as group (group.field)}
     <div class="theme-field" class:current={group.field === "theme"}>
       <div class="theme-label">{group.title}</div>
-      <RadioGroup.Root
-        class={group.field === "theme" ? "theme-options current-options" : "theme-options"}
-        orientation="horizontal"
-        aria-label={group.title}
-        bind:value={() => prefs[group.field] ?? group.fallback, (value) => void change(group.field, value)}
-      >
+      <div class="theme-options" role="radiogroup" aria-label={group.title}>
         {#each group.choices as choice (choice)}
-          <RadioGroup.Item class="theme-option" value={choice} aria-label={labels[choice]}>
-            {#snippet children({ checked })}
-              <span class="theme-swatch" data-opening-theme={choice} aria-hidden="true">
-                {#if choice === "system"}<FluentIcon name="dark-theme" size={15} />{:else}Aa{/if}
-                {#if checked}<FluentIcon name="checkmark" size={12} />{/if}
-              </span>
-              <span>{choice === "system" ? "随系统" : labels[choice]}</span>
-            {/snippet}
-          </RadioGroup.Item>
+          <RadioChoice class="theme-option" name={`${id}-${group.field}`} value={choice}
+            label={labels[choice]} checked={(prefs[group.field] ?? group.fallback) === choice}
+            choose={() => change(group.field, choice)}>
+            <span class="theme-swatch" data-opening-theme={choice} aria-hidden="true">
+              {#if choice === "system"}<FluentIcon name="dark-theme" size={15} />{:else}Aa{/if}
+            </span>
+            <span>{labels[choice]}</span>
+          </RadioChoice>
         {/each}
-      </RadioGroup.Root>
+      </div>
     </div>
     {#if group.field === "theme"}
       <p class="theme-help">跟随系统和日夜切换使用下方配色。</p>
@@ -101,34 +98,9 @@
 
   .theme-error { color: var(--danger); }
 
-  :global(.theme-options) {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 4px;
-  }
-
-  :global(.theme-options.current-options) {
-    grid-template-columns: repeat(5, minmax(0, 1fr));
-  }
-
-  :global(.theme-options .theme-option) {
-    display: grid;
-    justify-items: center;
-    align-content: center;
-    min-height: 52px;
-    gap: 2px;
-    padding: 3px 1px;
-    border-radius: var(--radius-sm);
-    font-size: 13px;
-    color: var(--ink-secondary);
-  }
-
-  :global(.theme-options .theme-option:hover) { background: var(--bg-well-hover); }
-  :global(.theme-options .theme-option[data-state="checked"]) {
-    background: var(--accent-soft);
-    color: var(--ink-primary);
-    font-weight: 600;
-  }
+  .theme-options { display: flex; flex-wrap: wrap; }
+  .theme-options :global(.mtrl-radios__text) { display: inline-flex; align-items: center; flex-wrap: wrap; }
+  @media (max-width: 480px) { .theme-field { grid-column: 1 / -1; } }
 
   .theme-swatch {
     display: inline-flex;

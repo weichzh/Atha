@@ -20,7 +20,7 @@ description: Material 3 Expressive 应用壳与阅读外围界面的代码、行
 | `reader/app/src/lib/components/ReaderView.svelte`                                                           | 经典与极简阅读控件、独立进度浮层、`directory` 目录/书签/搜索工作区与快捷键响应                 |
 | `reader/app/src/lib/components/NotesWorkspace.svelte`、`MessageComposer.svelte`、`MessageActionMenu.svelte` | 竖屏两页/横屏 `A+B` / `A+B+C` 笔记对话工作区、按需 Tiptap/Markdown 输入器与 Material 消息菜单  |
 | `reader/app/src/lib/components/ReaderSettingsDialog.svelte`、`CssModulesPanel.svelte`                       | 定高排版面板：默认、本书覆盖与 CodeMirror CSS 模块实时编辑                                     |
-| `reader/app/src/lib/components/SelectionPill.svelte`、`DictionaryCard.svelte`、`StructuredLightbox.svelte`  | 正文选区 Material Toolbar、离线查词卡片与图片/公式/表格/代码安全灯箱查看器                     |
+| `reader/app/src/lib/components/SelectionPill.svelte`、`DictionaryCard.svelte`、`StructuredLightbox.svelte`  | 正文选区 Material Toolbar、离线查词卡片与图片/公式/表格/代码 Material 对话框                   |
 | `reader/app/src/lib/engine/reader-engine.svelte.ts`、`preferences.ts`、`kernel-globals.ts`                  | `ReaderEngine` 状态机与 `reader/web/*.mjs` 内核最小 DOM 桥接、阅读偏好同步与遥测上报           |
 | `reader/app/src/lib/data/{runtime.ts,library-adapter.ts,message-adapter.ts,demo-seed.ts}`                   | Tauri 原生 IPC 与浏览器预览演示数据的双模式适配器                                              |
 | `reader/app/src/styles/{tokens.css,app.css,book-theme.css,book-reader.css}`                                 | Material 角色映射、应用布局与独立书页呈现                                                      |
@@ -67,8 +67,21 @@ tauri://localhost/index.html?manifest=...&state=...（或打开书籍后切换�
 - **应用壳与阅读外围 UI**：`reader/app/src/styles/app.css` 及对应组件 scoped `<style>`；
 - **标注高亮**：书内样式面板默认页由 `AnnotationHighlightControls.svelte` 提供颜色与清晰度预览；`annotation-highlight-style.ts` 维护纯标注的明暗色板，默认色与 `book-theme.css` 一致。
 - **书内正文排版**：`reader/app/src/styles/book-reader.css`（及静态模板回退 `reader/atha-reader.css`）；
-- **交互原语**：固定 `material@3.16.17`。导航、AppBar、Toolbar、Card、Radios、Switch 直接走 `material/svelte`；`components/ui/` 的 light DOM 适配只连接原生焦点、程序选择、表单、IME、宿主 Back 与滑杆提交，内部由同库 factory 生成实际控件。主题默认，不加入 Tailwind、外部字体或运行时 CDN。
-- **专业内容**：书架封面、横向最近在读列表、书内正文／安全快照、正文色片、章节树、记忆条目与对话时间线保留各自结构；最近在读原生抽屉保留手势和开书接手，脚注与结构灯箱保留原生渲染/焦点契约。CodeMirror 6 与 Tiptap 按需加载。Bits UI 只作为配色色片的无头单选和阅读进度卡的无头定位/关闭层；选区仍由 Floating UI 对齐正文中的虚拟锚点。
+- **交互原语**：固定 `material@3.16.17`。导航、AppBar、Toolbar、Badge、Card、Radios、Switch 直接走 `material/svelte`；`components/ui/` 通过同库 factory 生成 Button、Menu、Tabs、Slider、Select、TextField（含多行）、Checkbox、RadioChoice、InputChip、Dialog 和 BottomSheet，适配原生焦点、表单、输入法、宿主 Back 与提交。库控件使用默认主题和所选 stock variant，不加入 Tailwind、外部字体或运行时 CDN。
+
+### 保留的业务容器与必要适配
+
+| 对象                                     | 保留原因与接口                                                                                                                                                                                                                                                                                             |
+| ---------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 书架网格、清单、分组及最近在读的书籍入口 | 入口绑定 Edition、长按／右键、焦点与滚动恢复；开书还要取得实际封面坐标。默认 List/Card 的主动作与封面分离，默认 Carousel 也不提供从书带原位把同一封面交给开书动画的接口。书封和分组预览保留为内容。                                                                                                        |
+| 最近在读抽屉                             | FAB 用库控件。BottomSheet 只提供居中底部定位和开合状态，没有桌面右侧锚定、FAB 原位展开、关闭顶层后继续绘制旧封面的接口。保留原生 dialog、把手手势与短暂的不可交互封面帧；如要换外壳，先将开书接力和手势从原生抽屉拆开再验。                                                                                |
+| 脚注                                     | 脚注根据正文链接坐标和剩余空间在上方／下方显示，窄屏才贴底；浏览前不换章，只有「跳转原文」触发导航。库 Dialog/BottomSheet 没有锚定模式，Menu 是动作列表，不适合承载脚注正文。保留原生模态定位，关闭和跳转使用库按钮。                                                                                      |
+| 阅读进度、查词与选区                     | 进度的触发器、按钮、Slider 和 Card 使用库外观；Bits Popover 只管原位弹出、关闭与回焦。库 Menu 无滑杆控件语义，Dialog/BottomSheet 会把正文置为惰性。查词使用 Card 和库按钮，位置属于正文工作区。选区是库 Toolbar 和 IconButton，Floating UI 只负责从正文 Range 对齐与安全区避让。                           |
+| 目录及正文／笔记搜索结果                 | 标题与折叠是两个独立动作，缩进和当前章节滚动属于章节树；使用库按钮。命中结果用库 Button，文本仍由正文或消息适配器输出并用 `mark` 标记。默认 List 的纯文本 headline/supporting 槽会截断多行原文，也不接受行内标记。                                                                                         |
+| 记忆条目、笔记索引、引文及对话时间线     | 这些复合行承载可换行的真实引文、消息正文、日期和版本，且同一位置有选择、查看、菜单或回跳等不同操作。库 List 的固定文本槽会压成 1–3 行，Card 不提供选区和回跳的语义；保留内容与焦点锚点，独立的复选框、范围标签和操作菜单使用库控件。暖暗页的对话引文沿用原正文墨色和引文底色，其他控件仍是 Material 深色。 |
+| 笔记工作区与编辑器                       | 按窗口宽度与正文组成 A+B、B+C 或 A+B+C，并保留搜索焦点、线程、草稿和输入位置。默认 Sheet 无此分栏生命周期。Tiptap 保留富文本选择，CodeMirror 保留语法诊断；Markdown 源码用库多行 TextField。书内排版的色片和标注色样是内容；选中态由库 Radio 呈现。                                                        |
+| 内联搜索和操作区                         | 搜索使用库 TextField 与各自状态需要的单个清空 IconButton。库 Search 会拦截 Enter、用 Escape 清空并默认展开自己的建议视图，不符合原生表单、输入法和宿主 Back 规则。保留 44 CSS px 触控下限、窄屏装配宽度、系统栏避让和强制色焦点修正。书架批量区在窄屏临时接管主导航空间，条件操作仍是库按钮。              |
+| 结构预览、历史快照和操作提示             | 浏览图片、表格、代码用库全宽 Dialog；媒体与安全 HTML 保留渲染路径。历史快照的 HTML/CSS、读者现有页色与历史版本不互相改写。加载结果、选区手势反馈和保存提示是只读状态；不引入可交互 Snackbar 或新的焦点停靠点。                                                                                             |
 
 ## 交互连接与当前状态
 
@@ -80,7 +93,7 @@ tauri://localhost/index.html?manifest=...&state=...（或打开书籍后切换�
 - 书架布局偏好：列数、密度和封面文字仅作用于当前设备。
 - 设置：桌面同时显示可搜索分组与当前设置，窄屏在列表与子页间切换；返回保留查询、位置和进入按钮的焦点。数据操作仍以原确认和备份适配器为准。
 - 阅读控件：经典底栏是目录、笔记、进度、日夜和样式；进度入口打开翻页、进度滑杆和阅读统计。极简顶栏是返回、章节目录与三点菜单；菜单只提供样式设置和退出极简模式，底栏的进度文字可打开同一进度浮层。极简分页可上滑打开笔记；连续滚动或关闭上滑时，展开的顶栏显示笔记按钮。两种控件都支持 N 快捷键。沉浸栏显示章节、时间、页码和可读到的 Android 电量；分页下拉可预览书签。
-- 书内排版：「默认／本书／CSS」切换只替换定高面板的滚动内容；标题和关闭控件同行，默认页先呈现字号和亮度（窄屏各占一整行），下方是当前及日夜默认色调；关闭按钮、窄屏面板把手、Escape 和宿主 Back 收起面板并归还入口焦点。CSS 在首次进入时加载，换标签保留当前编辑与验证提示。全书默认仍为所有书籍共用，本书覆盖和 CSS 仍按书写入；分页动效由所有分页书籍共用。
+- 书内排版：「默认／本书／CSS」切换只替换定高面板的滚动内容；默认页先呈现字号和亮度（窄屏各占一整行），下方是当前及日夜默认色调。窄屏使用库 BottomSheet 的标题与把手，宽屏使用 Dialog 标题与「关闭」文字动作；Escape 和宿主 Back 都归还入口焦点。CSS 在首次进入时加载，换标签保留当前编辑与验证提示。全书默认仍为所有书籍共用，本书覆盖和 CSS 仍按书写入；分页动效由所有分页书籍共用。
 - 阅读配色：全书默认页的 `ReaderThemeSettings.svelte` 分开显示「当前书页色调」「日间默认」「夜间默认」。色片同时显示纸面和正文墨色；选择即时保存，关闭不写入未操作的项。跟随系统和日夜快捷切换使用同一对默认色调。
 - 应用设置：分组卡片显示当前值，按需展开搜索。窄屏进入独立子页，返回恢复搜索与入口焦点；桌面并列展示。全书默认排版的 Material 滑杆在拖动时只预览，松手或键盘调整才保存；系统取消拖动时复原且不写入。书内的字号和亮度滑杆在实际焦点元素上提供名称和读数单位。全局控件样式和分页动效不改变某本书的连续滚动。
 - 主导航：书架、记忆和设置是导航地标内的原生按钮，可用 Tab、Enter、Space 操作；仅当前页标记 `aria-current="page"`。页内的标签组仍使用 Tabs。

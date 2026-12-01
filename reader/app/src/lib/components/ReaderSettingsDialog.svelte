@@ -86,14 +86,8 @@
   }
 </script>
 
-<Overlay bind:open label="阅读排版设置" size="large" mobileSheet closed={onClosed}>
+<Overlay bind:open label="阅读排版设置" headline="阅读排版设置" dialogCloseLabel="关闭" size="large" mobileSheet closed={onClosed}>
   <div class="reader-settings-dialog">
-    <div class="settings-heading">
-      <h2>阅读排版设置</h2>
-      <MaterialButton kind="icon" aria-label="收起排版设置" onclick={() => (open = false)}>
-        <FluentIcon name="dismiss" size={20} />
-      </MaterialButton>
-    </div>
             <div class="settings-scopes">
               <TabStrip label="设置作用域" groupId={componentId} value={activeTab}
                 options={[{ value: "global", label: "默认" }, { value: "book", label: "本书" }, { value: "css", label: "CSS" }]}
@@ -284,20 +278,6 @@
 />
 
 <style>
-  .settings-heading {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 12px;
-  }
-
-  .settings-heading h2 {
-    margin: 0;
-    font-size: var(--mtrl-sys-typescale-title-large-font-size, 22px);
-    font-weight: var(--mtrl-sys-typescale-title-large-font-weight, 400);
-    line-height: var(--mtrl-sys-typescale-title-large-line-height, 28px);
-  }
-
   .reader-settings-dialog {
     display: flex;
     flex-direction: column;

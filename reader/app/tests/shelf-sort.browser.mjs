@@ -194,7 +194,7 @@ async function exercise(browser, url, width, captures) {
     await assertSort(page, "书名", "A–Z");
     await assertOrder(page, [b, c, d]);
     await page.getByRole("heading", { name: "搜索结果" }).waitFor();
-    await page.getByRole("button", { name: "搜索：Lin" }).click();
+    await page.getByRole("button", { name: "清空搜索" }).click();
     await assertOrder(page, [a, b, c, d, e]);
     await query(page).fill("Alpha 10");
     await assertOrder(page, [b]);

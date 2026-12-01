@@ -9,7 +9,7 @@
   import { Popover } from "bits-ui";
   import AnchoredMenu from "./ui/AnchoredMenu.svelte";
   import { fluentMarkup } from "../icons/catalog.ts";
-  import { AppBar, Card, Toolbar } from "material/svelte";
+  import { AppBar, Badge, Card, Toolbar } from "material/svelte";
   import MaterialSlider from "./ui/Slider.svelte";
   import { onDestroy, onMount, tick, untrack, type ComponentProps } from "svelte";
   import type { DictionaryFontScale, DictionaryLookup } from "../../dictionary.ts";
@@ -648,11 +648,11 @@
 
       {#if showRunningMatter}
         <header class="running-head">
-          <button bind:this={runningChapter} type="button" class="running-chapter"
+          <MaterialButton bind:button={runningChapter} type="button" class="running-chapter"
             aria-label={`${engine.chapterLabel}，打开目录`} onclick={() => openDirectory("toc")}>
             <span>{engine.chapterLabel}</span>
             <FluentIcon name="text-bullet-list-tree" size={14} />
-          </button>
+          </MaterialButton>
           {#if engine.isBookmarked}
             <FluentIcon name="bookmark-filled" size={14} aria-label="当前页已加书签" />
           {/if}
@@ -695,10 +695,6 @@
         {/if}
       </div>
 
-      {#snippet themeIcon(size: number)}
-        {#if darkReading}<FluentIcon name="weather-sunny" {size} />{:else}<FluentIcon name="weather-moon" {size} />{/if}
-      {/snippet}
-
       {#snippet progressControls(byChapter: boolean)}
         <div class="scrub-row">
           <MaterialButton kind="icon" variant="standard" type="button" aria-label={byChapter ? "上一章" : "上一页"} disabled={byChapter ? engine.sectionIndex <= 0 : !engine.canPrev} onclick={() => void (byChapter ? engine.goToAdjacentSection(-1) : engine.previousPage())}>
@@ -738,15 +734,17 @@
           <div class="reader-top-bar">
             <AppBar type="small" aria-label="阅读器工具栏" noScroll noCompress>
               {#snippet leading()}
-            <MaterialButton variant="text" class="island-btn" id="reader-back" type="button" aria-label="返回书架" onclick={onBackToShelf}>
-              <FluentIcon name="arrow-left" size={21} /><span class="btn-text">书架</span>
+            <MaterialButton kind="icon" id="reader-back" type="button" aria-label="返回书架" onclick={onBackToShelf}>
+              <FluentIcon name="arrow-left" size={24} />
             </MaterialButton>
               {/snippet}
-            <button type="button" class="island-title" bind:this={chapterTrigger}
+            <MaterialButton type="button" class="island-title" bind:button={chapterTrigger}
               aria-label={engine.chapterLabel + "，打开目录"} onclick={() => openDirectory("toc")}>
-              <span class="island-chapter">{engine.chapterLabel}</span>
-              <span class="island-book">{engine.bookTitle || book.title}</span>
-            </button>
+              <span class="island-title-copy">
+                <span class="island-chapter">{engine.chapterLabel}</span>
+                <span class="island-book">{engine.bookTitle || book.title}</span>
+              </span>
+            </MaterialButton>
             {#snippet trailing()}
             <div class="island-right">
               {#if minimalChrome}
@@ -767,7 +765,7 @@
                   ]}
                   select={(id) => id === "settings" ? openReaderSettings() : void useClassicChrome()} />
               {:else}
-                <MaterialButton kind="icon" variant={engine.isBookmarked ? "tonal" : "standard"} class={[(engine.isBookmarked) ? "active-tint" : ""].filter(Boolean).join(" ")} type="button" aria-label={engine.isBookmarked ? "取消当前页书签" : "添加当前页书签"} aria-pressed={engine.isBookmarked} onclick={() => void engine.toggleBookmark()}>
+                <MaterialButton kind="icon" variant={engine.isBookmarked ? "tonal" : "standard"} type="button" aria-label={engine.isBookmarked ? "取消当前页书签" : "添加当前页书签"} aria-pressed={engine.isBookmarked} onclick={() => void engine.toggleBookmark()}>
                   <FluentIcon name={engine.isBookmarked ? "bookmark-filled" : "bookmark"} size={21} />
                 </MaterialButton>
               {/if}
@@ -776,36 +774,38 @@
             </AppBar>
           </div>
           <div class="reader-bottom-bar">
-            <Toolbar variant="docked" placement="bottom" aria-label="阅读操作">
             <Popover.Root bind:open={progressOpen} onOpenChange={(next) => { if (!next) finishProgress(); }}>
+              <Toolbar variant="docked" placement="bottom" aria-label="阅读操作"
+                class={minimalChrome ? undefined : "classic-dock-row"}>
               {#if minimalChrome}
                 {@render progressControls(true)}
-                <Popover.Trigger class="minimal-progress tabular"
+                <Popover.Trigger
                   aria-label={`进度：${engine.progressPosition}，${engine.percent ?? 0}%`}>
-                  <span>{engine.progressPosition} <span class="dot-sep" aria-hidden="true">·</span> {engine.percent ?? 0}%</span>
-                  <FluentIcon name="chevron-up" size={13} />
+                  {#snippet child({ props })}
+                    <MaterialButton {...props} class="minimal-progress">
+                      <span>{engine.progressPosition} · {engine.percent ?? 0}%</span>
+                    </MaterialButton>
+                  {/snippet}
                 </Popover.Trigger>
               {:else}
-                <div class="classic-dock-row">
-                  <MaterialButton variant="text" class="dock-action" type="button" aria-label="目录与全书搜索" onclick={() => openDirectory("toc")}>
-                    <FluentIcon name="text-bullet-list-tree" size={21} /><span>目录</span>
-                  </MaterialButton>
-                  <MaterialButton variant="text" class="dock-action" type="button" aria-label="打开笔记与对话" onclick={openNotesList}>
-                    <FluentIcon name="comment" size={21} /><span>笔记</span>
-                    {#if engine.roots.length > 0}<span class="notes-badge tabular">{engine.roots.length}</span>{/if}
-                  </MaterialButton>
-                  <Popover.Trigger class="dock-action" aria-label="进度"><FluentIcon name="gauge" size={21} /><span>进度</span></Popover.Trigger>
-                  <MaterialButton variant="text" class="dock-action" type="button" aria-label={darkReading ? "切换日间模式" : "切换夜间模式"} disabled={changingTheme} onclick={() => void toggleDayNight()}>
-                    {@render themeIcon(21)}<span>{darkReading ? "日间" : "夜间"}</span>
-                  </MaterialButton>
-                  <MaterialButton variant="text" class="dock-action" type="button" bind:button={classicSettingsTrigger} aria-label="排版与主题设置" onclick={openReaderSettings}>
-                    <FluentIcon name="text-font" size={21} /><span>样式</span>
-                  </MaterialButton>
-                </div>
+                <MaterialButton type="button" aria-label="目录与全书搜索" onclick={() => openDirectory("toc")}>目录</MaterialButton>
+                <MaterialButton type="button" aria-label="打开笔记与对话" onclick={openNotesList}>
+                  笔记
+                  {#if engine.roots.length > 0}<Badge class="notes-badge" label={String(engine.roots.length)} />{/if}
+                </MaterialButton>
+                <Popover.Trigger aria-label="进度">
+                  {#snippet child({ props })}
+                    <MaterialButton {...props}>进度</MaterialButton>
+                  {/snippet}
+                </Popover.Trigger>
+                <MaterialButton type="button" aria-label={darkReading ? "切换日间模式" : "切换夜间模式"} disabled={changingTheme}
+                  onclick={() => void toggleDayNight()}>{darkReading ? "日间" : "夜间"}</MaterialButton>
+                <MaterialButton type="button" bind:button={classicSettingsTrigger}
+                  aria-label="排版与主题设置" onclick={openReaderSettings}>样式</MaterialButton>
               {/if}
+              </Toolbar>
               {@render progressPanel()}
             </Popover.Root>
-            </Toolbar>
           </div>
         </div>
       {/if}
@@ -865,14 +865,9 @@
     />
   {/if}
 
-  <Overlay bind:open={() => translationOpen, setTranslationOpen} label="翻译" size="small"
+  <Overlay bind:open={() => translationOpen, setTranslationOpen} label="翻译" headline="翻译"
+    class="translation-panel" size="small" dialogCloseLabel="关闭翻译" focusCloseAction
     closed={() => readerShell?.focus({ preventScroll: true })}>
-    <header class="translation-heading">
-      <h2 class="translation-title">翻译</h2>
-      <MaterialButton kind="icon" aria-label="关闭翻译" onclick={() => setTranslationOpen(false)}>
-        <FluentIcon name="dismiss" size={18} />
-      </MaterialButton>
-    </header>
     <p class="translation-status">暂未接入翻译</p>
   </Overlay>
 
@@ -913,22 +908,16 @@
   />
 
   <!-- Directory / Bookmarks / Search Dialog -->
-  <Overlay bind:open={directoryOpen} label="目录、书签与全书搜索" size="large" mobileSheet
+  <Overlay bind:open={directoryOpen} label="目录、书签与全书搜索" size="large" mobileSheet dialogCloseLabel="关闭目录"
     closed={() => {
       lastOverlayClosedAt = Date.now();
       if (quiet) void tick().then(() => (runningChapter ?? readerShell)?.focus({ preventScroll: true }));
     }}>
     <div class="directory-dialog">
-              <div class="dir-head">
-                <div class="dir-tabs">
-                  <TabStrip label="目录、书签与全书搜索" groupId={directoryId} value={directoryTab}
-                    options={[{ value: "toc", label: "目录" }, { value: "bookmarks", label: `书签 (${engine.bookmarks.length})` }, { value: "search", label: "全书搜索" }]}
-                    select={(value) => (directoryTab = value)} />
-                </div>
-                <MaterialButton kind="icon" variant="standard" type="button" aria-label="关闭目录" onclick={() => (directoryOpen = false)}
-                >
-                  <FluentIcon name="dismiss" size={18} />
-                </MaterialButton>
+              <div class="dir-tabs">
+                <TabStrip label="目录、书签与全书搜索" groupId={directoryId} value={directoryTab}
+                  options={[{ value: "toc", label: "目录" }, { value: "bookmarks", label: `书签 (${engine.bookmarks.length})` }, { value: "search", label: "全书搜索" }]}
+                  select={(value) => (directoryTab = value)} />
               </div>
 
               {#each ["toc", "bookmarks", "search"] as panel (panel)}
@@ -987,15 +976,13 @@
                       void engine.runBookSearch(bookSearchInput);
                     }}
                   >
-                    <div class="dir-search-input">
-                      <FluentIcon name="search" size={15} />
-                      <MaterialTextField
-                        type="search"
-                        aria-label="搜索本书正文"
-                        placeholder="输入关键词回车检索全书…"
-                        bind:value={bookSearchInput}
-                      />
-                    </div>
+                    <MaterialTextField
+                      type="search"
+                      leadingIcon={fluentMarkup("search")}
+                      aria-label="搜索本书正文"
+                      placeholder="输入关键词回车检索全书…"
+                      bind:value={bookSearchInput}
+                    />
                     <MaterialButton variant="filled" type="submit">搜索</MaterialButton>
                   </form>
 
@@ -1008,7 +995,7 @@
                       <div class="dir-empty">未找到匹配的正文内容。</div>
                     {:else}
                       {#each engine.searchResults as hit (hit.id)}
-                        <button
+                        <MaterialButton
                           type="button"
                           class="search-hit-row"
                           onclick={() => {
@@ -1016,11 +1003,11 @@
                             directoryOpen = false;
                           }}
                         >
-                          <div class="hit-chapter">{hit.sectionLabel}</div>
-                          <div class="hit-excerpt">
+                          <span class="hit-chapter">{hit.sectionLabel}</span>
+                          <span class="hit-excerpt">
                             {hit.excerptSegments.before}<mark>{hit.excerptSegments.match}</mark>{hit.excerptSegments.after}
-                          </div>
-                        </button>
+                          </span>
+                        </MaterialButton>
                       {/each}
                     {/if}
                   </div>
@@ -1129,29 +1116,9 @@
     bottom: calc(100% - var(--reader-head));
   }
 
-  .running-chapter {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    min-height: 44px;
-    min-width: 44px;
-    max-width: 100%;
-    font-weight: 500;
-  }
-
-  .running-chapter span {
-    overflow: hidden;
-    white-space: nowrap;
-    text-overflow: ellipsis;
-  }
-
-  .running-chapter :global(svg) {
-    flex-shrink: 0;
-  }
-
-  .running-chapter:is(:hover, :focus-visible) {
-    color: var(--ink-primary);
-  }
+  :global(.running-chapter) { min-width: 0; max-width: 100%; }
+  :global(.running-chapter .mtrl-button__text) { min-width: 0; display: flex; align-items: center; }
+  :global(.running-chapter) span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 
   .running-foot {
     top: calc(100% - var(--reader-foot) + 14px);
@@ -1298,64 +1265,13 @@
     min-width: 44px;
   }
 
-  .notes-badge {
-    position: absolute;
-    top: 4px;
-    right: 3px;
-    min-width: 16px;
-    height: 16px;
-    padding: 0 4px;
-    border-radius: 999px;
-    background: var(--accent);
-    color: var(--accent-ink);
-    font-size: 10px;
-    font-weight: 700;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-  }
-
-  .island-title {
-    flex: 1;
-    min-width: 0;
+  :global(.island-title) { flex: 1; min-width: 0; }
+  :global(.island-title .mtrl-button__text) { min-width: 0; }
+  .island-title-copy {
     display: flex;
+    min-width: 0;
     flex-direction: column;
     align-items: center;
-    text-align: center;
-    justify-content: center;
-    min-height: 44px;
-    border-radius: var(--radius-sm);
-  }
-
-  .island-title:hover {
-    background: var(--bg-well);
-  }
-
-  .reader-controls :global(.reader-quick-actions) {
-    padding: 6px;
-    border-radius: var(--radius-md);
-    width: min(252px, var(--bits-popover-content-available-width, 252px));
-    max-height: var(--bits-popover-content-available-height, 70dvh);
-    overflow: auto;
-  }
-
-  .reader-controls :global(.reader-quick-actions button) {
-    display: flex;
-    align-items: center;
-    gap: 9px;
-    width: 100%;
-    min-height: 44px;
-    padding: 0 10px;
-    border-radius: var(--radius-xs);
-    text-align: left;
-  }
-
-  .reader-controls :global(.reader-quick-actions button:not(:disabled):hover) {
-    background: var(--bg-well);
-  }
-
-  .reader-controls :global(.reader-quick-actions button svg) {
-    flex: none;
   }
 
   .island-chapter {
@@ -1384,30 +1300,9 @@
     z-index: 35;
   }
 
-  .classic-dock-row {
-    display: grid;
-    grid-template-columns: repeat(5, minmax(0, 1fr));
-    width: 100%;
-    gap: 4px;
-  }
-
-  .classic-dock-row :global(.dock-action) {
-    position: relative;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    gap: 4px;
-    min-height: 52px;
-    padding: 4px 0;
-    border-radius: var(--radius-md);
-    font-size: 12px;
-  }
-
-  .classic-dock-row :global(.dock-action:not(:disabled):hover),
-  .classic-dock-row :global(.dock-action[aria-expanded="true"]) {
-    background: var(--bg-well-hover);
-    color: var(--ink-primary);
+  @media (max-width: 480px) {
+    /* Five actions must fit inside the stock toolbar's own insets at 320px. */
+    .reader-bottom-bar :global(.classic-dock-row button) { min-inline-size: 44px; }
   }
 
   .reader-controls :global(.reader-progress-panel) {
@@ -1454,7 +1349,7 @@
     white-space: nowrap;
   }
 
-  .stats-strip :is(span, button) {
+  .stats-strip span {
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -1464,73 +1359,18 @@
     gap: 0;
   }
 
-  .reader-bottom-bar :global(.minimal-progress) {
-    display: inline-flex;
-    align-items: center;
-    align-self: center;
-    gap: 5px;
-    min-height: 24px;
-    max-width: 100%;
-    padding-inline: 12px;
-    border-radius: var(--radius-pill);
-    color: var(--ink-secondary);
-    font-size: 12px;
-  }
-
-  .reader-bottom-bar :global(.minimal-progress > span) {
-    text-overflow: ellipsis;
+  .reader-bottom-bar :global(.minimal-progress) { min-inline-size: 44px; max-inline-size: 100%; }
+  .reader-bottom-bar :global(.minimal-progress .mtrl-button__text) { min-inline-size: 0; }
+  .reader-bottom-bar :global(.minimal-progress .mtrl-button__text > span > span) {
     overflow: hidden;
-    white-space: nowrap;
+    text-overflow: ellipsis;
   }
 
-  .reader-bottom-bar :global(.minimal-progress > svg) {
-    flex: none;
-  }
+  .dot-sep { opacity: 0.45; }
 
-  .reader-bottom-bar :global(.minimal-progress:is(:hover, [aria-expanded="true"])) {
-    background: var(--bg-well);
-    color: var(--ink-primary);
-  }
+  .translation-status { margin: 0; }
 
-  .dot-sep {
-    opacity: 0.45;
-  }
-
-
-
-  .translation-heading {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px;
-  }
-
-  .translation-heading :global(.translation-title) {
-    margin: 0;
-    font-size: 16px;
-  }
-
-  .translation-heading :global(.translation-close) {
-    flex: none;
-    width: 44px;
-    height: 44px;
-  }
-
-  .translation-status {
-    margin: 0;
-    font-size: 15px;
-    color: var(--ink-secondary);
-  }
-
-  .dir-head {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    margin-bottom: 16px;
-  }
-
-  .dir-tabs { flex: 1; min-width: 0; }
-  .dir-tabs :global(.mtrl-tab) { min-inline-size: 0; padding-inline: 6px; }
+  .dir-tabs { min-width: 0; margin-block-end: 16px; }
 
   .dir-list {
     display: flex;
@@ -1548,42 +1388,18 @@
     display: flex;
     align-items: center;
     gap: 8px;
-    padding: 4px 6px;
-    border-radius: var(--radius-md);
-  }
-
-  .bm-row:hover {
-    background: var(--bg-well);
   }
 
   .search-form-row {
     display: flex;
+    align-items: center;
     gap: 10px;
     margin-bottom: 14px;
   }
 
-  .dir-search-input {
-    flex: 1;
-    min-width: 0;
-    height: 40px;
-    padding: 0 14px;
-    display: flex;
-    align-items: center;
-    gap: 8px;
-  }
-
-  .search-hit-row {
-    width: 100%;
-    text-align: left;
-    padding: 12px 14px;
-    border-radius: var(--radius-md);
-    background: var(--bg-well);
-    margin-bottom: 6px;
-  }
-
-  .search-hit-row:hover {
-    background: var(--bg-well-hover);
-  }
+  .dir-list :global(.search-hit-row) { width: 100%; height: auto; text-align: start; }
+  .dir-list :global(.search-hit-row .mtrl-button__text) { width: 100%; min-width: 0; }
+  .hit-chapter, .hit-excerpt { display: block; white-space: normal; overflow-wrap: anywhere; }
 
   .hit-chapter {
     font-size: 11.5px;
@@ -1614,7 +1430,6 @@
   @media (max-width: 640px) {
 
 
-    .btn-text,
     .hide-xs {
       display: none;
     }

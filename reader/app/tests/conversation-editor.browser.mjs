@@ -185,8 +185,16 @@ export async function verifyConversationEditor(browser, previewUrl, screenshotDi
     assert.match(await quote.innerText(), new RegExp(rootExcerpt));
     await visual.waitFor();
 
+    // Real Material tabs keep their panel and roving keyboard selection linked.
+    const scope = thread.getByRole("tablist", { name: "对话范围" });
+    assert.ok(await scope.getByRole("tab").evaluateAll(tabs => tabs.every(tab =>
+      document.getElementById(tab.getAttribute("aria-controls"))?.getAttribute("aria-labelledby") === tab.id)));
+    await scope.getByRole("tab", { name: "当前" }).focus();
+    await desktop.keyboard.press("ArrowRight");
+    await scope.getByRole("tab", { name: "本章", selected: true }).waitFor();
+    await desktop.keyboard.press("ArrowRight");
+    await scope.getByRole("tab", { name: "本书", selected: true }).waitFor();
     // Replying in the book projection must target the clicked message's conversation.
-    await thread.getByRole("tab", { name: "本书" }).click();
     const other = thread.locator(".conversation-block").filter({
       hasNot: desktop.locator(".source-quote", { hasText: rootExcerpt }),
     }).filter({ has: desktop.locator(".msg-more-btn") }).first();
@@ -195,6 +203,7 @@ export async function verifyConversationEditor(browser, previewUrl, screenshotDi
     await desktop.getByRole("menuitem", { name: "回复这条消息" }).click();
     assert.equal(await thread.getByRole("tab", { name: "当前" }).getAttribute("aria-selected"), "true");
     assert.equal(await quote.innerText(), otherSource);
+    await thread.getByRole("button", { name: "取消回复" }).waitFor();
     await visual.fill("回复只进入所选对话");
     await visual.press("Enter");
     const reply = thread.locator(".message-node", { hasText: "回复只进入所选对话" });
@@ -202,6 +211,7 @@ export async function verifyConversationEditor(browser, previewUrl, screenshotDi
     await reply.getByRole("button", { name: "消息操作" }).click();
     await desktop.getByRole("menuitem", { name: "编辑正文" }).click();
     assert.equal((await visual.innerText()).trim(), "回复只进入所选对话");
+    await thread.getByRole("button", { name: "取消编辑" }).waitFor();
     await visual.fill("同一条回复的新修订");
     await thread.getByRole("button", { name: "保存修订" }).click();
     await thread.locator(".message-node", { hasText: "同一条回复的新修订" }).getByText(/已编辑/).waitFor();
@@ -234,12 +244,18 @@ export async function verifyConversationEditor(browser, previewUrl, screenshotDi
 
     await more.click();
     await desktop.getByRole("menuitem", { name: "引用此消息" }).click();
+    const removeReference = thread.getByRole("button", { name: "移除引用" });
+    await removeReference.press("Delete");
+    await removeReference.waitFor({ state: "hidden" });
+    await more.click();
+    await desktop.getByRole("menuitem", { name: "引用此消息" }).click();
+    await removeReference.waitFor();
     await visual.fill("带引用的回应");
     await send.click();
     const reference = thread.locator(".message-node", { hasText: "带引用的回应" }).locator(".provenance-chip");
     await reference.getByText("引用：同一条回复的新修订", { exact: true }).waitFor();
     await more.click();
-    await desktop.getByRole("menuitem", { name: "删除", exact: true }).click();
+    await desktop.getByRole("menuitem", { name: "删除此消息", exact: true }).click();
     await desktop.getByRole("button", { name: "确认删除" }).click();
     await revised.waitFor({ state: "hidden" });
     await reference.getByText("引用：已删除消息", { exact: true }).waitFor();

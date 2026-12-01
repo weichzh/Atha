@@ -1,5 +1,6 @@
 <script lang="ts">
   import Overlay from "./ui/Overlay.svelte";
+  import MaterialTextArea from "./ui/TextArea.svelte";
   import MaterialTextField from "./ui/TextField.svelte";
   import MaterialButton from "./ui/Button.svelte";
   import { getCurrentWebview } from "@tauri-apps/api/webview";
@@ -970,26 +971,30 @@
       </div>
 
       <div class="shelf-sort-row" role={selecting ? "group" : undefined} aria-label={selecting ? "批量选择" : undefined}>
-        {#if selecting}
-          <div class="selection-scope">
-            <MaterialButton variant="tonal" class="select-all" type="button" data-slot="button" disabled={loading || batchBusy || filteredEntries.length === 0} onclick={toggleSelectAll}
-            >{allFilteredSelected ? "取消全选" : "全选"}</MaterialButton>
-            <span class="selection-count tabular" role="status">已选 {selectedBooks.length} 册</span>
-          </div>
-        {:else}
-          <ShelfOrderMenu bind:order={sort} bind:open={sortMenuOpen} />
+        {#if !scope}
+          <MaterialButton kind="icon" variant="filled" class="import-btn" type="button" aria-label="导入" title="导入书籍" disabled={batchBusy} onclick={handleImport}>
+            <FluentIcon name="add" size={20} />
+          </MaterialButton>
         {/if}
-        <div class="bar-controls">
-          {#if !scope}
-            <MaterialButton kind="icon" variant="filled" class="import-btn" type="button" aria-label="导入" title="导入书籍" disabled={batchBusy} onclick={handleImport}>
-              <FluentIcon name="add" size={20} />
-            </MaterialButton>
+        <div class="shelf-row-context">
+          {#if selecting}
+            <div class="selection-scope">
+              <MaterialButton variant="tonal" class="select-all" type="button" data-slot="button" disabled={loading || batchBusy || filteredEntries.length === 0} onclick={toggleSelectAll}
+              >{allFilteredSelected ? "取消全选" : "全选"}</MaterialButton>
+              <span class="selection-count tabular" role="status">已选 {selectedBooks.length} 册</span>
+            </div>
+          {:else}
+            <ShelfOrderMenu bind:order={sort} bind:open={sortMenuOpen} />
           {/if}
+        </div>
+        <div class="bar-controls">
           {#if !selecting}
             <MaterialButton kind="icon" variant="standard" class="shelf-layout-toggle" type="button" data-slot="button" aria-label={layout === "grid" ? "清单列表" : "封面网格"} title={layout === "grid" ? "切换清单列表" : "切换封面网格"} onclick={() => (layout = layout === "grid" ? "list" : "grid")}
             >
               {#if layout === "grid"}<FluentIcon name="grid" size={17} />{:else}<FluentIcon name="list" size={17} />{/if}
             </MaterialButton>
+          {:else}
+            <span class="shelf-layout-slot" aria-hidden="true"></span>
           {/if}
           <MaterialButton variant={selecting ? "filled" : "tonal"} class={["select-trigger"].filter(Boolean).join(" ")} type="button" data-slot="button" aria-label={selecting ? "退出选择" : "选择"} title={selecting ? "完成选择" : "选择书籍"} disabled={loading || batchBusy} bind:button={selectionToggle} onclick={() => selecting ? exitSelection(true) : enterSelection()}
           >
@@ -1033,15 +1038,6 @@
             </MaterialButton>
           {/if}
         </div>
-      </div>
-    {/if}
-
-    {#if searchQuery.trim()}
-      <div class="search-feedback">
-        <MaterialButton variant="text" class="search-chip" type="button" onclick={clearSearchFromInput}>
-          <span>搜索：{searchQuery.trim()}</span>
-          <FluentIcon name="dismiss" size={13} />
-        </MaterialButton>
       </div>
     {/if}
 
@@ -1319,18 +1315,12 @@
               <div class="edit-switch-row">
                 <Switch label="收藏书籍" aria-label="收藏书籍" bind:checked={editFavorite} />
               </div>
-              <label class="field-block">
-                <span>标签（每行一个）</span>
-                <textarea rows="3" bind:value={editTagsText} placeholder="例如：精读"></textarea>
-              </label>
-              <label class="field-block">
-                <span>主题</span>
-                <textarea rows="2" bind:value={editSubjectsText} placeholder="例如：数字人文"></textarea>
-              </label>
-              <label class="field-block">
-                <span>系列</span>
-                <textarea rows="2" bind:value={editSeriesText} placeholder="例如：现代书房论集"></textarea>
-              </label>
+              <MaterialTextArea name="tags" label="标签（每行一个）" rows={3}
+                bind:value={editTagsText} placeholder="例如：精读" />
+              <MaterialTextArea name="subjects" label="主题" rows={2}
+                bind:value={editSubjectsText} placeholder="例如：数字人文" />
+              <MaterialTextArea name="series" label="系列" rows={2}
+                bind:value={editSeriesText} placeholder="例如：现代书房论集" />
               <div class="edit-actions">
                 {#if editBook.hasCustomCover}
                   <MaterialButton variant="tonal" type="button" onclick={() => void handleResetCover(editBook!)}>
@@ -1396,9 +1386,10 @@
   .group-heading,
   .shelf-tools,
   .shelf-sort-row {
+    --shelf-controls-gap: 8px;
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: var(--shelf-controls-gap);
     min-height: 44px;
   }
 
@@ -1472,7 +1463,11 @@
     gap: 8px;
   }
 
-  .bar-controls { margin-inline-start: auto; }
+  .bar-controls { gap: var(--shelf-controls-gap); }
+  .shelf-row-context { order: -1; margin-inline-end: auto; }
+  /* Reserve the mode controls' footprint so switching modes never moves Import. */
+  .shelf-layout-slot { inline-size: 44px; }
+  .bar-controls :global(.select-trigger) { inline-size: 64px; }
   .selection-scope { white-space: nowrap; }
   .selection-count { color: var(--ink-secondary); font-size: 14px; font-weight: 500; }
 
@@ -1486,10 +1481,6 @@
     overflow: hidden;
     clip-path: inset(50%);
     white-space: nowrap;
-  }
-
-  .search-feedback {
-    margin-bottom: 20px;
   }
 
   .shelf-section {
@@ -1844,19 +1835,6 @@
     color: var(--ink-secondary);
   }
 
-  .field-block textarea {
-    width: 100%;
-    padding: 10px 14px;
-    border-radius: var(--radius-md);
-    background: var(--bg-well);
-    color: var(--ink-primary);
-    resize: vertical;
-  }
-
-  .field-block textarea:focus {
-    background: var(--bg-well-hover);
-  }
-
   .edit-actions {
     display: flex;
     flex-wrap: wrap;
@@ -1900,7 +1878,7 @@
 
   @media (max-width: 420px) {
 
-    .shelf-sort-row, .bar-controls { gap: 4px; }
+    .shelf-sort-row { --shelf-controls-gap: 4px; }
   }
 
 </style>

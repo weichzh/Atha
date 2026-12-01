@@ -1,6 +1,7 @@
 <script lang="ts">
   import Overlay from "./ui/Overlay.svelte";
   import MaterialTextField from "./ui/TextField.svelte";
+  import MaterialCheckbox from "./ui/Checkbox.svelte";
   import MaterialButton from "./ui/Button.svelte";
   import FluentIcon from "./ui/FluentIcon.svelte";
   import AnchoredMenu from "./ui/AnchoredMenu.svelte";
@@ -448,15 +449,13 @@
           {/snippet}
           <article class="hit-row" class:chosen={selecting && selectedIds.has(hit.messageId)} data-message-id={hit.messageId}>
             {#if selecting}
-              <label class="hit-entry hit-choice">
-                <span class="hit-select app-field-focus">
-                  <input type="checkbox" checked={selectedIds.has(hit.messageId)}
-                    aria-label={`选择 ${hit.title}：${snippet}`}
-                    disabled={loading || copying} onchange={() => toggleHit(hit.messageId)} />
-                  <span class="hit-check" aria-hidden="true"><FluentIcon name="checkmark" size={14} /></span>
-                </span>
-                <span class="hit-copy">{@render summary()}</span>
-              </label>
+              {@const checkId = `${componentId}-hit-${hit.messageId}`}
+              <div class="hit-entry hit-choice">
+                <MaterialCheckbox id={checkId} checked={selectedIds.has(hit.messageId)}
+                  label={`选择 ${hit.title}：${snippet}`} disabled={loading || copying}
+                  change={() => toggleHit(hit.messageId)} />
+                <label class="hit-copy" for={checkId}>{@render summary()}</label>
+              </div>
             {:else}
               <button type="button" class="hit-entry hit-open" aria-haspopup="dialog"
                 aria-label={`查看记忆：${hit.title}，${snippet}`}
@@ -502,7 +501,7 @@
             <MaterialButton kind="icon" aria-label="更多操作" bind:button={moreTrigger}>
               <FluentIcon name="more-horizontal" size={20} />
             </MaterialButton>
-            <AnchoredMenu anchor={moreTrigger} label="更多操作" class="entry-menu" bind:open={moreOpen}
+            <AnchoredMenu anchor={moreTrigger} label="更多操作" bind:open={moreOpen}
               items={[{ id: "snapshot", text: "历史快照", icon: fluentMarkup("history") }]}
               select={() => void openSnapshot(hit)} />
             <MaterialButton kind="icon" aria-label="关闭条目详情" onclick={closeEntry}><FluentIcon name="dismiss" size={20} /></MaterialButton>
@@ -736,7 +735,7 @@
 
   .hit-entry:hover { background-color: var(--bg-well-hover); }
   .hit-row.chosen .hit-entry:hover { background-color: var(--accent-soft-hover); }
-  .hit-choice:has(input:disabled) { cursor: default; }
+  .hit-choice:has(:global(input:disabled)) { cursor: default; }
 
   .hit-copy {
     flex: 1;
@@ -770,34 +769,6 @@
     display: flex;
     align-items: center;
     gap: 10px;
-  }
-
-  .hit-select {
-    display: grid;
-    place-items: center;
-    flex: 0 0 44px;
-    min-height: 44px;
-    margin: -4px -4px -4px -8px;
-    cursor: inherit;
-  }
-  .hit-select { position: relative; border-radius: var(--radius-sm); }
-  .hit-select input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: inherit; }
-  .hit-check {
-    display: grid;
-    place-items: center;
-    width: 20px;
-    height: 20px;
-    border-radius: 50%;
-    background: var(--ink-secondary);
-    color: var(--bg-surface);
-    pointer-events: none;
-  }
-  .hit-check :global(svg) { visibility: hidden; }
-  input:checked + .hit-check { background: var(--accent); color: var(--accent-ink); }
-  input:checked + .hit-check :global(svg) { visibility: visible; }
-  @media (forced-colors: active) {
-    .hit-check { forced-color-adjust: none; background: GrayText; }
-    input:checked + .hit-check { background: ButtonText; color: ButtonFace; }
   }
 
   .hit-book {
@@ -922,27 +893,6 @@
     color: var(--ink-secondary);
     font-size: 13px;
   }
-
-  .entry-head :global(.entry-menu) {
-    z-index: 1;
-    padding: 4px;
-    background: var(--bg-surface);
-    border-radius: var(--radius-sm);
-    box-shadow: var(--shadow-popover);
-  }
-
-  .entry-head :global(.entry-menu-item) {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    min-height: 44px;
-    padding-inline: 12px;
-    border-radius: var(--radius-xs);
-    outline: none;
-    cursor: pointer;
-  }
-
-  .entry-head :global(.entry-menu-item[data-highlighted]) { background-color: var(--focus-fill); }
 
   .entry-body {
     display: flex;

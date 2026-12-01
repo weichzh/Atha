@@ -1,8 +1,5 @@
 <script lang="ts">
-  import MaterialButton from "./ui/Button.svelte";
-  import FluentIcon from "./ui/FluentIcon.svelte";
-  import { fade, scale } from "svelte/transition";
-  import { cubicOut } from "svelte/easing";
+  import Overlay from "./ui/Overlay.svelte";
   import type { LightboxPayload } from "../types.ts";
 
   interface Props {
@@ -14,75 +11,18 @@
   let { payload, colorScheme, onClose }: Props = $props();
 </script>
 
-<svelte:window onkeydown={(e) => payload && e.key === "Escape" && onClose()} />
-
 {#if payload}
-  <div
-    class="atha-lightbox"
-    role="dialog"
-    aria-modal="true"
-    tabindex="-1"
-    aria-label={payload.title}
-    transition:fade={{ duration: 180 }}
-    onclick={(e) => e.target === e.currentTarget && onClose()}
-    onkeydown={(e) => e.key === "Escape" && onClose()}
-  >
-    <div
-      class="lightbox-surface"
-      transition:scale={{ start: 0.96, duration: 200, easing: cubicOut }}
-    >
-      <div class="lightbox-head">
-        <span class="lightbox-title">{payload.title}</span>
-        <MaterialButton kind="icon" variant="standard" class="lightbox-close" type="button" aria-label="关闭大图" onclick={onClose}>
-          <FluentIcon name="dismiss" size={18} />
-        </MaterialButton>
-      </div>
-      <div class="lightbox-stage" style:color-scheme={colorScheme}>
-        {@html payload.html}
-      </div>
+  <Overlay bind:open={() => payload !== null, (open) => { if (!open) onClose(); }}
+    label={payload.title} headline={payload.title} class="atha-lightbox" size="fullwidth"
+    dialogCloseLabel="关闭大图">
+    <div class="lightbox-stage" style:color-scheme={colorScheme}>
+      {@html payload.html}
     </div>
-  </div>
+  </Overlay>
 {/if}
 
 <style>
-  .atha-lightbox {
-    position: fixed;
-    inset: 0;
-    z-index: 95;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    padding: 28px;
-    background: rgba(16, 15, 13, 0.78);
-  }
-
-  .lightbox-surface {
-    width: min(92vw, 880px);
-    max-height: 88vh;
-    display: flex;
-    flex-direction: column;
-    border-radius: var(--radius-xl);
-    background: var(--bg-surface);
-    color: var(--ink-primary);
-    box-shadow: var(--shadow-popover);
-    overflow: hidden;
-  }
-
-  .lightbox-head {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    padding: 16px 22px;
-  }
-
-  .lightbox-title {
-    font-size: 14px;
-    font-weight: 600;
-    color: var(--ink-secondary);
-  }
-
   .lightbox-stage {
-    padding: 8px 26px 28px;
     overflow: auto;
     display: flex;
     justify-content: center;

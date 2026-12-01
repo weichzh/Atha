@@ -5,15 +5,16 @@
   import createTextField, { type TextFieldComponent } from "material/components/text-field";
   import "material/styles/text-field";
 
-  let { input = $bindable(), value = $bindable(""), type = "text", ...attributes }: HTMLInputAttributes & {
+  let { input = $bindable(), value = $bindable(""), type = "text", leadingIcon, ...attributes }: HTMLInputAttributes & {
     input?: HTMLInputElement;
+    leadingIcon?: string;
   } = $props();
 
   let field = $state<TextFieldComponent>();
   let host: HTMLSpanElement;
   let composing = false;
   onMount(() => {
-    const component = createTextField({ type: type === "search" ? "search" : "text", variant: "outlined" });
+    const component = createTextField({ type: type === "search" ? "search" : "text", variant: "outlined", leadingIcon });
     const native = component.input as HTMLInputElement;
     component.element.style.inlineSize = "100%";
     host.append(component.element);

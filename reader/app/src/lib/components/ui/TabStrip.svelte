@@ -69,8 +69,9 @@
     }
 
     .tabs-mount :global(.mtrl-tab:focus-visible) {
-      /* The app's forced-color focus text uses HighlightText. */
+      forced-color-adjust: none;
       background-color: Highlight;
+      color: HighlightText;
       outline-color: HighlightText;
     }
   }

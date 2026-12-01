@@ -3,6 +3,7 @@
   import { AppBar, Switch } from "material/svelte";
   import MaterialTextField from "./ui/TextField.svelte";
   import FluentIcon from "./ui/FluentIcon.svelte";
+  import { fluentMarkup } from "../icons/catalog.ts";
   import type { FluentIconName } from "../icons/catalog.ts";
   import { onMount, tick } from "svelte";
   import type { DictionaryFontScale, LocalDictionary } from "../../dictionary.ts";
@@ -216,6 +217,7 @@
     fontScale = scale;
     saveDictionaryFontScale(scale);
     notify(`词典字号缩放已设为 ${Math.round(scale * 100)}%`);
+    return true;
   }
 
   async function handleImportDictionary() {
@@ -367,8 +369,7 @@
         </MaterialButton>
         {#if searchOpen}
           <div class="settings-search">
-            <FluentIcon name="search" size={16} />
-            <MaterialTextField type="search" aria-label="搜索设置" placeholder="检索主题、列数、翻页、词典或备份…" bind:value={query} bind:input={searchInput} />
+            <MaterialTextField type="search" leadingIcon={fluentMarkup("search")} aria-label="搜索设置" placeholder="检索主题、列数、翻页、词典或备份…" bind:value={query} bind:input={searchInput} />
             {#if query}
               <MaterialButton kind="icon" variant="standard" type="button" aria-label="清除搜索" onclick={clearSearch}><FluentIcon name="dismiss" size={16} /></MaterialButton>
             {/if}
@@ -475,17 +476,9 @@
             </div>
 
             <div class="surface-panel">
-              <div class="panel-top">
-                <span class="panel-label">词典卡片字号缩放</span>
-                <div class="scale-pills" role="radiogroup" aria-label="词典字号缩放">
-                  {#each dictionaryFontScales as scale (scale)}
-                    <MaterialButton variant={fontScale === scale ? "tonal" : "text"} class={["scale-pill", "tabular", (fontScale === scale) ? "active" : ""].filter(Boolean).join(" ")} type="button" role="radio" aria-checked={fontScale === scale} onclick={() => selectScale(scale)}
-                    >
-                      {Math.round(scale * 100)}%
-                    </MaterialButton>
-                  {/each}
-                </div>
-              </div>
+              <RadioGroup label="词典字号缩放" value={String(fontScale)}
+                options={dictionaryFontScales.map((scale) => ({ value: String(scale), label: `${Math.round(scale * 100)}%` }))}
+                onCommit={(value) => selectScale(Number(value) as DictionaryFontScale)} />
 
               <div class="dict-list">
                 {#if dictionaries.length === 0}
@@ -668,9 +661,7 @@
     align-items: center;
     gap: 8px;
     min-height: 44px;
-    padding: 0 12px;
     margin-inline-end: 52px;
-    color: var(--ink-secondary);
   }
 
   .settings-index-group + .settings-index-group,
@@ -849,41 +840,6 @@
     font-size: 13px;
     color: var(--ink-secondary);
     margin-top: 3px;
-  }
-
-  .panel-top {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
-    gap: 12px;
-  }
-
-  .panel-label {
-    font-size: 13.5px;
-    font-weight: 600;
-  }
-
-  .scale-pills {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 6px;
-  }
-
-  .scale-pill {
-    min-height: 32px;
-    padding: 0 11px;
-    border-radius: var(--radius-pill);
-    background: var(--bg-well);
-    color: var(--ink-secondary);
-    font-size: 12.5px;
-    font-weight: 500;
-  }
-
-  .scale-pill.active {
-    background: var(--accent);
-    color: var(--accent-ink);
-    font-weight: 600;
   }
 
   .dict-list {

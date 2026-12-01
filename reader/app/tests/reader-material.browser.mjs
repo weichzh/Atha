@@ -59,6 +59,13 @@ async function perform(width, height, theme) {
       const importBook = await button("导入").boundingBox();
       assert.ok(field.width >= 110 && field.x + field.width <= clear.x && clear.height >= 44 &&
         field.y + field.height <= importBook.y, JSON.stringify({ field, clear, importBook }));
+      await button("选择").click();
+      const all = page.getByRole("group", { name: "批量选择" }).getByRole("button", { name: "全选" });
+      await all.waitFor();
+      assert.deepEqual(await button("导入").boundingBox(), importBook, "entering selection keeps Import in place");
+      const resultCount = await page.getByText("已选 0 册", { exact: true }).boundingBox();
+      assert.ok(resultCount.x + resultCount.width <= importBook.x, "selected count remains visible beside Import");
+      await button("退出选择").click();
     }
     await save("shelf");
     const fab = button("展开最近在读");
@@ -76,7 +83,7 @@ async function perform(width, height, theme) {
     await memory.getByRole("button", { name: "挑书" }).click();
     const picker = page.getByRole("dialog", { name: "挑书" });
     await picker.getByRole("searchbox").fill("潮汐");
-    await picker.getByRole("radio", { name: /潮汐/ }).waitFor();
+    await picker.locator(".picker-row").filter({ hasText: "潮汐" }).waitFor();
     await back();
     await picker.waitFor({ state: "hidden" });
     const hit = memory.locator(".hit-open").first();
@@ -125,6 +132,30 @@ async function perform(width, height, theme) {
     await waitReader();
     if (!(await button("排版与主题设置").isVisible())) await page.keyboard.press("h");
     await save("reader");
+    const progressTrigger = button("进度");
+    for (const action of ["目录与全书搜索", "打开笔记与对话", "进度", "排版与主题设置"]) {
+      const bounds = await button(action).boundingBox();
+      assert.ok(bounds.width >= 44 && bounds.height >= 44 && bounds.x >= 0 && bounds.x + bounds.width <= width);
+    }
+    if (width >= 900) {
+      await page.emulateMedia({ forcedColors: "active" });
+      await button("目录与全书搜索").focus();
+      assert.ok(await button("目录与全书搜索").evaluate(el =>
+        getComputedStyle(el).forcedColorAdjust === "auto" && getComputedStyle(el).outlineStyle === "solid"));
+      await page.emulateMedia({ forcedColors: "none" });
+    }
+    await button("目录与全书搜索").focus();
+    for (const action of ["打开笔记与对话", "进度"]) {
+      await page.keyboard.press("ArrowRight");
+      assert.ok(await button(action).evaluate(el => document.activeElement === el), `toolbar arrow to ${action}`);
+    }
+    await page.keyboard.press("Enter");
+    const progress = page.getByRole("dialog", { name: "阅读进度", exact: true });
+    await progress.waitFor();
+    await save("reader-progress");
+    await page.keyboard.press("Escape");
+    await progress.waitFor({ state: "hidden" });
+    assert.ok(await progressTrigger.evaluate(el => document.activeElement === el));
     await button("目录与全书搜索").click();
     await tab("全书搜索").click();
     await page.getByRole("searchbox", { name: "搜索本书正文" }).fill("潮汐");
@@ -136,10 +167,10 @@ async function perform(width, height, theme) {
     await button("排版与主题设置").click();
     const settings = page.getByRole("dialog", { name: "阅读排版设置" });
     if (width < 900) {
-      const heading = await settings.getByRole("heading", { name: "阅读排版设置" }).boundingBox();
-      const close = await button("收起排版设置").boundingBox();
-      assert.ok(heading.x + heading.width < close.x &&
-        Math.abs(heading.y + heading.height / 2 - close.y - close.height / 2) < 1, "heading and close share a row");
+      await settings.getByText("阅读排版设置", { exact: true }).waitFor();
+      const handle = settings.getByRole("button", { name: "关闭面板", exact: true });
+      assert.equal(await handle.count(), 1);
+      assert.equal(await settings.getByRole("button", { name: /^(关闭|收起排版设置)$/ }).count(), 0);
       const track = (name) => settings.getByRole("slider", { name }).evaluate(
         (slider) => slider.closest(".mtrl-slider").getBoundingClientRect().toJSON());
       const font = await track("页面字号");
@@ -149,7 +180,7 @@ async function perform(width, height, theme) {
     }
     await settings.getByRole("tab", { name: "本书" }).click();
     await save("reader-book-settings");
-    await back();
+    await settings.getByRole("button", { name: width < 900 ? "关闭面板" : "关闭", exact: true }).click();
     await settings.waitFor({ state: "hidden" });
     if (!(await button("打开笔记与对话").isVisible())) await page.keyboard.press("h");
     await button("打开笔记与对话").click();

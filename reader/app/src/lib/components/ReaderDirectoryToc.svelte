@@ -38,7 +38,7 @@
     {#each nodes as node (node.index)}
       <li>
         <div class="toc-row" style:--toc-depth={depth}>
-          <MaterialButton variant="text" class="toc-jump" type="button" aria-current={node.index === activeIndex ? "location" : undefined} onclick={() => onSelect(node.index)}
+          <MaterialButton variant={node.index === activeIndex ? "tonal" : "text"} class="toc-jump" type="button" aria-current={node.index === activeIndex ? "location" : undefined} onclick={() => onSelect(node.index)}
           >{node.label}</MaterialButton>
           {#if node.children.length}
             <MaterialButton kind="icon" variant="standard" class="toc-toggle" type="button" aria-expanded={expanded.has(node.index)} aria-controls={`${id}-${node.index}`} aria-label={`${expanded.has(node.index) ? "折叠" : "展开"}：${node.label}`} onclick={() => toggle(node.index)}
@@ -82,27 +82,7 @@
     margin-block-end: 4px;
   }
 
-  :global(.toc-jump), :global(.toc-toggle) {
-    min-height: 44px;
-    border-radius: var(--radius-md);
-  }
-
-  :global(.toc-jump) {
-    flex: 1;
-    min-width: 0;
-    padding: 11px 14px;
-    text-align: start;
-    overflow-wrap: anywhere;
-    font-size: 14px;
-    color: var(--ink-primary);
-  }
-
-  :global(.toc-toggle) {
-    width: 44px;
-    flex: none;
-    display: grid;
-    place-items: center;
-    color: var(--ink-secondary);
-  }
-
+  .toc-row :global(.toc-jump) { flex: 1; min-width: 0; height: auto; text-align: start; }
+  .toc-row :global(.toc-jump .mtrl-button__text) { white-space: normal; overflow-wrap: anywhere; }
+  .toc-row :global(.toc-toggle) { flex: none; }
 </style>

@@ -27,7 +27,7 @@ const open = async (page, index = 0) => {
     document.querySelector(".reader-root")?.dataset.screenReady === "true" &&
     !document.querySelector(".opening-cover,.opening-back"));
 };
-const capsule = page => page.getByRole("toolbar", { name: "选区操作" });
+const capsule = page => page.locator(".selection-capsule");
 const button = (root, name) => root.getByRole("button", { name, exact: true });
 const back = page => page.evaluate(() => window.__athaHandleBack());
 const lookup = async (page, passage) => {
@@ -113,12 +113,13 @@ const openSettings = async (page, chromeOpen = false) => {
   return page.getByRole("dialog", { name: "阅读排版设置" });
 };
 const closeSettings = async (page, settings) => {
-  const closeButton = settings.getByRole("button", { name: /^(关闭设置|收起排版设置)$/ });
+  const closeButton = settings.getByRole("button", { name: /^(关闭面板|关闭)$/ });
   await closeButton.click();
   await settings.waitFor({ state: "hidden" });
   await page.keyboard.press("h");
 };
 const choice = (settings, name) => settings.getByRole("radio", { name, exact: true });
+const radioLabel = locator => locator.locator("..").locator("label");
 
 
 async function preparePage(page, errors) {
@@ -155,12 +156,11 @@ async function verifyMouseAndKeyboardFeedback(browser, errors, prefix) {
     assert.ok(await page.evaluate(() => matchMedia("(hover: hover)").matches));
     await clickText(page, "#copy", true);
     const copy = button(capsule(page), "复制");
-    const background = () => copy.evaluate(el => getComputedStyle(el).backgroundColor);
-    const idle = await background();
+    assert.equal(await copy.evaluate(el => getComputedStyle(el, "::before").opacity), "0");
     await copy.hover();
-    const hovered = await background();
+    await page.waitForFunction(el => Number(getComputedStyle(el, "::before").opacity) > 0, await copy.elementHandle());
     await page.mouse.down();
-    const pressed = await background();
+    assert.equal(await copy.locator(".mtrl-ripple-wave.active:not(.fade-out)").count(), 1);
     await page.mouse.up();
     await page.getByRole("status").getByText("已复制").waitFor();
     assert.equal(await page.evaluate(() => navigator.clipboard.readText()), "FreshSelection");
@@ -174,16 +174,14 @@ async function verifyMouseAndKeyboardFeedback(browser, errors, prefix) {
     for (let i = 0; i < 20 && !await focusedAction(); i++) await page.keyboard.press("Tab");
     assert.equal(await focusedAction(), "标注");
     for (const name of ["对话", "查词", "翻译", "复制"]) {
-      await page.keyboard.press("Tab");
+      await page.keyboard.press("ArrowRight");
       assert.equal(await focusedAction(), name);
     }
     const focus = await copy.evaluate(el => {
       const style = getComputedStyle(el);
-      return { visible: el.matches(":focus-visible"), background: style.backgroundColor, outline: style.outlineStyle };
+      return { visible: el.matches(":focus-visible"), outline: style.outlineStyle, width: parseFloat(style.outlineWidth) };
     });
-    assert.equal(focus.visible, true);
-    assert.equal(focus.outline, "none");
-    assert.equal(new Set([idle, hovered, pressed, focus.background]).size, 4, "rest, hover, press and focus differ");
+    assert.ok(focus.visible && focus.outline !== "none" && focus.width > 0, "stock focus ring is visible");
     await capsule(page).screenshot({ path: fileURLToPath(new URL(prefix + "-selection-focus.png", artifacts)) });
     await page.keyboard.press("Enter");
     await capsule(page).waitFor({ state: "hidden" });
@@ -300,7 +298,7 @@ try {
   }
   const styleSettings = await openSettings(page);
   const warmYellow = choice(styleSettings, "暖黄");
-  await warmYellow.waitFor();
+  await radioLabel(warmYellow).waitFor();
   assert.ok(await warmYellow.isChecked(), "legacy preferences retain the historical default");
   assert.ok(await choice(styleSettings, "柔和").isChecked());
   await expectPaint(page, before, marked, [217, 155, 67], 0.26);
@@ -308,7 +306,7 @@ try {
   await page.keyboard.press("ArrowRight");
   assert.ok(await choice(styleSettings, "青绿").isChecked());
   const clear = choice(styleSettings, "清晰");
-  const target = await clear.boundingBox();
+  const target = await radioLabel(clear).boundingBox();
   assert.ok(target.width >= 44 && target.height >= 44);
   await styleSettings.screenshot({ path: fileURLToPath(new URL(prefix + "-style-light-narrow.png", artifacts)) });
   await closeSettings(page, styleSettings);
@@ -316,7 +314,7 @@ try {
   await expectPaint(page, before, tealSoft, [47, 161, 128], 0.25);
 
   await openSettings(page);
-  await clear.tap();
+  await radioLabel(clear).tap();
   assert.ok(await clear.isChecked());
   await page.evaluate(uiKey => {
     const persist = Storage.prototype.setItem;
@@ -344,11 +342,11 @@ try {
   }
   await page.evaluate(() => window.restoreStyleStorage());
   await openSettings(page);
-  await choice(styleSettings, "蓝色").click();
+  await radioLabel(choice(styleSettings, "蓝色")).click();
   await closeSettings(page, styleSettings);
   await expectPaint(page, before, await sample(page, "#target"), [106, 117, 219], 0.42);
   await openSettings(page);
-  await choice(styleSettings, "青绿").click();
+  await radioLabel(choice(styleSettings, "青绿")).click();
   await closeSettings(page, styleSettings);
 
   await close(page);
@@ -423,15 +421,15 @@ try {
   await page.keyboard.press("h");
   await button(page, "排版与主题设置").click();
   const settings = page.getByRole("dialog", { name: "阅读排版设置" });
-  await settings.getByRole("radiogroup", { name: "夜间默认" }).getByRole("radio", { name: "暖暗" }).click();
-  await button(settings, "收起排版设置").click();
+  await radioLabel(settings.getByRole("radiogroup", { name: "夜间默认" }).getByRole("radio", { name: "暖暗" })).click();
+  await button(settings, "关闭").click();
   await button(page, "切换夜间模式").click();
   await page.waitForSelector('.reader-root[data-reader-theme="warm-dark"] .reader[data-theme="dark"]');
   await button(page, "排版与主题设置").click();
   await settings.getByRole("tab", { name: "本书", exact: true }).click();
   await button(settings, "连续滚动").click();
   await page.waitForSelector('.reader[data-reading-mode="scroll"]');
-  await button(settings, "收起排版设置").click();
+  await button(settings, "关闭").click();
   await page.keyboard.press("h");
   const visible = await textBox(page, "#target");
   await page.mouse.move(visible.x + visible.width / 2, visible.y + visible.height / 2);
@@ -512,8 +510,8 @@ try {
   await page.goto(base);
   await open(page);
   await openSettings(page);
-  await choice(styleSettings, "青绿").click();
-  await clear.click();
+  await radioLabel(choice(styleSettings, "青绿")).click();
+  await radioLabel(clear).click();
   await closeSettings(page, styleSettings);
   const plainNew = await sample(page, "#cross-middle");
   const start = await textBox(page, "#cross-start");
@@ -564,6 +562,7 @@ try {
 }
 
 async function assertActions(page, labels) {
+  await capsule(page).getByRole("toolbar", { name: "选区操作" }).waitFor();
   const actions = await capsule(page).getByRole("button").evaluateAll(buttons => buttons.map(item => {
     const { width, height, color, backgroundColor } = getComputedStyle(item);
     return {
