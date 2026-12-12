@@ -647,6 +647,24 @@ export function backupLocalData(browserState: BrowserState): Promise<boolean> {
   return invoke<boolean>("backup_local_data", { browserState });
 }
 
+export function backupFailureMessage(error: unknown): string {
+  switch (error instanceof Error ? error.message : error) {
+    case "missing-book-source":
+      return "备份失败：部分书籍缺少源文件。请重新导入对应版本的原书后重试。";
+    case "invalid-browser-state":
+      return "备份失败：阅读记录或设置未通过校验。请保留现有数据，检查最近修改的记录和设置。";
+    case "browser-storage-unavailable":
+      return "备份失败：无法读取本地阅读记录。请重新打开应用后重试。";
+    case "local-data-busy":
+      return "资料库正在使用中，请稍后重试备份。";
+    case "unsafe-local-data":
+    case "invalid-local-data-root":
+      return "备份失败：资料库目录或文件异常。请检查资料库位置和访问权限。";
+    default:
+      return "备份失败。请检查可用空间，在可写的文件夹中使用新文件名重试。";
+  }
+}
+
 export function prepareLocalDataRestore(
   previousBrowserState: BrowserState,
 ): Promise<PendingLocalDataRestore | null> {

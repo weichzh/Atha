@@ -386,7 +386,7 @@ impl MessageStore {
         } else {
             let text = validate_search_text(query)?;
             let source = "message_search
-                          JOIN message m ON lower(hex(m.id)) = message_search.message_id";
+                          JOIN message m ON m.id = unhex(message_search.message_id)";
             if text.chars().count() < 3 {
                 (
                     source,

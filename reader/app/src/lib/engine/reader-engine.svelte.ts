@@ -13,10 +13,11 @@ import { createSearch } from "../../../../web/search.mjs";
 import { annotationTextHash, createAnnotationStore } from "../../../../web/annotation-store.mjs";
 import formulaPlaceholderUrl from "../../assets/formula-placeholder.svg?no-inline";
 import type { ReadingMemoryTarget } from "../../library.ts";
-import type { ConversationView, RichTextInput, SourceAnchorInput, SourceSnapshotInput } from "../../messages.ts";
+import type { ConversationView, MessageSource, RichTextInput, SourceAnchorInput, SourceSnapshotInput } from "../../messages.ts";
 import bookReaderCssUrl from "../../styles/book-reader.css?url";
 import bookThemeCssUrl from "../../styles/book-theme.css?url";
 import { ANNOTATION_HIGHLIGHT_CSS } from "./annotation-highlight-style.ts";
+import { ReaderAnnotations } from "./reader-annotations.ts";
 import type PageTurnStage from "../components/PageTurnStage.svelte";
 import { copyAppText } from "../data/desktop-clipboard.ts";
 import { uiPrefs } from "../data/ui-prefs.svelte.ts";
@@ -366,6 +367,8 @@ export class ReaderEngine {
 
   private disposed = false;
   private cleanups: (() => void)[] = [];
+  private annotations?: ReaderAnnotations;
+  private messageRequest = 0;
   private activeSectionRanges: { rootId: string; range: Range }[] = [];
   private searchHighlightRange: Range | null = null;
   private activeRootHighlightId: string | null = null;
@@ -938,12 +941,10 @@ export class ReaderEngine {
       if (this.disposed) return;
 
       if (initialJump) {
-        const root = initialJump.editionId === this.contentVersion
-          ? this.roots.find((candidate) =>
-              candidate.id === initialJump.rootMessageId &&
-              candidate.conversationId === initialJump.conversationId)
-          : null;
-        this.initialJumpLocated = Boolean(root && await this.jumpToInitialSource(root, reader));
+        const root = this.annotations?.root(initialJump.rootMessageId);
+        this.initialJumpLocated = initialJump.editionId === this.contentVersion &&
+          root?.conversationId === initialJump.conversationId &&
+          await this.jumpToInitialSource(root.source, reader);
         if (this.disposed) return;
         if (this.initialJumpLocated) {
           preserveProgress = false;
@@ -985,9 +986,9 @@ export class ReaderEngine {
     for (const { rootId, range } of this.activeSectionRanges) {
       const rect = markedTextRectAt(range, x, y);
       if (!rect) continue;
-      const root = this.roots.find(({ id }) => id === rootId);
+      const root = this.annotations?.root(rootId);
       if (!root) continue;
-      this.selection = { text: root.sourceAnchor.selectedText, rect, range, existingRootId: root.id };
+      this.selection = { text: root.source.selectedText, rect, range, existingRootId: root.id };
       return true;
     }
     return false;
@@ -1060,16 +1061,25 @@ export class ReaderEngine {
 
   async refreshMessages() {
     if (this.disposed) return;
-    await this.messageStore.reload();
-    this.roots = [...this.messageStore.active()];
-    const client = getMessageClient();
-    const convs = await client.conversations(this.session.describe().contentVersion, null);
+    const request = ++this.messageRequest;
+    const book = this.session.describe();
+    const [roots, convs] = await Promise.all([
+      this.messageStore.reload(),
+      getMessageClient().conversations(book.contentVersion, null),
+    ]);
+    if (this.disposed || request !== this.messageRequest) return;
+    this.annotations = new ReaderAnnotations(book, this.locator, convs, roots);
+    this.roots = roots;
     this.conversations = convs;
     this.syncHighlights();
   }
 
-  private async jumpToInitialSource(root: RootNoteItem, reader: HTMLElement): Promise<boolean> {
-    const { canonicalLocator, selectedText } = root.sourceAnchor;
+  compareConversationPositions(left: ConversationView, right: ConversationView) {
+    return this.annotations?.compare(left, right) ?? 0;
+  }
+
+  private async jumpToInitialSource(source: MessageSource, reader: HTMLElement): Promise<boolean> {
+    const { canonicalLocator, selectedText } = source;
     let parsed: { start: { section: string; offset: number }; end?: { offset: number } };
     try {
       parsed = this.locator.parse(this.session.describe(), canonicalLocator);
@@ -1109,28 +1119,21 @@ export class ReaderEngine {
     const nextSectionRanges: { rootId: string; range: Range }[] = [];
     let sectionText: ReturnType<typeof collectTextSegments> | undefined;
 
-    for (const root of this.roots) {
-      try {
-        const { canonicalLocator, selectedText } = root.sourceAnchor;
-        const parsed = this.locator.inspect(canonicalLocator);
-        if (parsed.start.section !== currentSection) continue;
-        const range = resolveAnchorRange(
-          sectionText ??= collectTextSegments(this.content.book),
-          selectedText,
-          parsed.start.offset,
-          parsed.end?.offset ?? parsed.start.offset + selectedText.length,
-        );
-        if (!range) continue;
-        nextSectionRanges.push({ rootId: root.id, range });
-        if (root.id === this.activeRootHighlightId) {
-          activeRanges.push(range);
-        } else if (root.type === "note") {
-          noteRanges.push(range);
-        } else {
-          highlightRanges.push(range);
-        }
-      } catch {
-        // Skip invalid locators safely
+    for (const root of this.annotations?.inSection(currentSection) ?? []) {
+      const range = resolveAnchorRange(
+        sectionText ??= collectTextSegments(this.content.book),
+        root.source.selectedText,
+        root.start,
+        root.end,
+      );
+      if (!range) continue;
+      nextSectionRanges.push({ rootId: root.id, range });
+      if (root.id === this.activeRootHighlightId) {
+        activeRanges.push(range);
+      } else if (root.note) {
+        noteRanges.push(range);
+      } else {
+        highlightRanges.push(range);
       }
     }
 
@@ -1329,28 +1332,47 @@ export class ReaderEngine {
   }
 
   async reselectHighlight(rootId: string): Promise<boolean> {
-    const sel = this.selection;
-    if (!sel) return false;
-    const anchor = await this.buildAnchorFromRange(sel.range);
-    const result = await this.messageStore.replaceAnchor(rootId, anchor, sel.range);
-    if (result.ok) {
-      await this.refreshMessages();
-      this.clearSelection();
-      this.showToast("已更新原文选区与快照");
-      return true;
+    const root = this.annotations?.root(rootId);
+    if (!root) return false;
+    const draft = await this.captureSelectionDraft();
+    if (!draft) return false;
+    try {
+      await getMessageClient().reselect({
+        messageId: rootId,
+        expectedSourceId: root.source.id,
+        anchor: draft.anchor,
+        snapshot: draft.snapshot,
+      });
+    } catch {
+      return false;
     }
-    return false;
+    this.clearSelection();
+    try {
+      await this.refreshMessages();
+      this.showToast("已更新原文选区与快照");
+    } catch {
+      this.showToast("已更新，重新打开书籍可查看");
+    }
+    return true;
   }
 
   async deleteRootNote(rootId: string): Promise<boolean> {
-    const result = await this.messageStore.remove(rootId);
-    if (result.ok) {
-      await this.refreshMessages();
-      if (this.selection?.existingRootId === rootId) this.selection = null;
-      this.showToast("已删除标注与对话");
-      return true;
+    const root = this.annotations?.root(rootId);
+    if (!root) return false;
+    try {
+      await getMessageClient().remove(rootId, root.revisionId);
+    } catch {
+      this.showToast("删除失败，请刷新笔记后重试");
+      return false;
     }
-    return false;
+    if (this.selection?.existingRootId === rootId) this.selection = null;
+    try {
+      await this.refreshMessages();
+      this.showToast("已删除标注与对话");
+    } catch {
+      this.showToast("已删除，请重新打开书籍以刷新标注");
+    }
+    return true;
   }
 
   async jumpToLocator(canonicalLocator: string): Promise<boolean> {

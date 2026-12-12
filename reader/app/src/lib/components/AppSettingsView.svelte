@@ -3,7 +3,7 @@
   import type { FluentIconName } from "../icons/catalog.ts";
   import { onMount, tick } from "svelte";
   import type { DictionaryFontScale, LocalDictionary } from "../../dictionary.ts";
-  import type { AppTheme, StorageUsage } from "../../library.ts";
+  import { backupFailureMessage, type AppTheme, type StorageUsage } from "../../library.ts";
   import {
     dictionaryFontScales,
     exportFullLocalDataBackup,
@@ -40,6 +40,7 @@
   let fontScale = $state<DictionaryFontScale>(getDictionaryPreferences().fontScale);
   let readerDefaults = $state(getGlobalReaderDefaults());
   let typographyError = $state("");
+  let backupError = $state("");
   let usage = $state<StorageUsage | null>(null);
   let statusMessage = $state<string | null>(null);
   let restoreInputEl = $state<HTMLInputElement | null>(null);
@@ -271,8 +272,18 @@
   }
 
   async function handleBackup() {
-    const res = await exportFullLocalDataBackup();
-    notify(res.label);
+    if (applyingChange) return;
+    applyingChange = true;
+    statusMessage = null;
+    backupError = "";
+    try {
+      const res = await exportFullLocalDataBackup();
+      notify(res.label);
+    } catch (error) {
+      backupError = backupFailureMessage(error);
+    } finally {
+      applyingChange = false;
+    }
   }
 
   function handleRestoreTrigger() {
@@ -296,6 +307,7 @@
   async function executeRestore() {
     if (applyingChange) return;
     applyingChange = true;
+    backupError = "";
     try {
       const res = await restoreFullLocalDataBackup(pendingRestoreFile);
       notify(res.label);
@@ -646,11 +658,11 @@
               {/if}
 
               <div class="backup-actions">
-                <button type="button" class="accent-btn" onclick={handleBackup}>
+                <button type="button" class="accent-btn" disabled={applyingChange} onclick={handleBackup}>
                   <FluentIcon name="arrow-download" size={15} />
                   <span>导出 .atha-data 完整备份</span>
                 </button>
-                <button type="button" class="pill-btn" onclick={handleRestoreTrigger}>
+                <button type="button" class="pill-btn" disabled={applyingChange} onclick={handleRestoreTrigger}>
                   <FluentIcon name="arrow-upload" size={15} />
                   <span>从备份文件恢复</span>
                 </button>
@@ -662,6 +674,9 @@
                   onchange={handleFileChosen}
                 />
               </div>
+              {#if backupError}
+                <div class="backup-error" role="alert">{backupError}</div>
+              {/if}
             </div>
           </section>
         {/if}
@@ -901,7 +916,7 @@
     border-radius: var(--radius-md);
   }
 
-  .typography-status { color: var(--danger); font-size: 14px; }
+  .typography-status, .backup-error { color: var(--danger); font-size: 14px; }
   .typography-status:empty { position: absolute; }
   .action-surface.typography-actions {
     padding: 12px 2px 0;

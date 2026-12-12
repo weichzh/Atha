@@ -38,6 +38,7 @@ usage() {
     '  workspace      Native navigation, CSP, facing pages and reader chrome.' \
     '  themes         Day/night defaults, manual switching, and reopen in the reader.' \
     '  memory         Seeded reading memory, history and return to search results.' \
+    '  memory-scale   Return to a note outside the latest 1,000 roots and sort its chapter.' \
     '  source-return  Author an EPUB note and resolve its exact visible source.' \
     '  clipboard      Trusted Linux X11 selection copy in a private Xvfb session.' \
     '  highlights     Styled existing annotation, reopen, and same visible source.' \
@@ -83,7 +84,7 @@ select_scenario() {
 
 while (($#)); do
   case "$1" in
-    shelf|library|settings|dictionary|workspace|themes|memory|source-return|clipboard|highlights|translation|gestures|formula|association)
+    shelf|library|settings|dictionary|workspace|themes|memory|memory-scale|source-return|clipboard|highlights|translation|gestures|formula|association)
       select_scenario "$1"; shift ;;
     --shelf) select_scenario shelf; shift ;;
     --association-launch) select_scenario association; shift ;;
@@ -135,7 +136,7 @@ esac
 
 fixture_executables=(fb2_import)
 case "$scenario" in
-  memory|workspace) fixture_executables+=(message_reading) ;;
+  memory|memory-scale|workspace) fixture_executables+=(message_reading) ;;
   formula) fixture_executables+=(epub_import) ;;
   dictionary) fixture_executables+=(dictionary_unit dictionary_lookup) ;;
 esac
@@ -1337,11 +1338,15 @@ jq -e '.schema == 1 and (.sections | length) == 4 and (.resources | length) == 1
   "$public_manifest" >/dev/null || die 'public FB2 manifest shape is invalid'
 public_boundary_entry=$(jq -er '.sections[1].href' "$public_manifest") ||
   die 'public FB2 manifest has no boundary section'
-if [[ $scenario == memory || $scenario == workspace ]]; then
+if [[ $scenario == memory || $scenario == memory-scale || $scenario == workspace ]]; then
   memory_section=$(jq -er '.sections[2].id' "$public_manifest") ||
     die 'public FB2 manifest has no reading memory section'
   memory_picker=0
   if [[ $scenario == memory ]]; then memory_picker=1; fi
+  if [[ $scenario == memory-scale ]]; then
+    export ATHA_READING_MEMORY_GATE_BULK_SECTION
+    ATHA_READING_MEMORY_GATE_BULK_SECTION=$(jq -er '.sections[1].id' "$public_manifest")
+  fi
   ATHA_READING_MEMORY_GATE_ROOT=$library_root \
   ATHA_READING_MEMORY_GATE_EDITION=$public_id \
   ATHA_READING_MEMORY_GATE_SECTION=$memory_section \
@@ -1443,7 +1448,7 @@ case "$scenario" in
       verify_library_settings
     done
     verify_typography_reader_roundtrip
-    details='{"librarySettings":"pass","initialCommands":"pass","typographyReaderRoundtrip":"pass"}'
+    details='{"librarySettings":"pass","initialCommands":"pass","typographyReaderRoundtrip":"pass","backupFailure":"pass"}'
     ;;
   dictionary)
     verify_dictionary_gate
@@ -1471,6 +1476,11 @@ case "$scenario" in
       verify_reading_memory
     done
     details='{"readingMemory":"pass","sourceFilter":"pass","bookPicker":"pass","sameTitleEditionScope":"pass","history":"pass","returnToResults":"pass"}'
+    ;;
+  memory-scale)
+    set_window_size 1000 760
+    verify_large_reading_memory
+    details='{"roots":1001,"olderSource":"pass","visibleHighlight":"pass","positionSort":"pass"}'
     ;;
   source-return)
     verify_authoring_cycle

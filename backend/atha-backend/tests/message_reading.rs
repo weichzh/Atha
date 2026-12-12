@@ -128,13 +128,22 @@ fn set_anchor_for_edition(
     edition: &EditionInput,
     selected_text: &str,
 ) {
-    let end = 10 + selected_text.encode_utf16().count();
+    set_anchor_at(anchor, edition, selected_text, 10);
+}
+
+fn set_anchor_at(
+    anchor: &mut SourceAnchorInput,
+    edition: &EditionInput,
+    selected_text: &str,
+    start: usize,
+) {
+    let end = start + selected_text.encode_utf16().count();
     anchor.selected_text = selected_text.into();
     anchor.content_hash = text_hash(selected_text);
     anchor.canonical_locator = serde_json::json!({
         "schema": 1,
         "contentVersion": edition.content_version,
-        "start": { "section": anchor.section, "offset": 10 },
+        "start": { "section": anchor.section, "offset": start },
         "end": { "section": anchor.section, "offset": end }
     })
     .to_string();
@@ -1579,23 +1588,64 @@ fn seeds_reading_memory_gui_fixture() {
         .source_captures(&present.message_id)
         .expect("read present source");
     let mut current_anchor = anchor();
-    current_anchor.section = section;
-    set_anchor_for_edition(&mut current_anchor, &present_edition, "第二节正文");
-    current_anchor.canonical_locator = serde_json::json!({
-        "schema": 1,
-        "contentVersion": present_edition.content_version,
-        "start": { "section": current_anchor.section, "offset": 0 },
-        "end": { "section": current_anchor.section, "offset": 5 }
-    })
-    .to_string();
+    current_anchor.section = section.clone();
+    set_anchor_at(&mut current_anchor, &present_edition, "第二节正文", 0);
     store
         .reselect(ReselectDraft {
-            message_id: present.message_id,
+            message_id: present.message_id.clone(),
             expected_source_id: original[0].source.id.clone(),
             anchor: current_anchor,
             snapshot: snapshot_for("第二节正文"),
         })
         .expect("create historical source version");
+
+    if let Ok(bulk_section) = std::env::var("ATHA_READING_MEMORY_GATE_BULK_SECTION") {
+        let mut source = anchor();
+        source.section = section;
+        for (quote, offset) in [("节正文", 2), ("正文", 10)] {
+            set_anchor_at(&mut source, &present_edition, quote, offset);
+            store
+                .create_root(RootMessageDraft {
+                    edition: present_edition.clone(),
+                    anchor: source.clone(),
+                    snapshot: snapshot_for(quote),
+                    text: None,
+                })
+                .expect("create chapter highlight");
+        }
+        source.section = bulk_section;
+        set_anchor_at(&mut source, &present_edition, "正文重点", 0);
+        let timestamp = SystemTime::now()
+            .duration_since(SystemTime::UNIX_EPOCH)
+            .unwrap()
+            .as_millis() as i64;
+        store
+            .import_legacy_annotations(LegacyImport {
+                edition: present_edition.clone(),
+                source_key: "atha.reader.annotations.memory-scale.v1".into(),
+                record_hash: "33".repeat(32),
+                items: (0..998)
+                    .map(|i| LegacyAnnotationInput {
+                        id: format!("highlight-{i}"),
+                        anchor: source.clone(),
+                        note: None,
+                        created_at: timestamp,
+                        updated_at: timestamp,
+                        deleted_at: None,
+                    })
+                    .collect(),
+            })
+            .expect("import newer highlights");
+        let recent = store
+            .roots(&present_edition.content_version, None)
+            .expect("read bounded root list");
+        assert_eq!(recent.len(), 1000);
+        assert!(
+            recent
+                .iter()
+                .all(|root| root.message_id != present.message_id)
+        );
+    }
 
     let missing_edition = EditionInput {
         content_version: "33".repeat(32),

@@ -305,15 +305,8 @@
       }
       return true;
     });
-    return [...list].sort((a, b) => {
-      if (threadSort === "position") {
-        const sa = a.messages[0]?.source?.section ?? "";
-        const sb = b.messages[0]?.source?.section ?? "";
-        if (sa !== sb) return sa.localeCompare(sb);
-        const oa = a.messages[0]?.source?.canonicalLocator ?? "";
-        const ob = b.messages[0]?.source?.canonicalLocator ?? "";
-        return oa.localeCompare(ob);
-      }
+    if (threadSort === "position") return list.sort((a, b) => engine.compareConversationPositions(a, b));
+    return list.sort((a, b) => {
       const ua = a.messages.at(-1)?.updatedAt ?? 0;
       const ub = b.messages.at(-1)?.updatedAt ?? 0;
       return ub - ua;
@@ -564,7 +557,7 @@
   async function executeDeleteMessage() {
     if (!confirmDelete.message) return;
     if (confirmDelete.isRoot) {
-      await engine.deleteRootNote(confirmDelete.message.id);
+      if (!await engine.deleteRootNote(confirmDelete.message.id)) return;
       if (isCompact || !engine.roots.length) {
         onBackToList();
       } else if (engine.roots[0]) {

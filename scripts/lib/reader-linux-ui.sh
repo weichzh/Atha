@@ -395,6 +395,19 @@ return {usage: [...scope?.querySelectorAll(".legend-name") ?? []].map(el => el.t
     '.usage == ["藏书文件","离线词典","排版缓存","笔记与偏好"] and (.total | length > 0) and
       .actions == ["导出 .atha-data 完整备份","从备份文件恢复"] and (.overflow | not)' \
     'storage and backup entries did not match the current settings' >/dev/null
+  execute_sync '
+localStorage.setItem("atha.reader.progress.1111111111111111.v1", "{}");
+return true;' >/dev/null
+  webdriver_click_element '.backup-actions .accent-btn' || die 'could not request full backup'
+  wait_for_script '
+const scope = document.querySelector(".settings-detail");
+return {error: scope.querySelector("[role=alert]")?.textContent,
+  ready: scope.querySelectorAll(".backup-actions button:enabled").length,
+  overflow: document.documentElement.scrollWidth > innerWidth};' \
+    '(.error // "" | contains("备份失败") and contains("阅读记录")) and .ready == 2 and (.overflow | not)' \
+    'invalid reading data did not produce an actionable backup failure' >/dev/null
+  capture_public_ui settings-backup-failure
+  execute_sync 'localStorage.removeItem("atha.reader.progress.1111111111111111.v1"); return true;' >/dev/null
   nav_tab '书架'
   select_shelf_book '.shelf-catalog [data-shelf-open][title="Atha FB2 Gate"]'
   webdriver_click_element 'button[aria-label="退出选择"]' || die 'could not exit shelf selection'
@@ -532,6 +545,39 @@ verify_memory_source_filter() {
   click_label "$filters" '原文'
   wait_memory_filter_count '原文' 0
   click_label "$filters" '全部'
+}
+
+verify_large_reading_memory() {
+  local highlight point
+  nav_tab '记忆'
+  set_text_input '.memory-shell input[type=search]' '公共记忆中的可跳转笔记'
+  wait_memory_filter_count '全部' 1
+  open_memory_entry_by_note '公共记忆中的可跳转笔记'
+  webdriver_click_element '.entry-dialog .source-link' || die 'could not jump to the older source'
+  reader_ready
+  current_book_kind=public
+  wait_for_script '
+return {quote: document.querySelector(".pane-c .quote-jump > span")?.textContent,
+  chapter: document.querySelector(".running-chapter")?.textContent.trim()};' \
+    '.quote == "第二节正文"' 'older memory did not open its source conversation' >/dev/null
+  click_label '.scope-pills button' '本章'
+  click_label '.sort-pill' '排序：时间'
+  wait_for_script '
+return {quotes:[...document.querySelectorAll(".pane-c .quote-jump > span")].map(el => el.textContent)};' \
+    '.quotes == ["第二节正文", "节正文", "正文"]' 'chapter offsets were not ordered numerically' >/dev/null
+  capture_public_ui memory-chapter-position
+  webdriver_click_element '.pane-c button[aria-label="关闭笔记工作区"]' || die 'could not close seeded thread'
+  highlight=$(wait_for_script "$reader_highlight_script" "$visible_source_highlight" \
+    'older source was not highlighted on its rendered page' '[["atha-annotations"],"第二节正文"]')
+  capture_public_ui memory-older-highlight
+  point=$(jq -c '.rects[0] | {x:(.left + .width / 10), y:(.top + .height / 2)}' <<<"$highlight")
+  perform_pointer_action "$point" tap || die 'could not tap the older note'
+  webdriver_click_element '.selection-capsule button[aria-label="删除"]' || die 'older note did not offer deletion'
+  click_label '.confirm-dialog button' '确认删除'
+  wait_for_script "$reader_highlight_script" '.matches == 0' \
+    'deleted note was still highlighted' '[["atha-annotations"],"第二节正文"]' >/dev/null
+  wait_for_script "$reader_highlight_script" "$visible_source_highlight" \
+    'deleting the older note removed the overlapping highlight' '[["atha-highlights"],"节正文"]' >/dev/null
 }
 
 verify_reading_memory() {

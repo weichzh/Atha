@@ -40,7 +40,7 @@
 
 `MessageStore` 直接提供根消息、对话、搜索、关系、修订、历史捕获与资源查询，以及创建根消息、回复、修订、删除、重选、重锚、旧标注导入、自包含交换导出和完整备份 / 恢复。它是唯一 SQLite 实现，不存在 repository trait 或 UI 数据副本。
 
-`reading_memory_search` 直接复用 `message_search`，连接当前 `message_revision`、Conversation、Edition 与未删除根 Message 的当前 Anchor，返回只读 DTO。三字符以上使用精确短语 FTS，短查询使用 escaped `LIKE`；可选的 `filter`（`all`／`source`／`annotation`／`conversation`）、`sort`（`relevance`／`recent`）和 `editionId` 在 200 条上限前生效。省略 `editionId` 时仍跨 Edition 查询；指定时将 64 位十六进制内容身份解码为 SQLite 的 Edition 键，不比较书名和作者。Rust 现有入口保留原语义，可用 `reading_memory_search_scoped` 显式限定 Edition。筛选以当前修订和根消息身份为准，排除命中 Message 和根 Message 的墓碑。
+`reading_memory_search` 对非空查询先从 `message_search` 取匹配项，用 `unhex(message_search.message_id)` 按二进制主键关联 `message`；空查询从 `message` 读取。两者都连接当前 `message_revision`、Conversation、Edition 与未删除根 Message 的当前 Anchor，返回只读 DTO。三字符以上使用精确短语 FTS，短查询使用 escaped `LIKE`；可选的 `filter`（`all`／`source`／`annotation`／`conversation`）、`sort`（`relevance`／`recent`）和 `editionId` 在 200 条上限前生效。省略 `editionId` 时仍跨 Edition 查询；指定时将 64 位十六进制内容身份解码为 SQLite 的 Edition 键，不比较书名和作者。Rust 现有入口保留原语义，可用 `reading_memory_search_scoped` 显式限定 Edition。筛选以当前修订和根消息身份为准，排除命中 Message 和根 Message 的墓碑。
 
 `source` 只取当前根 Message 的一行，短查询和 FTS 都只匹配 `selected_text`。返回空的 `text`，保留根身份、Edition、Conversation 和当前 Locator；用同一根身份读取既有快照。不新增 schema、索引或权限。资料库路由的只读 SourceCapture / SnapshotResource command 仍复用同一资源验证边界。
 
@@ -60,6 +60,6 @@ Tauri 阅读消息 command 只暴露受限 DTO，并校验调用窗口仍位于�
 pwsh -NoProfile -File .\scripts\check-message-reading.ps1
 ```
 
-该检查覆盖正式迁移、重复打开、未来版本拒绝、外键、FTS5、数据库 / 已引用资产完整性、`Assets` junction 拒绝、symlink 读取 / 导出拒绝、事务回滚后的截断孤儿和临时文件恢复、并发修订、墓碑、重锚、资源、旧标注迁移、关系、书内与跨书搜索、自包含导出、WAL 完整备份、伪造 schema / 活动内容 / FTS `NULL` / 未知 Outbox / 迁移计数不一致拒绝、损坏 / busy 恢复回滚与历史呈现参数解析，并编译 Tauri 前端、维护路由和 command permission seam。跨书阅读记忆的当前组合入口是 `bash scripts/check-memory-center.sh`；Linux 真壳用 `mise run reader:verify -- memory --application "$app"`。
+该检查覆盖正式迁移、重复打开、未来版本拒绝、外键、FTS5、数据库 / 已引用资产完整性、`Assets` junction 拒绝、symlink 读取 / 导出拒绝、事务回滚后的截断孤儿和临时文件恢复、并发修订、墓碑、重锚、资源、旧标注迁移、关系、书内与跨书搜索、自包含导出、WAL 完整备份、伪造 schema / 活动内容 / FTS `NULL` / 未知 Outbox / 迁移计数不一致拒绝、损坏 / busy 恢复回滚与历史呈现参数解析，并编译 Tauri 前端、维护路由和 command permission seam。跨书阅读记忆的当前组合入口是 `bash scripts/check-memory-center.sh`；Linux 真壳用 `mise run reader:verify -- memory --application "$app"`；将场景换为 `memory-scale`，可验证同一版本 1,001 条根消息中最早一条的回跳、按位置排序、高亮和删除。
 
 应用级组合检查使用 `bash scripts/check-local-data.sh`；显式 `--private-fixtures fixtures/local` 只增加内容无输出的真实 MDict 往返。它覆盖 `.atha-data` 往返、损坏输入拒绝、prepared / publishing / committed 恢复、存储总计、owned root 越界拒绝、两级删除、MessageStore 回归、浏览器状态事务、Svelte build 和 Tauri command / permission seam。Linux 真壳管理界面另用 `mise run reader:verify -- settings --application "$app"`；这些本地证据不等同于 PCT-AL10 SAF 往返。
