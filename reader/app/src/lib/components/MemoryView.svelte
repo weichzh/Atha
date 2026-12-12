@@ -1,6 +1,12 @@
 <script lang="ts">
+  import Overlay from "./ui/Overlay.svelte";
+  import MaterialTextField from "./ui/TextField.svelte";
+  import MaterialCheckbox from "./ui/Checkbox.svelte";
+  import MaterialButton from "./ui/Button.svelte";
   import FluentIcon from "./ui/FluentIcon.svelte";
-  import { Dialog, DropdownMenu } from "bits-ui";
+  import AnchoredMenu from "./ui/AnchoredMenu.svelte";
+  import SelectField from "./ui/SelectField.svelte";
+  import { fluentMarkup } from "../icons/catalog.ts";
   import { onMount, tick, untrack } from "svelte";
   import { openFailureMessage, type LibraryBook, type ReadingMemoryJump } from "../../library.ts";
   import { isReadingMemoryRecentQuery, type ReadingMemoryFilter, type ReadingMemoryHit,
@@ -46,9 +52,9 @@
   const searchOpen = $derived(!selecting || selectionSearchOpen);
   const componentId = $props.id();
   const searchId = `${componentId}-search`;
-  let searchInput: HTMLInputElement;
+  let searchInput = $state<HTMLInputElement>()!;
   let searchToggle = $state<HTMLButtonElement>();
-  let selectionToggle: HTMLButtonElement;
+  let selectionToggle = $state<HTMLButtonElement>()!;
 
   let jumpError = $state("");
   let entryOpen = $state(false);
@@ -56,7 +62,7 @@
   let entryTitle = $state<HTMLElement | null>(null);
   let entryJumpError = $state("");
   let moreOpen = $state(false);
-  let moreTrigger = $state<HTMLButtonElement | null>(null);
+  let moreTrigger = $state<HTMLButtonElement>();
   let showingSnapshot = $state(false);
   let snapshotLoading = $state(false);
   let snapshotError = $state(false);
@@ -279,12 +285,6 @@
     activeHit = null;
   }
 
-  function dismissEntryLayer(event: Event) {
-    if (!showingSnapshot) return;
-    event.preventDefault();
-    void returnFromSnapshot();
-  }
-
   async function returnFromSnapshot() {
     resetSnapshot();
     await tick();
@@ -340,42 +340,30 @@
   <header class="memory-header">
     <h1 class="visually-hidden">记忆</h1>
     <div class="find-bar">
-      <div class="well-input search-pill" class:search-open={searchOpen} class:has-query={!recentQuery}>
+      <div class="search-pill" class:search-open={searchOpen} class:has-query={!recentQuery}>
         {#if selecting}
-          <button type="button" class="icon-btn search-toggle"
-            aria-label={searchOpen ? "收起搜索" : "展开搜索"}
-            aria-expanded={searchOpen} aria-controls={searchId}
-            title={searchOpen ? "收起搜索" : "展开搜索"}
-            bind:this={searchToggle} onclick={toggleSelectionSearch}>
+          <MaterialButton kind="icon" variant="standard" class="search-toggle" type="button" aria-label={searchOpen ? "收起搜索" : "展开搜索"} aria-expanded={searchOpen} aria-controls={searchId} title={searchOpen ? "收起搜索" : "展开搜索"} bind:button={searchToggle} onclick={toggleSelectionSearch}>
             {#if searchOpen}<FluentIcon name="chevron-left" size={18} />{:else}<FluentIcon name="search" size={17} />{/if}
-          </button>
-        {:else}
-          <span class="search-mark" aria-hidden="true"><FluentIcon name="search" size={16} /></span>
+          </MaterialButton>
         {/if}
         <div class="search-field" id={searchId} inert={!searchOpen}>
-          <input type="search" aria-label={filter === "source" ? "搜索原文" : "搜索笔记与回复"}
-            placeholder={filter === "source" ? "搜索原文…" : "搜索原文、笔记与回复…"}
-            value={query} bind:this={searchInput} oninput={(event) => handleSearchInput(event.currentTarget.value)} />
+          <MaterialTextField type="search" aria-label={filter === "source" ? "搜索原文" : "搜索笔记与回复"}
+            placeholder={filter === "source" ? "搜索原文…" : "搜索记忆…"}
+            value={query} bind:input={searchInput} oninput={(event) => handleSearchInput(event.currentTarget.value)} />
           {#if query}
-            <button type="button" class="icon-btn clear-search" aria-label="清空搜索"
-              onclick={() => { handleSearchInput(""); searchInput.focus({ preventScroll: true }); }}>
+            <MaterialButton kind="icon" variant="standard" class="clear-search" type="button" aria-label="清空搜索" onclick={() => { handleSearchInput(""); searchInput.focus({ preventScroll: true }); }}>
               <FluentIcon name="dismiss" size={14} />
-            </button>
+            </MaterialButton>
           {/if}
         </div>
       </div>
       <div class="bar-controls">
-        <button type="button" class="icon-btn view-toggle" data-view={compact ? "compact" : "detailed"}
-          aria-label={compact ? "切换到详细视图" : "切换到简约视图"}
-          title={compact ? "切换到详细视图" : "切换到简约视图"}
-          onclick={() => (compact = !compact)}>
+        <MaterialButton kind="icon" variant="standard" class="view-toggle" type="button" data-view={compact ? "compact" : "detailed"} aria-label={compact ? "切换到详细视图" : "切换到简约视图"} title={compact ? "切换到详细视图" : "切换到简约视图"} onclick={() => (compact = !compact)}>
           {#if compact}<FluentIcon name="list" size={17} />{:else}<FluentIcon name="layout-row-two" size={17} />{/if}
-        </button>
-        <button type="button" class="select-trigger" class:icon-btn={!selecting} class:accent-btn={selecting}
-          aria-label={selecting ? "退出选择" : "选择记忆"} title={selecting ? "完成选择" : "选择记忆"}
-          bind:this={selectionToggle} onclick={() => setSelecting(!selecting)}>
+        </MaterialButton>
+        <MaterialButton variant={selecting ? "filled" : "tonal"} class={["select-trigger"].filter(Boolean).join(" ")} type="button" aria-label={selecting ? "退出选择" : "选择记忆"} title={selecting ? "完成选择" : "选择记忆"} bind:button={selectionToggle} onclick={() => setSelecting(!selecting)}>
           {#if selecting}完成{:else}<FluentIcon name="checkmark-square" size={18} />{/if}
-        </button>
+        </MaterialButton>
       </div>
     </div>
 
@@ -383,40 +371,30 @@
       <div class="refine-filters">
         <div class="filters" role="group" aria-label="记忆筛选">
           {#each filters as [value, label] (value)}
-            <button type="button" aria-pressed={filter === value}
+            <MaterialButton variant={filter === value ? "tonal" : "text"} class="memory-filter" type="button" aria-pressed={filter === value}
               onclick={() => {
                 if (filter === value) return;
                 filter = value;
                 requestSearch();
-              }}>{label}</button>
+              }}>{label}</MaterialButton>
           {/each}
         </div>
         <MemoryBookPicker bind:open={bookPickerOpen} {books} currentBook={scopedBook} onConfirm={setBookScope} />
       </div>
-      <label class="sort-control" class:fixed-sort={!relevanceAvailable}>
-        <span>排序</span>
-        <select aria-label="记忆排序" value={sort} disabled={!relevanceAvailable}
-          onchange={(event) => {
-            const value = event.currentTarget.value as ReadingMemorySort;
-            searchSort = value;
-            requestSearch();
-          }}>
-          <option value="recent">最近</option>
-          <option value="relevance" disabled={!relevanceAvailable}>相关</option>
-        </select>
-        {#if relevanceAvailable}<FluentIcon name="chevron-down" size={14} />{/if}
-      </label>
+      <div class="sort-control">
+        <SelectField label="记忆排序" value={sort} disabled={!relevanceAvailable}
+          options={[{ value: "recent", label: "最近" }, { value: "relevance", label: "相关" }]}
+          select={(next) => { searchSort = next; requestSearch(); }} />
+      </div>
     </div>
     {#if selecting && !searchOpen}
       <div class="selection-scope">
-        <button type="button" class="pill-btn" title="选择当前结果" disabled={loading || loadError || copying || !hits.length}
-          onclick={() => {
+        <MaterialButton variant="tonal" type="button" title="选择当前结果" disabled={loading || loadError || copying || !hits.length} onclick={() => {
             selectedIds = new Set(allSelected ? [] : hits.map(hit => hit.messageId));
             copyStatus = "";
-          }}>{allSelected ? "取消全选" : "全选"}</button>
+          }}>{allSelected ? "取消全选" : "全选"}</MaterialButton>
         <span role="status" class="selection-count tabular">已选 {selectedHits.length} 条</span>
-        <button type="button" class="pill-btn copy-btn" onclick={copySelected}
-          disabled={loading || loadError || copying || !selectedHits.length}>复制所选</button>
+        <MaterialButton variant="tonal" class="copy-btn" type="button" onclick={copySelected} disabled={loading || loadError || copying || !selectedHits.length}>复制所选</MaterialButton>
       </div>
     {/if}
     {#if scopedBook}
@@ -437,7 +415,7 @@
     {#if loadError}
       <div class="empty-memory">
         <p role="status">暂时无法读取记忆。</p>
-        <button type="button" class="pill-btn" onclick={reload}>重试</button>
+        <MaterialButton variant="tonal" type="button" onclick={reload}>重试</MaterialButton>
       </div>
     {:else if loading && result?.key !== requestKey}
       <div class="empty-memory">正在读取记忆…</div>
@@ -471,15 +449,13 @@
           {/snippet}
           <article class="hit-row" class:chosen={selecting && selectedIds.has(hit.messageId)} data-message-id={hit.messageId}>
             {#if selecting}
-              <label class="hit-entry hit-choice">
-                <span class="hit-select app-field-focus">
-                  <input type="checkbox" checked={selectedIds.has(hit.messageId)}
-                    aria-label={`选择 ${hit.title}：${snippet}`}
-                    disabled={loading || copying} onchange={() => toggleHit(hit.messageId)} />
-                  <span class="hit-check" aria-hidden="true"><FluentIcon name="checkmark" size={14} /></span>
-                </span>
-                <span class="hit-copy">{@render summary()}</span>
-              </label>
+              {@const checkId = `${componentId}-hit-${hit.messageId}`}
+              <div class="hit-entry hit-choice">
+                <MaterialCheckbox id={checkId} checked={selectedIds.has(hit.messageId)}
+                  label={`选择 ${hit.title}：${snippet}`} disabled={loading || copying}
+                  change={() => toggleHit(hit.messageId)} />
+                <label class="hit-copy" for={checkId}>{@render summary()}</label>
+              </div>
             {:else}
               <button type="button" class="hit-entry hit-open" aria-haspopup="dialog"
                 aria-label={`查看记忆：${hit.title}，${snippet}`}
@@ -495,55 +471,40 @@
   </section>
 </main>
 
-<Dialog.Root bind:open={entryOpen} onOpenChange={(open) => { if (!open) closeEntry(); }}>
-  <Dialog.Portal>
-    <Dialog.Overlay class="atha-dialog-overlay" />
-    <Dialog.Content class={`atha-dialog-content entry-dialog${showingSnapshot ? " snapshot-dialog" : ""}`}
-      onOpenAutoFocus={(event) => {
-        event.preventDefault();
-        entryTitle?.focus({ preventScroll: true });
-      }}
-      onCloseAutoFocus={(event) => {
-        event.preventDefault();
-        if (!entryOpen && active) entryTrigger?.focus({ preventScroll: true });
-      }}
-      onEscapeKeydown={dismissEntryLayer}
-      onInteractOutside={dismissEntryLayer}>
+<Overlay bind:open={entryOpen} label={showingSnapshot ? "原文历史快照" : activeHit?.title ?? "记忆详情"}
+  size="large" initialFocus={() => entryTitle}
+  canDismiss={() => { if (!showingSnapshot) return true; void returnFromSnapshot(); return false; }}
+  closed={() => { closeEntry(); if (active) entryTrigger?.focus({ preventScroll: true }); }}>
       {#if activeHit}
         {@const hit = activeHit}
         <div class="entry-head">
           {#if showingSnapshot}
-            <button type="button" class="icon-btn" aria-label="返回条目详情" onclick={returnFromSnapshot}>
+            <MaterialButton kind="icon" variant="standard" type="button" aria-label="返回条目详情" onclick={returnFromSnapshot}>
               <FluentIcon name="chevron-left" size={20} />
-            </button>
+            </MaterialButton>
           {/if}
           <div class="entry-identity">
-            <Dialog.Title class="entry-title" tabindex={-1} bind:ref={entryTitle}>
+            <!-- svelte-ignore a11y_no_noninteractive_tabindex (focus the title on opening without adding a tab stop) -->
+            <h2 class="entry-title" tabindex={-1} bind:this={entryTitle}>
               {showingSnapshot ? "原文历史快照" : hit.title}
-            </Dialog.Title>
+            </h2>
             {#if showingSnapshot}
-              <Dialog.Description class="entry-meta">{hit.title}</Dialog.Description>
+              <p class="entry-meta">{hit.title}</p>
             {:else}
-              <Dialog.Description class="entry-meta">
+              <p class="entry-meta">
                 {#if hit.authors.length}<span>{hit.authors.join(" · ")}</span>{/if}
                 <time class="tabular" datetime={new Date(hit.updatedAt).toJSON() ?? undefined}>{formatTimestamp(hit.updatedAt)}</time>
-              </Dialog.Description>
+              </p>
             {/if}
           </div>
           {#if !showingSnapshot}
-            <DropdownMenu.Root bind:open={moreOpen}>
-              <DropdownMenu.Trigger class="icon-btn" aria-label="更多操作" bind:ref={moreTrigger}>
-                <FluentIcon name="more-horizontal" size={20} />
-              </DropdownMenu.Trigger>
-              <DropdownMenu.Content class="entry-menu" align="end" sideOffset={6} collisionPadding={8}
-                onCloseAutoFocus={(event) => { if (showingSnapshot) event.preventDefault(); }}>
-                <DropdownMenu.Item class="entry-menu-item" onSelect={() => void openSnapshot(hit)}>
-                  <FluentIcon name="history" size={16} />
-                  历史快照
-                </DropdownMenu.Item>
-              </DropdownMenu.Content>
-            </DropdownMenu.Root>
-            <Dialog.Close class="icon-btn" aria-label="关闭条目详情"><FluentIcon name="dismiss" size={20} /></Dialog.Close>
+            <MaterialButton kind="icon" aria-label="更多操作" bind:button={moreTrigger}>
+              <FluentIcon name="more-horizontal" size={20} />
+            </MaterialButton>
+            <AnchoredMenu anchor={moreTrigger} label="更多操作" bind:open={moreOpen}
+              items={[{ id: "snapshot", text: "历史快照", icon: fluentMarkup("history") }]}
+              select={() => void openSnapshot(hit)} />
+            <MaterialButton kind="icon" aria-label="关闭条目详情" onclick={closeEntry}><FluentIcon name="dismiss" size={20} /></MaterialButton>
           {/if}
         </div>
 
@@ -577,7 +538,7 @@
             {:else if snapshotError}
               <div class="snapshot-empty">
                 <p role="status">无法读取历史快照。</p>
-                <button type="button" class="pill-btn" onclick={() => void openSnapshot(hit)}>重试</button>
+                <MaterialButton variant="tonal" type="button" onclick={() => void openSnapshot(hit)}>重试</MaterialButton>
               </div>
             {:else if activeCaptures.length === 0}
               <div class="snapshot-empty">
@@ -602,13 +563,11 @@
           </div>
         {/key}
       {/if}
-    </Dialog.Content>
-  </Dialog.Portal>
-</Dialog.Root>
+</Overlay>
 
 <style>
   .memory-shell {
-    padding: 36px 40px 96px 248px;
+    padding: 36px 40px 96px;
     max-width: 1480px;
     margin: 0 auto;
     min-height: 100vh;
@@ -644,61 +603,30 @@
   }
 
   .bar-controls { margin-inline-start: auto; }
-  .find-bar, .refine-bar { min-height: 44px; }
+  .find-bar { min-height: 56px; }
+  .refine-bar { min-height: 44px; }
 
-  .view-toggle, .select-trigger, .selection-scope button {
-    min-width: 44px;
-    min-height: 44px;
-  }
 
-  .view-toggle, .select-trigger.icon-btn { background: var(--bg-well); }
-  .view-toggle:hover, .select-trigger.icon-btn:hover { background: var(--bg-well-hover); }
-  .select-trigger, .selection-scope button { padding-inline: 8px; }
 
   .search-pill {
     flex: 0 0 44px;
     min-width: 0;
     display: flex;
     align-items: center;
-    height: 44px;
+    min-height: 44px;
   }
 
   .search-pill.search-open { flex-grow: 1; }
-  .search-pill:focus-within { background: var(--bg-well-hover); box-shadow: none; }
-
-  .search-mark, .search-toggle, .clear-search {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    flex: 0 0 44px;
-    height: 44px;
-    color: var(--ink-secondary);
-  }
-
-  .search-pill.has-query:not(.search-open) .search-toggle {
-    border-radius: var(--radius-pill);
-    background: var(--accent-soft);
-    color: var(--accent);
-  }
+  .search-field[inert] { display: none; }
 
   .search-field {
     flex: 1;
     display: flex;
     align-items: center;
     min-width: 0;
-    overflow: hidden;
   }
 
-  .search-field input {
-    flex: 1;
-    min-width: 0;
-    height: 44px;
-    padding: 0 8px 0 0;
-    font-size: 14px;
-  }
 
-  .search-field input::placeholder { color: var(--ink-muted); }
-  .search-field input::-webkit-search-cancel-button { appearance: none; }
 
   @media (prefers-reduced-motion: no-preference) {
     .search-pill { transition: flex-grow 180ms var(--ease-smooth), background-color 180ms var(--ease-smooth); }
@@ -714,11 +642,7 @@
     font-size: 13px;
   }
 
-  .copy-btn {
-    background: var(--accent-soft);
-    color: var(--accent);
-  }
-  .copy-btn:hover:not(:disabled) { background: var(--accent-soft-hover); }
+
 
   .refine-bar { flex-wrap: wrap; }
   .refine-filters, .filters { gap: 4px; }
@@ -741,57 +665,18 @@
     .filters { gap: 0; }
   }
 
-  .filters button, .sort-control select {
-    min-height: 44px;
-    font-size: 14px;
-    font-weight: 500;
-  }
-
-  .filters button {
-    min-width: 44px;
+  .filters :global(.memory-filter) {
+    min-inline-size: 44px;
+    min-block-size: 44px;
     padding-inline: 6px;
-    border-radius: var(--radius-xs);
-    color: var(--ink-secondary);
-    white-space: nowrap;
   }
 
-  .filters button:hover { color: var(--ink-primary); }
-  .filters button[aria-pressed="true"] { color: var(--accent); font-weight: 700; }
-  .filters button:focus-visible:not(:active) {
-    --control-focus-fill: var(--focus-cue);
-    color: var(--focus-cue-ink) !important;
-  }
+  .sort-control { margin-inline-start: auto; inline-size: 76px; min-inline-size: 0; }
+  .sort-control :global(.mtrl-text-field__input) { padding-inline: 8px 28px; }
+  .sort-control :global(.mtrl-text-field__trailing-icon) { inset-inline-end: 4px; }
 
-  .sort-control {
-    position: relative;
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    margin-inline-start: auto;
-    white-space: nowrap;
-  }
-
-  .sort-control select {
-    appearance: none;
-    min-width: 56px;
-    padding-inline: 8px 20px;
-    border-radius: var(--radius-xs);
-    color: var(--ink-primary);
-    background: var(--bg-well);
-    cursor: pointer;
-  }
-  .sort-control select:hover:not(:disabled) { background: var(--bg-well-hover); }
-  .sort-control.fixed-sort select {
-    padding-inline: 8px;
-    color: var(--ink-secondary);
-    background: transparent;
-    cursor: default;
-    opacity: 1;
-  }
-  .sort-control :global(svg) {
-    pointer-events: none;
-    position: absolute;
-    inset-inline-end: 4px;
+  @media (max-width: 420px) {
+    .refine-bar, .refine-filters { gap: 0; }
   }
 
   .copy-feedback {
@@ -850,7 +735,7 @@
 
   .hit-entry:hover { background-color: var(--bg-well-hover); }
   .hit-row.chosen .hit-entry:hover { background-color: var(--accent-soft-hover); }
-  .hit-choice:has(input:disabled) { cursor: default; }
+  .hit-choice:has(:global(input:disabled)) { cursor: default; }
 
   .hit-copy {
     flex: 1;
@@ -884,34 +769,6 @@
     display: flex;
     align-items: center;
     gap: 10px;
-  }
-
-  .hit-select {
-    display: grid;
-    place-items: center;
-    flex: 0 0 44px;
-    min-height: 44px;
-    margin: -4px -4px -4px -8px;
-    cursor: inherit;
-  }
-  .hit-select { position: relative; border-radius: var(--radius-sm); }
-  .hit-select input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: inherit; }
-  .hit-check {
-    display: grid;
-    place-items: center;
-    width: 20px;
-    height: 20px;
-    border-radius: 50%;
-    background: var(--ink-secondary);
-    color: var(--bg-surface);
-    pointer-events: none;
-  }
-  .hit-check :global(svg) { visibility: hidden; }
-  input:checked + .hit-check { background: var(--accent); color: var(--accent-ink); }
-  input:checked + .hit-check :global(svg) { visibility: visible; }
-  @media (forced-colors: active) {
-    .hit-check { forced-color-adjust: none; background: GrayText; }
-    input:checked + .hit-check { background: ButtonText; color: ButtonFace; }
   }
 
   .hit-book {
@@ -1002,21 +859,6 @@
     gap: 10px;
   }
 
-  :global(.atha-dialog-content.entry-dialog) {
-    display: flex;
-    flex-direction: column;
-    inset: 0;
-    margin: auto;
-    width: min(calc(100% - 48px), 640px);
-    height: fit-content;
-    max-height: calc(100% - var(--app-safe-area-top) - var(--app-safe-area-bottom) - 48px);
-    transform: none;
-    overflow: visible;
-    padding: 0;
-    background: var(--bg-surface);
-    backdrop-filter: none;
-    -webkit-backdrop-filter: none;
-  }
 
   .entry-head {
     display: flex;
@@ -1025,7 +867,7 @@
     padding: 18px 14px 10px 22px;
   }
 
-  .entry-head :global(.icon-btn) {
+  .entry-head :global(.mtrl-icon-button) {
     flex: 0 0 44px;
     min-height: 44px;
   }
@@ -1051,27 +893,6 @@
     color: var(--ink-secondary);
     font-size: 13px;
   }
-
-  .entry-head :global(.entry-menu) {
-    z-index: 1;
-    padding: 4px;
-    background: var(--bg-surface);
-    border-radius: var(--radius-sm);
-    box-shadow: var(--shadow-popover);
-  }
-
-  .entry-head :global(.entry-menu-item) {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    min-height: 44px;
-    padding-inline: 12px;
-    border-radius: var(--radius-xs);
-    outline: none;
-    cursor: pointer;
-  }
-
-  .entry-head :global(.entry-menu-item[data-highlighted]) { background-color: var(--focus-fill); }
 
   .entry-body {
     display: flex;
@@ -1129,15 +950,6 @@
       padding: 12px 14px;
     }
 
-    :global(.atha-dialog-content.entry-dialog) {
-      inset: auto 0 0;
-      margin: 0;
-      width: 100%;
-      max-height: calc(100% - var(--app-safe-area-top) - 24px);
-      padding-bottom: var(--app-safe-area-bottom);
-      border-end-start-radius: 0;
-      border-end-end-radius: 0;
-    }
 
     .entry-head { padding: 16px 10px 8px 16px; }
     .entry-body { padding: 10px 16px 20px; }

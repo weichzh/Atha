@@ -1,9 +1,16 @@
 <script lang="ts">
+  import Overlay from "./ui/Overlay.svelte";
+  import TabStrip from "./ui/TabStrip.svelte";
+  import { tabIdFor, tabPanelIdFor } from "material/components/tabs";
+  import MaterialTextField from "./ui/TextField.svelte";
+  import MaterialButton from "./ui/Button.svelte";
   import FluentIcon from "./ui/FluentIcon.svelte";
-  import { Dialog, DropdownMenu, Popover, Select } from "bits-ui";
+  import AnchoredMenu from "./ui/AnchoredMenu.svelte";
+  import SelectField from "./ui/SelectField.svelte";
+  import { fluentMarkup } from "../icons/catalog.ts";
   import { tick } from "svelte";
   import { MediaQuery } from "svelte/reactivity";
-  import { fade, fly, scale } from "svelte/transition";
+  import { fly } from "svelte/transition";
   import { cubicOut } from "svelte/easing";
   import type {
     ConversationView,
@@ -14,13 +21,13 @@
     SourceCaptureView,
   } from "../../messages.ts";
   import { renderSafeMessageHtml } from "../data/message-doc.ts";
-  import { registerBackHandler } from "../data/back-stack.ts";
   import { readerWorkspaceLayout } from "../data/reader-layout.ts";
   import { getMessageClient } from "../data/message-adapter.ts";
   import type { ReaderEngine } from "../engine/reader-engine.svelte.ts";
   import type { ComposerSubmitPayload, RootNoteItem } from "../types.ts";
   import ConfirmDialog from "./ConfirmDialog.svelte";
   import MessageActionMenu from "./MessageActionMenu.svelte";
+  import QuoteAction from "./QuoteAction.svelte";
   import MessageComposer from "./MessageComposer.svelte";
   import SnapshotPreview from "./SnapshotPreview.svelte";
 
@@ -76,7 +83,14 @@
   let openingHit = $state<string>();
   let openRequest = 0;
   let focusedHit = $state<NotesHit>();
-  let threadScope = $state<"current" | "chapter" | "book">("current");
+  const scopeOptions = [
+    { value: "current", label: "当前" },
+    { value: "chapter", label: "本章" },
+    { value: "book", label: "本书" },
+  ] as const;
+  let threadScope = $state<(typeof scopeOptions)[number]["value"]>("current");
+  const componentId = $props.id();
+  const threadScopeId = `${componentId}-scope`;
   let threadSort = $state<"time" | "position">("time");
 
   let paneBEl = $state<HTMLElement | null>(null);
@@ -94,9 +108,8 @@
 
   // Action menu state
   let activeMenu = $state<{ message: MessageView; anchor: HTMLElement; rootId: string } | null>(null);
-  const quoteActionsId = $props.id();
-  const quoteMenuTriggerId = (rootId: string) => `${quoteActionsId}-source-${rootId}`;
-  let quoteMenuRootId = $state<string | null>(null);
+  const quoteMenuTriggerId = (rootId: string) => `${componentId}-source-${rootId}`;
+  let exportAnchor = $state<HTMLButtonElement>();
 
   // Modals: Snapshot, Revisions, Confirm Delete
   let snapshotOpen = $state(false);
@@ -128,16 +141,6 @@
   // Keep the live editor and its draft in the same thread while reading the source.
   const showPaneC = $derived(mode === "thread" || viewingSource);
 
-  $effect(() => {
-    if (!snapshotOpen && !quoteMenuRootId) return;
-    return registerBackHandler((source) => {
-      if (source === "escape") return false; // Bits UI handles Escape on the topmost layer.
-      if (snapshotOpen) snapshotOpen = false;
-      else if (quoteMenuRootId) quoteMenuRootId = null;
-      else return false;
-      return true;
-    });
-  });
 
   // A conversation changes the list's slot. Move it visually without resizing
   // the reading frame every animation tick, including after the thread's outro.
@@ -246,9 +249,6 @@
     return items;
   });
 
-  const selectedChapterLabel = $derived(
-    chapterFilter === allChapters ? "全部章节" : chapterLabel(chapterFilter),
-  );
 
   function chapterLabel(section: string): string {
     return chapterOptions.find((o) => o.value === section)?.label ??
@@ -620,7 +620,7 @@
     {#if showPaneB}
       <aside
         class="pane-b"
-        class:glass-popover={isCompact}
+        class:overlay-surface={isCompact}
         bind:this={listEl}
         aria-label="笔记列表"
         transition:fly={{ x: isCompact ? 0 : 14, y: isCompact ? 20 : 0, duration: reducedMotion.current ? 0 : 220, easing: cubicOut }}
@@ -633,43 +633,27 @@
             {/if}
           </div>
           <div class="pane-actions">
-            <Popover.Root>
-              <Popover.Trigger class="icon-btn" aria-label="导出笔记">
-                <FluentIcon name="arrow-download" size={16} />
-              </Popover.Trigger>
-              <Popover.Portal>
-                <Popover.Content sideOffset={8} align="end" class="glass-popover export-popover">
-                  <button type="button" class="menu-item" onclick={() => handleExport(null)}>
-                    <FluentIcon name="arrow-download" size={14} />
-                    <span>导出全书笔记</span>
-                  </button>
-                  {#if activeConversation}
-                    <button
-                      type="button"
-                      class="menu-item"
-                      onclick={() => handleExport(activeConversation.id)}
-                    >
-                      <FluentIcon name="comment" size={14} />
-                      <span>导出当前对话</span>
-                    </button>
-                  {/if}
-                </Popover.Content>
-              </Popover.Portal>
-            </Popover.Root>
-            <button type="button" class="icon-btn" aria-label="关闭笔记工作区" onclick={onClose}>
+            <MaterialButton kind="icon" aria-label="导出笔记" bind:button={exportAnchor}>
+              <FluentIcon name="arrow-download" size={19} />
+            </MaterialButton>
+            <AnchoredMenu anchor={exportAnchor} label="导出笔记"
+              items={[{ id: "all", text: "导出全书笔记", icon: fluentMarkup("arrow-download") },
+                ...(activeConversation ? [{ id: activeConversation.id, text: "导出当前对话", icon: fluentMarkup("comment") }] : [])]}
+              select={(id) => handleExport(id === "all" ? null : id)} />
+            <MaterialButton kind="icon" variant="standard" type="button" aria-label="关闭笔记工作区" onclick={onClose}>
               <FluentIcon name="dismiss" size={17} />
-            </button>
+            </MaterialButton>
           </div>
         </div>
 
         <div class="pane-b-controls">
-          <div class="well-input pane-search">
-            <FluentIcon name="search" size={14} class="search-icon" />
-            <input
+          <div class="pane-search">
+            <MaterialTextField
               type="search"
+              leadingIcon={fluentMarkup("search")}
               aria-label="搜索笔记"
               placeholder="搜笔记、回复和原文"
-              bind:this={searchInputEl}
+              bind:input={searchInputEl}
               value={notesInput}
               oninput={(event) => {
                 notesInput = event.currentTarget.value;
@@ -684,16 +668,14 @@
               onkeydown={handleSearchKeys}
             />
             {#if notesInput}
-              <button type="button" class="clear-search" aria-label="清空搜索" onclick={clearSearch}>
+              <MaterialButton kind="icon" variant="standard" class="clear-search" type="button" aria-label="清空搜索" onclick={clearSearch}>
                 <FluentIcon name="dismiss" size={15} />
-              </button>
+              </MaterialButton>
             {/if}
           </div>
 
-          <Select.Root
-            type="single"
-            value={chapterFilter}
-            onValueChange={(v) => {
+          <SelectField label="按章节筛选" value={chapterFilter} options={chapterOptions}
+            select={(v) => {
               if (!v || v === chapterFilter) return;
               if (paneBEl) paneBEl.scrollTop = 0;
               if (!searchTerm) savedListScrollTop = 0;
@@ -701,30 +683,7 @@
               searchReturn = undefined;
               searchScroll = undefined;
               searchNotice = undefined;
-            }}
-            items={chapterOptions}
-          >
-            <Select.Trigger class="pill-btn chapter-select-trigger" aria-label="按章节筛选">
-              <span>{selectedChapterLabel}</span>
-              <FluentIcon name="chevron-down" size={14} />
-            </Select.Trigger>
-            <Select.Portal>
-              <Select.Content sideOffset={6} class="glass-popover notes-chapter-menu">
-                <Select.Viewport>
-                  {#each chapterOptions as opt (opt.value)}
-                    <Select.Item value={opt.value} label={opt.label} class="select-item">
-                      {#snippet children({ selected })}
-                        <span>{opt.label}</span>
-                        {#if selected}
-                          <FluentIcon name="checkmark" size={14} />
-                        {/if}
-                      {/snippet}
-                    </Select.Item>
-                  {/each}
-                </Select.Viewport>
-              </Select.Content>
-            </Select.Portal>
-          </Select.Root>
+            }} />
         </div>
 
         <div
@@ -746,9 +705,9 @@
             {:else if !result.hits}
               <div class="pane-empty">
                 <p role="status">暂时无法搜索笔记。</p>
-                <button class="pill-btn" type="button" onclick={() => { response = undefined; retrySearch += 1; }}>
+                <MaterialButton variant="tonal" type="button" onclick={() => { response = undefined; retrySearch += 1; }}>
                   重试
-                </button>
+                </MaterialButton>
               </div>
             {:else if result.hits.length === 0}
               <div class="pane-empty" role="status">
@@ -762,15 +721,18 @@
               {#each result.hits as hit (hitKey(hit))}
                 {@const excerpt = matchExcerpt(hit, searchTerm)}
                 {@const label = chapterLabel(hit.section)}
-                <button
+                <MaterialButton
                   type="button"
                   class="search-result"
+                  variant={mode === "thread" && focusedHit && hitKey(focusedHit) === hitKey(hit) &&
+                    focusedHit.target.versionId === hit.target.versionId ? "tonal" : "text"}
                   data-result-key={hitKey(hit)}
                   aria-current={mode === "thread" && focusedHit && hitKey(focusedHit) === hitKey(hit) &&
                     focusedHit.target.versionId === hit.target.versionId ? "true" : undefined}
                   aria-busy={openingHit === hitKey(hit)}
                   onclick={() => void openSearchHit(hit)}
                 >
+                  <span class="result-copy">
                   <span class="result-meta">
                     <span>{hit.target.kind === "source" ? "原文" : hit.messageId === hit.target.rootMessageId ? "笔记" : "回复"}</span>
                     <span class="result-chapter" title={label}>{label}</span>
@@ -785,7 +747,8 @@
                   <span class="result-excerpt">
                     {excerpt.before}{#if excerpt.match}<mark>{excerpt.match}</mark>{/if}{excerpt.after}
                   </span>
-                </button>
+                  </span>
+                </MaterialButton>
               {/each}
             {/if}
           {:else if filteredRoots.length === 0}
@@ -826,81 +789,66 @@
       <section
         id="message-conversation"
         class="pane-c"
-        class:glass-popover={isCompact}
+        class:overlay-surface={isCompact}
         aria-label="当前消息线程"
         transition:fly={{ x: isCompact ? 0 : 18, y: isCompact ? 20 : 0, duration: reducedMotion.current ? 0 : 240, easing: cubicOut }}
       >
         <div class="pane-head">
           <div class="pane-title-group">
-            <button
-              type="button"
-              class="icon-btn"
-              aria-label={isCompact ? "返回笔记列表" : "收起对话线程"}
-              onclick={handleBackToB}
+            <MaterialButton kind="icon" variant="standard" type="button" aria-label={isCompact ? "返回笔记列表" : "收起对话线程"} onclick={handleBackToB}
             >
               <FluentIcon name="arrow-left" size={17} />
-            </button>
+            </MaterialButton>
             <h2>对话</h2>
           </div>
 
           <div class="pane-actions">
             {#if isWideLandscape}
-              <button
-                type="button"
-                class="pill-btn focus-toggle"
-                class:active={focusThread}
-                aria-pressed={focusThread}
-                onclick={onToggleFocusThread}
+              <MaterialButton variant="tonal" class="focus-toggle" type="button" aria-pressed={focusThread} onclick={onToggleFocusThread}
               >
                 <FluentIcon name="layout-column-two" size={14} />
                 <span>{focusThread ? "退出专注" : "专注对话"}</span>
-              </button>
+              </MaterialButton>
             {/if}
-            <button type="button" class="icon-btn" aria-label="关闭笔记工作区" onclick={onClose}>
+            <MaterialButton kind="icon" variant="standard" type="button" aria-label="关闭笔记工作区" onclick={onClose}>
               <FluentIcon name="dismiss" size={17} />
-            </button>
+            </MaterialButton>
           </div>
         </div>
 
         {#if !pendingDraft}
           <div class="scope-bar">
-            <div class="scope-pills" role="tablist" aria-label="对话范围">
-              {#each [
-                { value: "current", label: "当前" },
-                { value: "chapter", label: "本章" },
-                { value: "book", label: "本书" },
-              ] as opt (opt.value)}
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={threadScope === opt.value}
-                  class="scope-pill"
-                  class:active={threadScope === opt.value}
-                  onclick={() => (threadScope = opt.value as typeof threadScope)}
-                >
-                  {opt.label}
-                </button>
-              {/each}
+            <div class="scope-tabs">
+              <TabStrip label="对话范围" groupId={threadScopeId} value={threadScope} options={scopeOptions}
+                select={(value) => (threadScope = value)} />
             </div>
 
             {#if threadScope !== "current"}
-              <button
-                type="button"
-                class="sort-pill"
-                onclick={() => (threadSort = threadSort === "time" ? "position" : "time")}
+              <MaterialButton variant="text" class="sort-pill" type="button" onclick={() => (threadSort = threadSort === "time" ? "position" : "time")}
               >
                 排序：{threadSort === "time" ? "时间" : "位置"}
-              </button>
+              </MaterialButton>
             {/if}
           </div>
         {/if}
 
-        <div class="thread-scroll" bind:this={threadScrollEl}>
+        {#if !pendingDraft}
+          {#each scopeOptions as { value } (value)}
+            {#if value !== threadScope}
+              <div role="tabpanel" id={tabPanelIdFor(threadScopeId, value)}
+                aria-labelledby={tabIdFor(threadScopeId, value)} hidden></div>
+            {/if}
+          {/each}
+        {/if}
+        <div class="thread-scroll" bind:this={threadScrollEl}
+          role={pendingDraft ? undefined : "tabpanel"}
+          id={pendingDraft ? undefined : tabPanelIdFor(threadScopeId, threadScope)}
+          aria-labelledby={pendingDraft ? undefined : tabIdFor(threadScopeId, threadScope)}>
           {#if pendingDraft}
             <div class="editorial-quote-box">
               <div class="quote-head">
                 <span class="quote-badge">新建对话 · 原文</span>
-                <button type="button" class="clear-draft-link" onclick={onCancelDraft}>放弃草稿</button>
+                <MaterialButton variant="text" class="clear-draft-link" type="button" onclick={onCancelDraft}>放弃草稿</MaterialButton>
               </div>
               <blockquote class="source-quote">
                 <p>{pendingDraft.text}</p>
@@ -909,9 +857,9 @@
           {:else if missingSelectedThread}
             <div class="thread-empty-hint">
               <p role="status">这条对话暂时无法读取。</p>
-              <button type="button" class="pill-btn" disabled={refreshingThread} onclick={reloadSelectedThread}>
+              <MaterialButton variant="tonal" type="button" disabled={refreshingThread} onclick={reloadSelectedThread}>
                 {refreshingThread ? "正在读取…" : "重新读取"}
-              </button>
+              </MaterialButton>
             </div>
           {:else if visibleConversations.length === 0}
             <div class="thread-empty-hint">选择一条摘录，围绕原文展开对话。</div>
@@ -942,35 +890,7 @@
                         </button>
                       </p>
                     </blockquote>
-                    <DropdownMenu.Root
-                      open={quoteMenuRootId === rootMsg.id}
-                      onOpenChange={(open) => {
-                        if (open) quoteMenuRootId = rootMsg.id;
-                        else if (quoteMenuRootId === rootMsg.id) quoteMenuRootId = null;
-                      }}
-                    >
-                      <DropdownMenu.Trigger
-                        id={quoteMenuTriggerId(rootMsg.id)}
-                        class="quote-more"
-                        aria-label="更多原文操作"
-                      >
-                        <FluentIcon name="more-horizontal" size={18} />
-                      </DropdownMenu.Trigger>
-                      <DropdownMenu.Portal>
-                        <DropdownMenu.Content
-                          aria-label="更多原文操作"
-                          class="quote-menu"
-                          align="end"
-                          sideOffset={4}
-                          onCloseAutoFocus={(event) => { if (snapshotOpen) event.preventDefault(); }}
-                        >
-                          <DropdownMenu.Item class="quote-menu-item" onSelect={() => void openSnapshotForRoot(rootMsg.id)}>
-                            <FluentIcon name="history" size={16} />
-                            历史快照
-                          </DropdownMenu.Item>
-                        </DropdownMenu.Content>
-                      </DropdownMenu.Portal>
-                    </DropdownMenu.Root>
+                    <QuoteAction id={quoteMenuTriggerId(rootMsg.id)} openSnapshot={() => void openSnapshotForRoot(rootMsg.id)} />
                   </div>
 
                   {#if textMessages.length === 0}
@@ -1028,15 +948,10 @@
                               {/if}
                             </div>
                           </div>
-                          <button
-                            type="button"
-                            class="msg-more-btn"
-                            aria-label="消息操作"
-                            aria-haspopup="menu"
-                            onclick={(e) => (activeMenu = { message: msg, anchor: e.currentTarget, rootId: rootMsg.id })}
+                          <MaterialButton kind="icon" variant="standard" class="msg-more-btn" type="button" aria-label="消息操作" aria-haspopup="menu" onclick={(e) => (activeMenu = { message: msg, anchor: e.currentTarget, rootId: rootMsg.id })}
                           >
                             <FluentIcon name="more-horizontal" size={16} />
-                          </button>
+                          </MaterialButton>
                         </article>
                       {/each}
                     </div>
@@ -1119,36 +1034,18 @@
   onConfirm={executeDeleteMessage}
 />
 
-<Dialog.Root bind:open={snapshotOpen}>
-  <Dialog.Portal>
-    <Dialog.Overlay forceMount>
-      {#snippet child({ props, open: isOpen })}
-        {#if isOpen}
-          <div {...props} class="atha-dialog-overlay" transition:fade={{ duration: 150 }}></div>
-        {/if}
-      {/snippet}
-    </Dialog.Overlay>
-    <Dialog.Content forceMount onCloseAutoFocus={(event) => {
-      event.preventDefault();
-      if (!snapshotOpen) document.getElementById(quoteMenuTriggerId(snapshotRootId))?.focus({ preventScroll: true });
-    }}>
-      {#snippet child({ props, open: isOpen })}
-        {#if isOpen}
-          <div
-            {...props}
-            class="atha-dialog-content wide modal-centered"
-            transition:scale={{ start: 0.96, duration: 180, easing: cubicOut }}
-          >
+<Overlay bind:open={snapshotOpen} label="原文历史快照" size="large"
+  closed={() => document.getElementById(quoteMenuTriggerId(snapshotRootId))?.focus({ preventScroll: true })}>
             <div class="modal-head">
               <div>
-                <Dialog.Title class="dialog-heading">原文历史快照</Dialog.Title>
-                <Dialog.Description class="dialog-sub">
+                <h2 class="dialog-heading">原文历史快照</h2>
+                <p class="dialog-sub">
                   冻结创建时刻的 HTML、CSS 与呈现参数，在隔离 Shadow Root 中只读呈现。
-                </Dialog.Description>
+                </p>
               </div>
-              <button type="button" class="icon-btn" aria-label="关闭" onclick={() => (snapshotOpen = false)}>
+              <MaterialButton kind="icon" variant="standard" type="button" aria-label="关闭" onclick={() => (snapshotOpen = false)}>
                 <FluentIcon name="dismiss" size={18} />
-              </button>
+              </MaterialButton>
             </div>
             {#if snapshotLoading}
               <div class="modal-empty">正在读取快照…</div>
@@ -1163,35 +1060,14 @@
                 {/each}
               </div>
             {/if}
-          </div>
-        {/if}
-      {/snippet}
-    </Dialog.Content>
-  </Dialog.Portal>
-</Dialog.Root>
+</Overlay>
 
-<Dialog.Root bind:open={revisionsOpen}>
-  <Dialog.Portal>
-    <Dialog.Overlay forceMount>
-      {#snippet child({ props, open: isOpen })}
-        {#if isOpen}
-          <div {...props} class="atha-dialog-overlay" transition:fade={{ duration: 150 }}></div>
-        {/if}
-      {/snippet}
-    </Dialog.Overlay>
-    <Dialog.Content forceMount>
-      {#snippet child({ props, open: isOpen })}
-        {#if isOpen}
-          <div
-            {...props}
-            class="atha-dialog-content modal-centered"
-            transition:scale={{ start: 0.96, duration: 180, easing: cubicOut }}
-          >
+<Overlay bind:open={revisionsOpen} label="消息修订历史" size="medium">
             <div class="modal-head">
-              <Dialog.Title class="dialog-heading">消息修订历史</Dialog.Title>
-              <button type="button" class="icon-btn" aria-label="关闭" onclick={() => (revisionsOpen = false)}>
+              <h2 class="dialog-heading">消息修订历史</h2>
+              <MaterialButton kind="icon" variant="standard" type="button" aria-label="关闭" onclick={() => (revisionsOpen = false)}>
                 <FluentIcon name="dismiss" size={18} />
-              </button>
+              </MaterialButton>
             </div>
             {#if revisionsLoading}
               <div class="modal-empty">正在读取修订历史…</div>
@@ -1205,12 +1081,7 @@
                 {/each}
               </div>
             {/if}
-          </div>
-        {/if}
-      {/snippet}
-    </Dialog.Content>
-  </Dialog.Portal>
-</Dialog.Root>
+</Overlay>
 
 <style>
   .workspace-overlay {
@@ -1227,8 +1098,6 @@
     padding: 0;
     z-index: 50;
     background: var(--bg-scrim);
-    backdrop-filter: blur(8px);
-    -webkit-backdrop-filter: blur(8px);
   }
 
   .workspace-overlay.medium {
@@ -1278,11 +1147,11 @@
     min-width: 340px;
   }
 
-  .workspace-overlay.wide:has(.focus-toggle.active) .pane-b {
+  .workspace-overlay.wide:has(:global(.focus-toggle[aria-pressed="true"])) .pane-b {
     width: 360px;
   }
 
-  .workspace-overlay.wide:has(.focus-toggle.active) .pane-c {
+  .workspace-overlay.wide:has(:global(.focus-toggle[aria-pressed="true"])) .pane-c {
     flex: 1;
     width: auto;
   }
@@ -1353,79 +1222,9 @@
   }
 
   .pane-search {
-    min-height: 42px;
-    padding: 0 8px 0 12px;
     display: flex;
     align-items: center;
     gap: 8px;
-  }
-
-  .pane-search :global(.search-icon) {
-    color: var(--ink-muted);
-    flex: none;
-  }
-
-  .pane-search input {
-    flex: 1;
-    min-inline-size: 0;
-    font-size: 14px;
-  }
-
-  .pane-search input::-webkit-search-cancel-button {
-    display: none;
-  }
-
-  .clear-search {
-    flex: none;
-    display: grid;
-    place-items: center;
-    inline-size: 32px;
-    block-size: 32px;
-    border-radius: var(--radius-pill);
-    color: var(--ink-secondary);
-  }
-
-  .clear-search:hover,
-  .clear-search:focus-visible,
-  .search-result:focus-visible {
-    background: var(--focus-fill);
-  }
-
-  @media (pointer: coarse) {
-    .clear-search {
-      inline-size: 44px;
-      block-size: 44px;
-    }
-  }
-
-  :global(.chapter-select-trigger) {
-    width: 100%;
-    justify-content: space-between !important;
-  }
-
-  :global(.notes-chapter-menu) {
-    z-index: 72;
-    inline-size: var(--bits-select-anchor-width);
-    max-block-size: var(--bits-select-content-available-height);
-    overflow: auto;
-    padding: 4px;
-    border-radius: var(--radius-md);
-  }
-
-  :global(.notes-chapter-menu .select-item) {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px;
-    min-block-size: 40px;
-    padding: 6px 8px;
-    border-radius: var(--radius-xs);
-    font-size: 13px;
-    cursor: pointer;
-  }
-
-  :global(.notes-chapter-menu .select-item[data-highlighted]) {
-    background: var(--focus-fill);
   }
 
   .pane-b-list {
@@ -1463,24 +1262,14 @@
     font-size: 13px;
   }
 
-  .search-result {
-    flex: none;
-    display: grid;
-    grid-template-columns: minmax(0, 1fr);
-    gap: 5px;
-    padding: 10px;
-    border-block-end: 1px solid color-mix(in srgb, var(--ink-muted) 20%, transparent);
-    border-radius: var(--radius-xs);
+  .search-list :global(.search-result) {
+    width: 100%;
+    height: auto;
     text-align: start;
   }
 
-  .search-result:hover {
-    background: var(--bg-well-hover);
-  }
-
-  .search-result[aria-current="true"] {
-    background: var(--accent-soft);
-  }
+  .search-list :global(.search-result .mtrl-button__text) { width: 100%; min-width: 0; }
+  .result-copy { display: block; white-space: normal; }
 
   .result-meta {
     display: flex;
@@ -1621,38 +1410,7 @@
     margin-bottom: 14px;
   }
 
-  .scope-pills {
-    display: inline-flex;
-    padding: 3px;
-    border-radius: var(--radius-pill);
-    background: var(--bg-well);
-    gap: 2px;
-  }
-
-  .scope-pill {
-    height: 28px;
-    padding: 0 12px;
-    border-radius: var(--radius-pill);
-    font-size: 12.5px;
-    font-weight: 500;
-    color: var(--ink-secondary);
-  }
-
-  .scope-pill.active {
-    background: var(--bg-pill-active);
-    color: var(--ink-primary);
-    font-weight: 600;
-    box-shadow: var(--shadow-xs);
-  }
-
-  .sort-pill {
-    height: 28px;
-    padding: 0 10px;
-    border-radius: var(--radius-pill);
-    background: var(--bg-well);
-    font-size: 12px;
-    color: var(--ink-secondary);
-  }
+  .scope-tabs { min-inline-size: 0; }
 
   .thread-scroll {
     flex: 1;
@@ -1677,7 +1435,7 @@
     min-inline-size: 0;
     padding: 10px 12px;
     border-radius: var(--radius-md) var(--radius-md) var(--radius-md) 4px;
-    background: var(--quote-tint);
+    background: var(--reader-quote-background, var(--quote-tint));
     display: flex;
     flex-direction: column;
     gap: 6px;
@@ -1712,12 +1470,6 @@
   .saved-quote :global(.quote-more) {
     grid-column: 2;
     grid-row: 1;
-    display: grid;
-    place-items: center;
-    width: 36px;
-    height: 36px;
-    border-radius: var(--radius-pill);
-    color: var(--ink-secondary);
   }
 
   .quote-jump {
@@ -1737,53 +1489,9 @@
   }
 
   @media (hover: hover) {
-    .quote-jump:hover,
-    .saved-quote :global(.quote-more:hover) {
+    .quote-jump:hover {
       background: var(--bg-well-hover);
     }
-  }
-
-  .saved-quote :global(.quote-more[data-state="open"]) {
-    background: var(--bg-well-hover);
-  }
-
-  :global(.quote-menu) {
-    z-index: 72;
-    padding: 4px;
-    border-radius: var(--radius-sm);
-    background: var(--bg-surface);
-    box-shadow: var(--shadow-popover);
-    outline: none;
-  }
-
-  :global(.quote-menu-item) {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    min-height: 36px;
-    padding-inline: 10px;
-    border-radius: var(--radius-xs);
-    font-size: 13px;
-    outline: none;
-    cursor: pointer;
-  }
-
-  :global(.quote-menu-item[data-highlighted]) {
-    background: var(--focus-fill);
-  }
-
-  .clear-draft-link {
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
-    height: 26px;
-    padding: 0 9px;
-    border-radius: var(--radius-pill);
-    background: var(--bg-surface);
-    color: var(--ink-secondary);
-    font-size: 11.5px;
-    font-weight: 500;
-    box-shadow: var(--shadow-xs);
   }
 
   .source-quote {
@@ -1791,7 +1499,7 @@
     font-family: var(--font-serif);
     font-size: 14px;
     line-height: 1.72;
-    color: var(--ink-primary);
+    color: var(--reader-quote-ink, var(--ink-primary));
   }
 
   .source-quote p {
@@ -1862,37 +1570,9 @@
     color: var(--ink-secondary);
   }
 
-  .msg-more-btn {
-    flex: none;
-    width: 28px;
-    height: 28px;
-    border-radius: var(--radius-pill);
-    display: grid;
-    place-items: center;
-    color: var(--ink-secondary);
-  }
-
-  .msg-more-btn:hover {
-    background: var(--bg-well-hover);
-    color: var(--ink-primary);
-  }
-
   @media (pointer: coarse) {
-    .msg-more-btn,
-    .saved-quote :global(.quote-more) {
-      width: 44px;
-      height: 44px;
-    }
-
-    .scope-pill,
-    .sort-pill,
-    .quote-jump,
-    :global(.quote-menu-item),
-    .clear-draft-link {
-      min-height: 44px;
-    }
-
     .quote-jump {
+      min-height: 44px;
       padding-block: 10px;
     }
   }
@@ -1957,25 +1637,7 @@
     min-width: 164px;
   }
 
-  :global(.export-popover .menu-item) {
-    display: flex;
-    align-items: center;
-    gap: 9px;
-    padding: 8px 12px;
-    border-radius: var(--radius-xs);
-    font-size: 13px;
-  }
 
-  :global(.export-popover .menu-item:hover) {
-    background: var(--bg-well);
-  }
-
-  .modal-centered {
-    left: 50%;
-    top: 50%;
-    transform: none;
-    translate: -50% -50%;
-  }
 
   .modal-head {
     display: flex;

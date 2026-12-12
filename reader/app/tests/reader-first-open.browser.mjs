@@ -639,6 +639,7 @@ async function verifyRecentDrawer(browser, url) {
       await page.evaluate(insets => {
         for (const [index, side] of ["top", "right", "bottom", "left"].entries()) {
           document.documentElement.style.setProperty("--safe-area-" + side, insets[index] + "px");
+          document.documentElement.style.setProperty("--app-safe-area-" + side, insets[index] + "px");
         }
       }, safe);
       const box = await fab.boundingBox();
@@ -675,7 +676,12 @@ async function verifyRecentDrawer(browser, url) {
       }
       await settledModal(modal);
       assert.ok(await handle.evaluate(el => document.activeElement === el));
-      assert.equal(await modal.evaluate(node => getComputedStyle(node, "::backdrop").backdropFilter), "blur(4px)");
+      const scrim = await modal.evaluate(node => {
+        const style = getComputedStyle(node, "::backdrop");
+        return { blur: style.backdropFilter, background: style.backgroundColor };
+      });
+      assert.equal(scrim.blur, "none", "Material uses a scrim without backdrop blur");
+      assert.notEqual(scrim.background, "rgba(0, 0, 0, 0)", "the modal still dims the shelf");
       const grip = await handle.boundingBox();
       assert.ok(grip.width >= 44 && grip.height >= 44 && grip.y >= top);
       const stripBox = await strip.boundingBox();

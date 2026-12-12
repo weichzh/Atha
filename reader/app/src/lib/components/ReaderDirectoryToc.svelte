@@ -1,4 +1,5 @@
 <script lang="ts">
+  import MaterialButton from "./ui/Button.svelte";
   import FluentIcon from "./ui/FluentIcon.svelte";
   import { onMount, untrack } from "svelte";
   import { buildTocTree, initialTocExpansion, type TocNode } from "../data/toc-tree.ts";
@@ -37,23 +38,13 @@
     {#each nodes as node (node.index)}
       <li>
         <div class="toc-row" style:--toc-depth={depth}>
-          <button
-            type="button"
-            class="toc-jump"
-            aria-current={node.index === activeIndex ? "location" : undefined}
-            onclick={() => onSelect(node.index)}
-          >{node.label}</button>
+          <MaterialButton variant={node.index === activeIndex ? "tonal" : "text"} class="toc-jump" type="button" aria-current={node.index === activeIndex ? "location" : undefined} onclick={() => onSelect(node.index)}
+          >{node.label}</MaterialButton>
           {#if node.children.length}
-            <button
-              type="button"
-              class="toc-toggle"
-              aria-expanded={expanded.has(node.index)}
-              aria-controls={`${id}-${node.index}`}
-              aria-label={`${expanded.has(node.index) ? "折叠" : "展开"}：${node.label}`}
-              onclick={() => toggle(node.index)}
+            <MaterialButton kind="icon" variant="standard" class="toc-toggle" type="button" aria-expanded={expanded.has(node.index)} aria-controls={`${id}-${node.index}`} aria-label={`${expanded.has(node.index) ? "折叠" : "展开"}：${node.label}`} onclick={() => toggle(node.index)}
             >
               {#if expanded.has(node.index)}<FluentIcon name="chevron-down" size={16} />{:else}<FluentIcon name="chevron-right" size={16} />{/if}
-            </button>
+            </MaterialButton>
           {/if}
         </div>
         {#if node.children.length}
@@ -91,36 +82,7 @@
     margin-block-end: 4px;
   }
 
-  .toc-jump, .toc-toggle {
-    min-height: 44px;
-    border-radius: var(--radius-md);
-  }
-
-  .toc-jump {
-    flex: 1;
-    min-width: 0;
-    padding: 11px 14px;
-    text-align: start;
-    overflow-wrap: anywhere;
-    font-size: 14px;
-    color: var(--ink-primary);
-  }
-
-  .toc-toggle {
-    width: 44px;
-    flex: none;
-    display: grid;
-    place-items: center;
-    color: var(--ink-secondary);
-  }
-
-  .toc-jump:hover, .toc-toggle:hover {
-    background: var(--bg-well);
-  }
-
-  .toc-jump[aria-current] {
-    background: var(--accent-soft);
-    color: var(--accent);
-    font-weight: 600;
-  }
+  .toc-row :global(.toc-jump) { flex: 1; min-width: 0; height: auto; text-align: start; }
+  .toc-row :global(.toc-jump .mtrl-button__text) { white-space: normal; overflow-wrap: anywhere; }
+  .toc-row :global(.toc-toggle) { flex: none; }
 </style>

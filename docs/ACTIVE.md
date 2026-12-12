@@ -1,6 +1,9 @@
 # 当前工作
 
+- `change`：整合阅读界面与本地可靠性修复 → `docs/changes/reader-integration.md`
 - `change`：记忆检索、标注定位与备份反馈 → `docs/changes/reading-memory-reliability.md`
+- `change`：运行时界面风格第一阶段（主导航） → `docs/changes/runtime-navigation-style.md`
+- `change`：产品界面迁移到 Material 3 Expressive → `docs/changes/material-expressive-ui.md`
 - `change`：Atha 0.1.2 发版 → `docs/changes/release-0-1-2.md`
 - `change`：全应用统一 Fluent 图标 → `docs/changes/fluent-app-icons.md`
 - `change`：紧凑书架工具栏 → `docs/changes/shelf-toolbar-controls.md`

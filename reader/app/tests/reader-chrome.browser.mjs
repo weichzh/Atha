@@ -47,7 +47,7 @@ async function verticalTouch(page) {
 
 async function regionGeometry(page) {
   const box = async selector => page.locator(selector).boundingBox();
-  const [top, frame, bottom] = await Promise.all([box(".top-island"), box(".reader-frame"), box(".bottom-island")]);
+  const [top, frame, bottom] = await Promise.all([box(".reader-top-bar"), box(".reader-frame"), box(".reader-bottom-bar")]);
   assert.ok(top.y + top.height <= frame.y && bottom.y >= frame.y + frame.height,
     JSON.stringify({ top, frame, bottom }));
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
@@ -58,7 +58,7 @@ const runningStatus = page => page.locator(".running-foot");
 const settings = page => page.getByRole("dialog", { name: "阅读排版设置" });
 const more = page => page.getByRole("button", { name: "更多阅读操作" });
 const menu = page => page.locator(".reader-quick-actions");
-const settingsHandle = page => settings(page).getByRole("button", { name: "收起排版设置" });
+const settingsHandle = page => settings(page).getByRole("button", { name: /^(关闭面板|关闭)$/ });
 const classicSettings = page => page.getByRole("button", { name: "排版与主题设置" });
 const notes = page => page.getByRole("button", { name: "打开笔记与对话" });
 const scope = (page, name) => settings(page).getByRole("tab", { name, exact: true });
@@ -96,9 +96,8 @@ async function verifySettings(page, label, motion, key) {
   await page.keyboard.press("ArrowRight");
   assert.equal(await scope(page, "本书").getAttribute("aria-selected"), "true");
   await expectFocus(scope(page, "本书"));
-  assert.ok(await scope(page, "本书").evaluate(el =>
-    getComputedStyle(el, "::after").content === "none" &&
-    Number(getComputedStyle(el).fontWeight) > Number(getComputedStyle(el.previousElementSibling).fontWeight)));
+  assert.ok(await scope(page, "本书").evaluate(el => el.classList.contains("mtrl-tab--active")
+    && el.closest(".mtrl-tabs").querySelectorAll(".mtrl-tab--active").length === 1));
   assert.deepEqual(await captureGeometry(), original);
   const body = dialog.getByRole("tabpanel");
   const animation = () => body.locator(".scope-content").evaluate(el => getComputedStyle(el).animationName);
@@ -277,8 +276,12 @@ try {
   await phone.keyboard.press("h");
   await phone.locator('[data-chrome="classic"]').waitFor();
   assert.deepEqual(await regionGeometry(phone), startFrame);
-  const classicActions = phone.locator(".classic-dock-row button > span:first-of-type");
-  assert.deepEqual((await classicActions.allTextContents()).map(label => label.trim()), ["目录", "笔记", "进度", "夜间", "样式"]);
+  const classicActions = phone.locator(".classic-dock-row button");
+  assert.deepEqual(await classicActions.evaluateAll(actions => actions.map(action => {
+    const label = action.cloneNode(true);
+    label.querySelector(".notes-badge")?.remove();
+    return label.textContent.trim();
+  })), ["目录", "笔记", "进度", "夜间", "样式"]);
   const progress = phone.getByRole("dialog", { name: "阅读进度", exact: true });
   const progressTrigger = phone.getByRole("button", { name: "进度", exact: true });
   assert.equal(await phone.getByRole("slider").count(), 0);
@@ -300,39 +303,42 @@ try {
   await phone.getByRole("button", { name: "切换日间模式" }).tap();
   await phone.waitForSelector('.reader-root:not([data-reader-theme="dark"])');
   await phone.getByRole("button", { name: "排版与主题设置" }).tap();
-  await settings(phone).getByRole("radiogroup", { name: "日间默认" }).getByRole("radio", { name: "暖纸" }).tap();
-  await settings(phone).getByRole("radiogroup", { name: "当前书页色调" }).getByRole("radio", { name: "暖纸" }).tap();
+  await settings(phone).getByRole("radiogroup", { name: "日间默认" }).getByRole("radio", { name: "暖纸" }).locator("..").locator("label").tap();
+  await settings(phone).getByRole("radiogroup", { name: "当前书页色调" }).getByRole("radio", { name: "暖纸" }).locator("..").locator("label").tap();
   await phone.waitForSelector('.reader-root[data-reader-theme="paper"]');
   await phone.waitForFunction(key => JSON.parse(localStorage.getItem(key))?.preferences?.theme === "paper", appKey);
-  await settings(phone).getByRole("radiogroup", { name: "当前书页色调" }).getByRole("radio", { name: "深色" }).tap();
+  await settings(phone).getByRole("radiogroup", { name: "当前书页色调" }).getByRole("radio", { name: "深色" }).locator("..").locator("label").tap();
   await phone.waitForSelector('.reader-root[data-reader-theme="dark"]');
-  await settings(phone).getByRole("button", { name: "收起排版设置" }).tap();
+  await settings(phone).getByRole("button", { name: /^(关闭面板|关闭)$/ }).tap();
   await phone.waitForFunction(key => JSON.parse(localStorage.getItem(key))?.preferences?.theme === "dark", appKey);
   await verifySettings(phone, "phone-dark", false, phoneKey);
   await phone.getByRole("button", { name: "切换日间模式" }).tap();
   await phone.waitForSelector('.reader-root[data-reader-theme="paper"]');
   await phone.getByRole("button", { name: "排版与主题设置" }).tap();
   await settings(phone).getByRole("button", { name: "极简", exact: true }).tap();
-  await settings(phone).getByRole("button", { name: "收起排版设置" }).tap();
+  await settings(phone).getByRole("button", { name: /^(关闭面板|关闭)$/ }).tap();
   await phone.locator('[data-chrome="minimal"]').waitFor();
   assert.deepEqual(await regionGeometry(phone), startFrame);
-  const top = phone.locator(".top-island button");
-  assert.equal(await top.first().getAttribute("aria-label"), "返回书架");
-  assert.match(await top.nth(1).getAttribute("aria-label"), /打开目录$/);
-  assert.equal(await top.nth(2).getAttribute("aria-label"), "更多阅读操作");
+  const top = phone.locator(".reader-top-bar");
+  const [leading, chapterBox, trailing] = await Promise.all([
+    top.getByRole("button", { name: "返回书架" }).boundingBox(),
+    top.getByRole("button", { name: /打开目录$/ }).boundingBox(),
+    more(phone).boundingBox(),
+  ]);
+  assert.ok(leading.x < chapterBox.x && chapterBox.x < trailing.x, "leading action, chapter and overflow stay in visual order");
   await screenshot(phone, "minimal-phone");
 
   // Android Back closes the anchored actions first, then controls; Escape agrees.
   await more(phone).tap();
   await menu(phone).waitFor();
-  assert.deepEqual((await menu(phone).getByRole("button").allTextContents()).map(text => text.trim()),
+  assert.deepEqual((await menu(phone).getByRole("menuitem").allTextContents()).map(text => text.trim()),
     ["样式设置", "退出极简模式"]);
-  assert.equal(await menu(phone).getByRole("button", { name: "退出极简模式", exact: true })
+  assert.equal(await menu(phone).getByRole("menuitem", { name: "退出极简模式", exact: true })
     .evaluate(el => getComputedStyle(el).boxShadow), "none");
-  assert.equal(await phone.locator(".bottom-island").getByText("上滑打开笔记").count(), 0);
+  assert.equal(await phone.locator(".reader-bottom-bar").getByText("上滑打开笔记").count(), 0);
   assert.equal(await notes(phone).count(), 0, "the gesture remains the touch entry in paginated mode when enabled");
   await screenshot(phone, "minimal-menu-phone");
-  await menu(phone).getByRole("button", { name: "样式设置", exact: true }).tap();
+  await menu(phone).getByRole("menuitem", { name: "样式设置", exact: true }).tap();
   await settings(phone).waitFor();
   assert.equal(await back(phone), true);
   await settings(phone).waitFor({ state: "hidden" });
@@ -344,13 +350,13 @@ try {
   await progress.waitFor({ state: "hidden" });
   await expectFocus(minimalProgress);
   await more(phone).tap();
-  const switchClassic = menu(phone).getByRole("button", { name: "退出极简模式", exact: true });
+  const switchClassic = menu(phone).getByRole("menuitem", { name: "退出极简模式", exact: true });
   await switchClassic.tap();
   await phone.locator('[data-chrome="classic"]').waitFor();
   assert.deepEqual(await regionGeometry(phone), startFrame);
   await phone.getByRole("button", { name: "排版与主题设置" }).tap();
   await settings(phone).getByRole("button", { name: "极简", exact: true }).tap();
-  await settings(phone).getByRole("button", { name: "收起排版设置" }).tap();
+  await settings(phone).getByRole("button", { name: /^(关闭面板|关闭)$/ }).tap();
   await more(phone).tap();
   assert.equal(await back(phone), true);
   await menu(phone).waitFor({ state: "hidden" });
@@ -380,7 +386,7 @@ try {
   // Changing the mode in a scroll book does not force it to repaginate.
   await phone.keyboard.press("h");
   await more(phone).tap();
-  await menu(phone).getByRole("button", { name: "样式设置", exact: true }).tap();
+  await menu(phone).getByRole("menuitem", { name: "样式设置", exact: true }).tap();
   await scope(phone, "本书").tap();
   await settings(phone).getByRole("button", { name: "连续滚动" }).tap();
   await phone.waitForSelector('.reader[data-reading-mode="scroll"]');
@@ -402,10 +408,10 @@ try {
   assert.equal(await phone.locator(".reader").getAttribute("data-reading-mode"), "scroll");
   await phone.keyboard.press("h");
   await more(phone).tap();
-  await menu(phone).getByRole("button", { name: "样式设置", exact: true }).tap();
+  await menu(phone).getByRole("menuitem", { name: "样式设置", exact: true }).tap();
   await scope(phone, "默认").tap();
   await settings(phone).getByRole("button", { name: "经典", exact: true }).tap();
-  await settings(phone).getByRole("button", { name: "收起排版设置" }).tap();
+  await settings(phone).getByRole("button", { name: /^(关闭面板|关闭)$/ }).tap();
   await phone.locator('[data-chrome="classic"]').waitFor();
   await phone.keyboard.press("h");
   await runningStatus(phone).waitFor();
@@ -426,18 +432,30 @@ try {
       return attach.call(this, this.classList.contains("reader-content-host") ? { ...options, mode: "open" } : options);
     };
   });
+  await desktop.bringToFront();
   const desktopKey = await open(desktop);
-  const select = () => desktop.locator(".reader-content-host").evaluate(host => {
-    const paragraph = host.shadowRoot.querySelector("p");
-    const range = document.createRange();
-    range.selectNodeContents(paragraph);
-    window.getSelection().removeAllRanges();
-    window.getSelection().addRange(range);
-    return range.toString().trim();
-  });
-  const copy = desktop.getByRole("toolbar", { name: "选区操作" }).getByRole("button", { name: "复制" });
+  const select = async () => {
+    const { x, y } = await desktop.locator(".reader-content-host").evaluate(host => {
+      const text = host.shadowRoot.querySelector("p").firstChild;
+      const start = text.textContent.indexOf("MARGINS");
+      if (start < 0) throw new Error("Expected the sample EPUB opening line");
+      const range = document.createRange();
+      range.setStart(text, start);
+      range.setEnd(text, start + "MARGINS".length);
+      const box = range.getBoundingClientRect();
+      return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+    });
+    await desktop.mouse.dblclick(x, y);
+    return desktop.evaluate(() => window.getSelection().toString().trim());
+  };
+  // The Material toolbar role lives inside shadow DOM; its slotted buttons
+  // remain light-DOM siblings of that shadow subtree for Playwright locators.
+  const selectionActions = desktop.locator(".selection-capsule");
+  const toolbar = selectionActions.getByRole("toolbar", { name: "选区操作" });
+  const copy = selectionActions.getByRole("button", { name: "复制", exact: true });
   const selectedText = await select();
-  assert.ok(selectedText.length > 0);
+  assert.equal(selectedText, "MARGINS");
+  await toolbar.waitFor();
   await copy.click();
   await desktop.getByRole("status").getByText("已复制").waitFor();
   assert.equal(await desktop.evaluate(() => navigator.clipboard.readText()), selectedText);
@@ -446,10 +464,12 @@ try {
   await desktop.evaluate(() => {
     navigator.clipboard.writeText = () => Promise.reject(new DOMException("Fixture denied clipboard", "NotAllowedError"));
   });
-  await select();
+  assert.equal(await select(), selectedText);
+  await toolbar.waitFor();
   await copy.click();
   await desktop.getByRole("status").getByText("未能复制，请重试").waitFor();
   assert.equal(await copy.isVisible(), true);
+  assert.equal(await desktop.evaluate(() => window.getSelection().toString().trim()), selectedText);
   await desktop.keyboard.press("Escape");
   await copy.waitFor({ state: "detached" });
   await desktop.getByRole("status").getByText("未能复制，请重试").waitFor({ state: "hidden" });

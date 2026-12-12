@@ -1,4 +1,5 @@
 <script lang="ts">
+  import MaterialButton from "./ui/Button.svelte";
   import FluentIcon from "./ui/FluentIcon.svelte";
   import { onMount } from "svelte";
   import type { FootnotePreview } from "../types.ts";
@@ -10,7 +11,7 @@
   } = $props();
   const titleId = $props.id();
   let dialog: HTMLDialogElement;
-  let closeButton: HTMLButtonElement;
+  let closeButton = $state<HTMLButtonElement>();
   let width = $state(window.innerWidth);
   let height = $state(window.innerHeight);
   let pressedOutside = false;
@@ -33,7 +34,7 @@
 
   onMount(() => {
     dialog.showModal();
-    closeButton.focus({ preventScroll: true });
+    closeButton?.focus({ preventScroll: true });
   });
 
   export function close() {
@@ -76,13 +77,13 @@
   <header class="footnote-head">
     <h1 id={titleId}>脚注 {footnote.label}</h1>
     <form method="dialog" class="footnote-actions">
-      <button type="submit" value="jump" class="pill-btn">
+      <MaterialButton variant="tonal" type="submit" value="jump">
         <FluentIcon name="arrow-up-right" size={14} />
         跳转原文
-      </button>
-      <button bind:this={closeButton} type="submit" value="close" class="icon-btn" aria-label="关闭注释">
+      </MaterialButton>
+      <MaterialButton kind="icon" variant="standard" bind:button={closeButton} type="submit" value="close" aria-label="关闭注释">
         <FluentIcon name="dismiss" size={17} />
-      </button>
+      </MaterialButton>
     </form>
   </header>
   <p class="footnote-text">{footnote.text || "这条脚注没有可预览的文字。可跳转到原文查看。"}</p>

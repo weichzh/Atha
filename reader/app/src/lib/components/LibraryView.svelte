@@ -1,10 +1,15 @@
 <script lang="ts">
+  import Overlay from "./ui/Overlay.svelte";
+  import MaterialTextArea from "./ui/TextArea.svelte";
+  import MaterialTextField from "./ui/TextField.svelte";
+  import MaterialButton from "./ui/Button.svelte";
   import { getCurrentWebview } from "@tauri-apps/api/webview";
   import FluentIcon from "./ui/FluentIcon.svelte";
-  import { Dialog, Switch, Tabs } from "bits-ui";
+  import TabStrip from "./ui/TabStrip.svelte";
+  import { tabIdFor, tabPanelIdFor } from "material/components/tabs";
+  import { fluentMarkup } from "../icons/catalog.ts";
+  import { Switch } from "material/svelte";
   import { onMount, tick } from "svelte";
-  import { fade, scale } from "svelte/transition";
-  import { cubicOut } from "svelte/easing";
   import {
     importBookPaths,
     importFailureMessage,
@@ -75,7 +80,6 @@
   let grouping = $state<ShelfGrouping>({ groups: [], members: [] });
   let scope = $state<string | undefined>(); // A folder ID; root ranges are independent.
   let range = $state<ShelfRange>("all");
-  let rangeTabs = $state<Record<ShelfRange, HTMLButtonElement | null>>({ all: null, favorites: null });
   let rootQuery = $state("");
   let rootScroll = 0;
   let rootOffset: number | undefined;
@@ -122,6 +126,7 @@
   let selection = $state<ReadonlyMap<string, string>>(new Map());
   let batchBusy = $state(false);
   const canMoveGroupBatch = $derived(!batchBusy && !groupBatchInvalid && groupBatch.length > 0);
+  let batchBarHeight = $state(0);
   let selectionToggle = $state<HTMLButtonElement>();
   let selectionOrigin: HTMLElement | undefined;
   let press: { id: number; x: number; y: number; target: HTMLElement } | undefined;
@@ -430,7 +435,7 @@
   }
 
   function focusRangeEntry() {
-    const entry = scope ? scopeHeading : rangeTabs[range];
+    const entry = scope ? scopeHeading : document.getElementById(tabIdFor(componentId, range));
     entry?.focus();
   }
 
@@ -912,172 +917,134 @@
 <main
   class="library-shell"
   class:selecting
+  style:--batch-bar-height={selecting ? `${batchBarHeight}px` : undefined}
   class:has-recent={recentEntries.length > 0}
   bind:this={pageEl}
   aria-label="书架"
   aria-busy={loading || batchBusy}
 >
   {#if dragActive}
-    <div class="drop-scrim glass-popover" role="status">松开鼠标，立即导入书籍至书架</div>
+    <div class="drop-scrim overlay-surface" role="status">松开鼠标，立即导入书籍至书架</div>
   {/if}
-  <Tabs.Root value={range} onValueChange={switchRange}>
     <header class="shelf-header">
       {#if scope}
         <div class="group-heading">
-          <button type="button" class="scope-return" aria-label="返回全部藏书" disabled={batchBusy}
-            onclick={() => void leaveScope()}>
-            <FluentIcon name="chevron-left" size={18} /> 全部藏书
-          </button>
+          <MaterialButton kind="icon" variant="standard" class="scope-return" type="button" aria-label="返回全部藏书" disabled={batchBusy} onclick={() => void leaveScope()}>
+            <FluentIcon name="chevron-left" size={18} />
+          </MaterialButton>
           <h1 bind:this={scopeHeading} tabindex="-1" title={activeGroup?.name}>{activeGroup?.name}</h1>
           {#if activeGroup && !selecting}
-            <button type="button" class="icon-btn group-manage" aria-label="管理分组"
-              title="改名或删除分组" bind:this={manageGroupButton}
-              onclick={(event) => openGroupDialog("manage", event)}>
+            <MaterialButton kind="icon" variant="standard" class="group-manage" type="button" aria-label="管理分组" title="改名或删除分组" bind:button={manageGroupButton} onclick={(event) => openGroupDialog("manage", event)}>
               <FluentIcon name="edit" size={17} />
-            </button>
+            </MaterialButton>
           {/if}
         </div>
       {:else}
         <h1 class="visually-hidden">书架</h1>
       {/if}
 
-      <!-- Tabs and Input Group adapted from shadcn-svelte Maia (MIT); see THIRD_PARTY_NOTICES.md. -->
       <div class="shelf-tools">
         {#if !scope}
-          <Tabs.List data-slot="tabs-list" class="range-tabs" aria-label="藏书范围">
-            {#each shelfRanges as [value, label] (value)}
-              <Tabs.Trigger data-slot="tabs-trigger" class="range-tab" {value} bind:ref={rangeTabs[value]}
-                disabled={loading || batchBusy} aria-label={label} title={label}>
-                {#if value === "all"}
-                  <FluentIcon name={value === range ? "library-filled" : "library"} size={19} />
-                {:else}
-                  <FluentIcon name={value === range ? "heart-filled" : "heart"} size={19} />
-                {/if}
-              </Tabs.Trigger>
-            {/each}
-          </Tabs.List>
+          <div class="range-tabs">
+            <TabStrip label="藏书范围" groupId={componentId} value={range} select={switchRange}
+              disabled={loading || batchBusy} options={shelfRanges.map(([value, label]) => ({
+                value, label, iconOnly: true,
+                icon: fluentMarkup(value === "all" ? value === range ? "library-filled" : "library" : value === range ? "heart-filled" : "heart"),
+              }))} />
+          </div>
         {/if}
-        <div class="well-input search-pill" data-slot="input-group" role="group" aria-label={scope ? "搜索组内" : "搜索与导入"}>
-          <span class="search-mark" data-slot="input-group-addon" data-align="inline-start" aria-hidden="true">
-            <FluentIcon name="search" size={16} />
-          </span>
-          <input
+        <div class="search-pill" data-slot="input-group" role="group" aria-label={scope ? "搜索组内" : "搜索藏书"}>
+          <MaterialTextField
             type="search"
             data-slot="input-group-control"
             aria-label="搜索书名、作者、标签或系列"
             placeholder={scope ? "搜索组内…" : "搜索藏书…"}
             bind:value={searchQuery}
-            bind:this={searchInput}
+            bind:input={searchInput}
           />
-          <div class="search-actions" data-slot="input-group-addon" data-align="inline-end">
-            {#if searchQuery}
-              <button type="button" class="icon-btn clear-search" aria-label="清空搜索" onclick={clearSearchFromInput}>
+          {#if searchQuery}
+            <div class="search-actions" data-slot="input-group-addon" data-align="inline-end">
+              <MaterialButton kind="icon" variant="standard" class="clear-search" type="button" aria-label="清空搜索" onclick={clearSearchFromInput}>
                 <FluentIcon name="dismiss" size={14} />
-              </button>
-            {/if}
-            {#if !scope}
-              <button type="button" data-slot="input-group-button" class="import-btn" aria-label="导入" title="导入书籍"
-                disabled={batchBusy} onclick={handleImport}>
-                <FluentIcon name="add" size={17} />
-                <span>导入</span>
-              </button>
-            {/if}
-          </div>
+              </MaterialButton>
+            </div>
+          {/if}
         </div>
       </div>
 
       <div class="shelf-sort-row" role={selecting ? "group" : undefined} aria-label={selecting ? "批量选择" : undefined}>
-        {#if selecting}
-          <div class="selection-scope">
-            <button type="button" data-slot="button" class="pill-btn select-all"
-              disabled={loading || batchBusy || filteredEntries.length === 0}
-              onclick={toggleSelectAll}
-            >{allFilteredSelected ? "取消全选" : "全选"}</button>
-            <span class="selection-count tabular" role="status">已选 {selectedBooks.length} 册</span>
-          </div>
-        {:else}
-          <ShelfOrderMenu bind:order={sort} bind:open={sortMenuOpen} />
+        <div class="shelf-row-context">
+          {#if selecting}
+            <div class="selection-scope">
+              <MaterialButton variant="tonal" class="select-all" type="button" data-slot="button" disabled={loading || batchBusy || filteredEntries.length === 0} onclick={toggleSelectAll}
+              >{allFilteredSelected ? "取消全选" : "全选"}</MaterialButton>
+              <span class="selection-count tabular" role="status">已选 {selectedBooks.length} 册</span>
+            </div>
+          {:else}
+            <ShelfOrderMenu bind:order={sort} bind:open={sortMenuOpen} />
+          {/if}
+        </div>
+        {#if !scope}
+          <MaterialButton kind="icon" variant="filled" class="import-btn" type="button" aria-label="导入" title="导入书籍" disabled={batchBusy} onclick={handleImport}>
+            <FluentIcon name="add" size={20} />
+          </MaterialButton>
         {/if}
         <div class="bar-controls">
           {#if !selecting}
-            <button
-              type="button"
-              data-slot="button"
-              class="icon-btn shelf-layout-toggle"
-              aria-label={layout === "grid" ? "清单列表" : "封面网格"}
-              title={layout === "grid" ? "切换清单列表" : "切换封面网格"}
-              onclick={() => (layout = layout === "grid" ? "list" : "grid")}
+            <MaterialButton kind="icon" variant="standard" class="shelf-layout-toggle" type="button" data-slot="button" aria-label={layout === "grid" ? "清单列表" : "封面网格"} title={layout === "grid" ? "切换清单列表" : "切换封面网格"} onclick={() => (layout = layout === "grid" ? "list" : "grid")}
             >
               {#if layout === "grid"}<FluentIcon name="grid" size={17} />{:else}<FluentIcon name="list" size={17} />{/if}
-            </button>
+            </MaterialButton>
+          {:else}
+            <span class="shelf-layout-slot" aria-hidden="true"></span>
           {/if}
-          <button
-            type="button"
-            data-slot="button"
-            class="select-trigger"
-            class:icon-btn={!selecting}
-            class:accent-btn={selecting}
-            aria-label={selecting ? "退出选择" : "选择"}
-            title={selecting ? "完成选择" : "选择书籍"}
-            disabled={loading || batchBusy}
-            bind:this={selectionToggle}
-            onclick={() => selecting ? exitSelection(true) : enterSelection()}
+          <MaterialButton variant={selecting ? "filled" : "tonal"} class={["select-trigger"].filter(Boolean).join(" ")} type="button" data-slot="button" aria-label={selecting ? "退出选择" : "选择"} title={selecting ? "完成选择" : "选择书籍"} disabled={loading || batchBusy} bind:button={selectionToggle} onclick={() => selecting ? exitSelection(true) : enterSelection()}
           >
             {#if selecting}完成{:else}<FluentIcon name="checkmark-square" size={18} />{/if}
-          </button>
+          </MaterialButton>
         </div>
       </div>
     </header>
 
     {#if selecting}
-      <div class="shelf-actions glass-island" role="group" aria-label="选中书籍操作">
+      <div class="shelf-actions toolbar-surface" bind:clientHeight={batchBarHeight} role="group" aria-label="选中书籍操作">
         <div class="selection-options">
           {#if selectedBooks.length === 0}
             <span class="selection-hint">点按书籍，可选多册</span>
           {:else}
-            <button type="button" class="shelf-action group-action" aria-label="分组到" disabled={batchBusy}
-              onclick={(event) => openGroupDialog("move", event)}>
+            <MaterialButton variant="tonal" class="shelf-action group-action" type="button" aria-label="分组到" disabled={batchBusy} onclick={(event) => openGroupDialog("move", event)}>
               <FluentIcon name="folder-arrow-right" size={17} />
               <span>分组到</span>
-            </button>
-            <button type="button" class="shelf-action" disabled={batchBusy} onclick={handleBatchFavorite}>
+            </MaterialButton>
+            <MaterialButton variant="tonal" class="shelf-action" type="button" disabled={batchBusy} onclick={handleBatchFavorite}>
               <FluentIcon name="heart" size={17} />
               <span>{favoriteLabel}</span>
-            </button>
+            </MaterialButton>
             {#if singleBook}
-              <button type="button" class="shelf-action" aria-label="换封面" disabled={batchBusy} onclick={() => void handleSetCover(singleBook!)}>
+              <MaterialButton variant="tonal" class="shelf-action" type="button" aria-label="换封面" disabled={batchBusy} onclick={() => void handleSetCover(singleBook!)}>
                 <FluentIcon name="image" size={17} />
                 <span>封面</span>
-              </button>
-              <button type="button" class="shelf-action" aria-label="编辑信息" disabled={batchBusy} onclick={() => openEditDialog(singleBook!)}>
+              </MaterialButton>
+              <MaterialButton variant="tonal" class="shelf-action" type="button" aria-label="编辑信息" disabled={batchBusy} onclick={() => openEditDialog(singleBook!)}>
                 <FluentIcon name="tag" size={17} />
                 <span>编辑</span>
-              </button>
+              </MaterialButton>
             {/if}
-            <button type="button" class="shelf-action" disabled={batchBusy} onclick={() => requestBookConfirm("remove")}>
+            <MaterialButton variant="tonal" class="shelf-action" type="button" disabled={batchBusy} onclick={() => requestBookConfirm("remove")}>
               <FluentIcon name="dismiss" size={17} />
               <span>移出</span>
-            </button>
-            <button type="button" class="shelf-action danger" disabled={batchBusy} onclick={() => requestBookConfirm("delete")}>
+            </MaterialButton>
+            <MaterialButton variant="tonal" tone="error" class="shelf-action danger" type="button" disabled={batchBusy} onclick={() => requestBookConfirm("delete")}>
               <FluentIcon name="delete" size={17} />
               <span>删除</span>
-            </button>
+            </MaterialButton>
           {/if}
         </div>
       </div>
     {/if}
 
-    {#if searchQuery.trim()}
-      <div class="search-feedback">
-        <button type="button" class="search-chip" onclick={clearSearchFromInput}>
-          <span>搜索：{searchQuery.trim()}</span>
-          <FluentIcon name="dismiss" size={13} />
-        </button>
-      </div>
-    {/if}
-
     {#if statusMessage}
-      <div class="toast-banner glass-island" role="status">{statusMessage}</div>
+      <div class="toast-banner toolbar-surface" role="status">{statusMessage}</div>
     {/if}
 
     {#if !selecting && recentEntries.length}
@@ -1098,12 +1065,14 @@
       </section>
     {:else}
       {#each shelfRanges as [value] (value)}
-        <Tabs.Content {value} class="shelf-section" tabindex={!slots.length || searchQuery.trim() ? 0 : -1}>
+        <!-- svelte-ignore a11y_no_noninteractive_tabindex (empty results remain reachable from their tab) -->
+        <div role="tabpanel" id={tabPanelIdFor(componentId, value)}
+          aria-labelledby={tabIdFor(componentId, value)} hidden={range !== value}
+          class="shelf-section" tabindex={!slots.length || searchQuery.trim() ? 0 : -1}>
           {#if range === value}{@render shelfResults()}{/if}
-        </Tabs.Content>
+        </div>
       {/each}
     {/if}
-  </Tabs.Root>
 
   {#snippet shelfResults()}
     {#if searchQuery.trim()}
@@ -1118,15 +1087,15 @@
     {:else if loadFailed && filteredEntries.length === 0}
       <div class="empty-shelf">
         <p>未能读取本地书架，请检查资料目录状态后重试。</p>
-        <button type="button" class="pill-btn" onclick={() => void loadShelf(false)}>重新加载</button>
+        <MaterialButton variant="tonal" type="button" onclick={() => void loadShelf(false)}>重新加载</MaterialButton>
       </div>
     {:else if slots.length === 0}
       <div class="empty-shelf">
         {#if searchQuery.trim()}
           <p>没有符合当前条件的书籍。</p>
-          <button type="button" class="pill-btn" onclick={clearSearchFromInput}>
+          <MaterialButton variant="tonal" type="button" onclick={clearSearchFromInput}>
             {scope ? "显示组内所有书籍" : range === "favorites" ? "显示全部收藏" : "显示全部藏书"}
-          </button>
+          </MaterialButton>
         {:else if activeGroup}
           <p>这个分组还没有书籍。</p>
           <p class="section-hint">在书架上选书，再点「分组到」。</p>
@@ -1280,36 +1249,27 @@
 {/snippet}
 
 {#snippet cancelGroupDialog()}
-  <button type="button" class="pill-btn" bind:this={groupCancelButton} disabled={batchBusy}
-    onclick={() => closeGroupDialog()}>取消</button>
+  <MaterialButton variant="tonal" type="button" bind:button={groupCancelButton} disabled={batchBusy} onclick={() => closeGroupDialog()}>取消</MaterialButton>
 {/snippet}
 
-<Dialog.Root bind:open={groupDialogOpen}>
-  <Dialog.Portal>
-    <Dialog.Overlay class="atha-dialog-overlay" />
-    <Dialog.Content class="atha-dialog-content edit-dialog group-dialog"
-      onCloseAutoFocus={(event) => event.preventDefault()}
-      onEscapeKeydown={(event) => { event.preventDefault(); if (!batchBusy) closeGroupDialog(); }}
-      onInteractOutside={(event) => { event.preventDefault(); if (!batchBusy) closeGroupDialog(); }}>
-      <Dialog.Title class="dialog-heading">
-        {groupDialog === "create" ? "新建分组" : groupDialog === "manage" ? "管理分组" : "书籍分组"}
-      </Dialog.Title>
+<Overlay bind:open={groupDialogOpen} size="small"
+  label={groupDialog === "create" ? "新建分组" : groupDialog === "manage" ? "管理分组" : "书籍分组"}
+  headline={groupDialog === "create" ? "新建分组" : groupDialog === "manage" ? "管理分组" : "书籍分组"}
+  canDismiss={() => !batchBusy} initialFocus={() => groupCancelButton}
+  closed={closeGroupDialog}>
       {#if groupDialog === "move"}
-        <Dialog.Description class="dialog-sub">已选 {groupBatch.length} 册</Dialog.Description>
+        <p class="dialog-sub">已选 {groupBatch.length} 册</p>
         <div class="group-destinations">
-          <button type="button" class="group-destination new-group" disabled={!canMoveGroupBatch}
-            onclick={createFromMove}><FluentIcon name="add" size={18} /> 新建分组</button>
+          <MaterialButton variant="text" class="group-destination new-group" type="button" disabled={!canMoveGroupBatch} onclick={createFromMove}><FluentIcon name="add" size={18} /> 新建分组</MaterialButton>
           {#each grouping.groups as group (group.id)}
-            <button type="button" class="group-destination"
-              disabled={!canMoveGroupBatch || groupBatch.every(({ id }) => members.get(id) === group.id)}
-              onclick={() => moveToGroup(group.id)}>
+            <MaterialButton variant="text" class="group-destination" type="button" disabled={!canMoveGroupBatch || groupBatch.every(({ id }) => members.get(id) === group.id)} onclick={() => moveToGroup(group.id)}>
               <FluentIcon name="folder" size={18} /><span>{group.name}</span><FluentIcon name="chevron-right" size={16} />
-            </button>
+            </MaterialButton>
           {/each}
           {#if groupBatch.some(({ id }) => members.has(id))}
-            <button type="button" class="group-destination" disabled={!canMoveGroupBatch} onclick={() => moveToGroup(null)}>
+            <MaterialButton variant="text" class="group-destination" type="button" disabled={!canMoveGroupBatch} onclick={() => moveToGroup(null)}>
               <FluentIcon name="dismiss" size={18} /> 移出分组
-            </button>
+            </MaterialButton>
           {/if}
         </div>
         {#if groupError}<p class="group-error" role="alert">{groupError}</p>{/if}
@@ -1320,27 +1280,24 @@
         <form class="edit-form" onsubmit={saveGroupDialog}>
           <label class="field-block">
             <span>分组名称</span>
-            <input id={`${componentId}-group-name`} type="text" bind:value={groupName}
-              maxlength="120" disabled={batchBusy || groupBatchInvalid} />
+            <MaterialTextField id={`${componentId}-group-name`} type="text" bind:value={groupName}
+              maxlength={120} disabled={batchBusy || groupBatchInvalid} />
           </label>
           {#if groupError}<p class="group-error" role="alert">{groupError}</p>{/if}
           <div class="edit-actions group-dialog-actions">
             {#if groupDialog === "manage"}
-              <button type="button" class="pill-btn group-secondary group-delete" disabled={batchBusy} onclick={requestGroupDelete}>
+              <MaterialButton variant="tonal" class="group-secondary group-delete" type="button" disabled={batchBusy} onclick={requestGroupDelete}>
                 删除分组
-              </button>
+              </MaterialButton>
             {/if}
             {@render cancelGroupDialog()}
-            <button type="submit" class="accent-btn"
-              disabled={batchBusy || !groupName.trim() || (groupDialog === "create" && !canMoveGroupBatch)}>
+            <MaterialButton variant="filled" type="submit" disabled={batchBusy || !groupName.trim() || (groupDialog === "create" && !canMoveGroupBatch)}>
               {groupDialog === "create" ? "新建并移入" : "保存"}
-            </button>
+            </MaterialButton>
           </div>
         </form>
       {/if}
-    </Dialog.Content>
-  </Dialog.Portal>
-</Dialog.Root>
+</Overlay>
 
 {#if activeGroup}
   <ConfirmDialog bind:open={groupDeleteOpen} title="删除分组？"
@@ -1351,64 +1308,35 @@
   />
 {/if}
 
-<Dialog.Root bind:open={editDialogOpen}>
-  <Dialog.Portal>
-    <Dialog.Overlay forceMount>
-      {#snippet child({ props, open: isOpen })}
-        {#if isOpen}
-          <div {...props} class="atha-dialog-overlay" transition:fade={{ duration: 160 }}></div>
-        {/if}
-      {/snippet}
-    </Dialog.Overlay>
-    <Dialog.Content forceMount>
-      {#snippet child({ props, open: isOpen })}
-        {#if isOpen && editBook}
-          <div
-            {...props}
-            class="atha-dialog-content edit-dialog"
-            transition:scale={{ start: 0.96, duration: 200, easing: cubicOut }}
-          >
-            <Dialog.Title class="dialog-heading">编辑分类 · {editBook.title}</Dialog.Title>
-            <Dialog.Description class="dialog-sub">
+<Overlay bind:open={editDialogOpen} label="编辑分类" headline={`编辑分类 · ${editBook?.title ?? ""}`}>
+  {#if editBook}
+            <p class="dialog-sub">
               每行填写一个条目。书架搜索可以找到这些信息。
-            </Dialog.Description>
+            </p>
             <form class="edit-form" onsubmit={saveEditDialog}>
               <div class="edit-switch-row">
-                <label for="edit-fav-switch">收藏书籍</label>
-                <Switch.Root id="edit-fav-switch" bind:checked={editFavorite} class="atha-switch">
-                  <Switch.Thumb class="atha-switch-thumb" />
-                </Switch.Root>
+                <Switch label="收藏书籍" aria-label="收藏书籍" bind:checked={editFavorite} />
               </div>
-              <label class="field-block">
-                <span>标签（每行一个）</span>
-                <textarea rows="3" bind:value={editTagsText} placeholder="例如：精读"></textarea>
-              </label>
-              <label class="field-block">
-                <span>主题</span>
-                <textarea rows="2" bind:value={editSubjectsText} placeholder="例如：数字人文"></textarea>
-              </label>
-              <label class="field-block">
-                <span>系列</span>
-                <textarea rows="2" bind:value={editSeriesText} placeholder="例如：现代书房论集"></textarea>
-              </label>
+              <MaterialTextArea name="tags" label="标签（每行一个）" rows={3}
+                bind:value={editTagsText} placeholder="例如：精读" />
+              <MaterialTextArea name="subjects" label="主题" rows={2}
+                bind:value={editSubjectsText} placeholder="例如：数字人文" />
+              <MaterialTextArea name="series" label="系列" rows={2}
+                bind:value={editSeriesText} placeholder="例如：现代书房论集" />
               <div class="edit-actions">
                 {#if editBook.hasCustomCover}
-                  <button type="button" class="pill-btn" onclick={() => void handleResetCover(editBook!)}>
+                  <MaterialButton variant="tonal" type="button" onclick={() => void handleResetCover(editBook!)}>
                     <FluentIcon name="arrow-reset" size={14} /> 恢复默认封面
-                  </button>
+                  </MaterialButton>
                 {/if}
-                <button type="button" class="pill-btn" onclick={() => (editDialogOpen = false)}>
+                <MaterialButton variant="tonal" type="button" onclick={() => (editDialogOpen = false)}>
                   取消
-                </button>
-                <button type="submit" class="accent-btn">保存更改</button>
+                </MaterialButton>
+                <MaterialButton variant="filled" type="submit">保存更改</MaterialButton>
               </div>
             </form>
-          </div>
-        {/if}
-      {/snippet}
-    </Dialog.Content>
-  </Dialog.Portal>
-</Dialog.Root>
+  {/if}
+</Overlay>
 
 <ConfirmDialog
   bind:open={confirmState.open}
@@ -1423,7 +1351,7 @@
 
 <style>
   .library-shell {
-    padding: 36px 40px 96px 248px;
+    padding: 36px 40px 96px;
     max-width: 1480px;
     margin: 0 auto;
     min-height: 100vh;
@@ -1460,9 +1388,10 @@
   .group-heading,
   .shelf-tools,
   .shelf-sort-row {
+    --shelf-controls-gap: 8px;
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: var(--shelf-controls-gap);
     min-height: 44px;
   }
 
@@ -1481,24 +1410,6 @@
 
   .group-heading h1:focus { outline: none; }
 
-  .scope-return {
-    display: inline-flex;
-    align-items: center;
-    gap: 5px;
-    min-height: 44px;
-    flex: none;
-    padding-inline-end: 8px;
-    color: var(--accent);
-    font-size: 14px;
-    font-weight: 600;
-  }
-
-  .group-manage {
-    min-width: 44px;
-    min-height: 44px;
-    background: var(--bg-well);
-  }
-
   .folder-slot { min-width: 0; min-height: 44px; text-align: start; }
   .folder-slot.book-card { content-visibility: visible; gap: 11px; padding: 0; }
   .folder-slot.book-list-row { gap: 16px; }
@@ -1516,143 +1427,35 @@
     gap: 4px;
   }
 
-  .group-destination {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    min-height: 48px;
-    padding: 0 12px;
-    border-radius: var(--radius-md);
-    background: var(--bg-well);
-    text-align: start;
-  }
 
-  .group-destination span { flex: 1; overflow-wrap: anywhere; }
-  .group-destination :global(svg) { flex: none; }
-  .group-destination:hover:not(:disabled) { background: var(--bg-well-hover); }
-  .new-group { color: var(--accent); }
 
-  .group-action { color: var(--accent); }
 
-  .group-dialog { max-width: 420px; }
-  .group-dialog .edit-form { margin-top: 12px; }
-  .group-dialog :global(.dialog-sub) { margin: 0; }
-  .field-block input {
-    width: 100%;
-    min-height: 44px;
-    padding: 8px 12px;
-    border-radius: var(--radius-sm);
-    color: var(--ink-primary);
-    background: var(--bg-well);
-    font-size: 16px;
-  }
+
+
+
+
 
   .group-dialog-actions { gap: 8px; }
   .group-dialog-actions button { min-height: 44px; }
-  .group-secondary { margin-right: auto; }
-  .group-delete, .group-error { color: var(--danger); }
+
+  .group-error { color: var(--danger); }
   .group-error { margin: 0; font-size: 13px; }
 
-  :global(.range-tabs) {
-    display: flex;
-    flex: none;
-    gap: 2px;
-    padding-inline: 2px;
-    border-radius: var(--radius-sm);
-    background: var(--bg-well);
-  }
-
-  :global(.range-tab) {
-    position: relative;
-    display: grid;
-    place-items: center;
-    min-width: 44px;
-    min-height: 44px;
-    padding: 0;
-    border-radius: var(--radius-xs);
-    color: var(--ink-secondary);
-  }
-
-  :global(.range-tab:hover:not(:disabled)) { background: var(--bg-well-hover); color: var(--ink-primary); }
-
-  :global(.range-tab[aria-selected="true"]) {
-    color: var(--accent);
-    background: var(--accent-soft);
-  }
-
-  :global(.range-tab[aria-selected="true"]::after) {
-    position: absolute;
-    inset-inline: 16px;
-    inset-block-end: 5px;
-    border-block-end: 2px solid currentColor;
-    border-radius: 2px;
-    content: "";
-  }
-
-  .shelf-tools :global(.range-tab:focus-visible:not(:active)) {
-    --control-focus-fill: var(--focus-cue);
-    color: var(--focus-cue-ink) !important;
-  }
+  .range-tabs { flex: 0 0 96px; }
+  .range-tabs :global([role="tab"]) { min-inline-size: 48px; padding-inline: 0; }
 
   .search-pill {
     flex: 1;
     min-width: 0;
     display: flex;
     align-items: center;
-    height: 44px;
-    border-radius: var(--radius-sm);
+    gap: 8px;
   }
 
-  .search-mark,
-  .clear-search {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    flex: none;
-    height: 44px;
-    color: var(--ink-secondary);
-  }
 
-  .search-mark { padding-inline: 10px 6px; }
-  .clear-search { width: 44px; }
   .search-actions { display: flex; flex: none; align-items: center; }
 
-  .search-pill input {
-    flex: 1;
-    min-width: 0;
-    height: 44px;
-    padding: 0 4px 0 0;
-    font-size: 16px;
-  }
 
-  .search-pill input::placeholder { color: var(--ink-muted); font-size: 14px; }
-  .search-pill input::-webkit-search-cancel-button { appearance: none; }
-
-  .import-btn {
-    position: relative;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    gap: 3px;
-    padding-inline: 8px 11px;
-    min-width: 44px;
-    min-height: 44px;
-    border-radius: var(--radius-xs);
-    font-size: 14px;
-    font-weight: 600;
-    color: var(--accent);
-  }
-
-  .import-btn::before {
-    content: "";
-    position: absolute;
-    inset-inline-start: 0;
-    inset-block: 11px;
-    background: var(--bg-well-active);
-    width: 1px;
-  }
-
-  .import-btn:hover:not(:disabled) { background: var(--bg-well-hover); }
 
   .bar-controls,
   .selection-scope {
@@ -1662,31 +1465,15 @@
     gap: 8px;
   }
 
-  .bar-controls { margin-inline-start: auto; }
-  .selection-scope { white-space: nowrap; }
+  .bar-controls { gap: var(--shelf-controls-gap); }
+  .shelf-row-context { flex: 1; min-inline-size: 0; }
+  /* Reserve the mode controls' footprint so switching modes never moves Import. */
+  .shelf-layout-slot { inline-size: 44px; }
+  .bar-controls :global(.select-trigger) { inline-size: 64px; }
+  .selection-scope { flex-wrap: wrap; gap: var(--shelf-controls-gap); white-space: nowrap; }
   .selection-count { color: var(--ink-secondary); font-size: 14px; font-weight: 500; }
 
-  .shelf-layout-toggle,
-  .select-trigger,
-  .select-all {
-    min-width: 44px;
-    min-height: 44px;
-    border-radius: var(--radius-sm);
-  }
 
-  .shelf-layout-toggle,
-  .select-trigger.icon-btn {
-    background: var(--bg-well);
-  }
-
-  .shelf-layout-toggle:hover:not(:disabled),
-  .select-trigger.icon-btn:hover:not(:disabled) {
-    background: var(--bg-well-hover);
-  }
-
-  .select-trigger.icon-btn { width: 44px; padding-inline: 0; }
-  .select-trigger.accent-btn { padding-inline: 14px; }
-  .select-all { padding-inline: 10px; }
 
   .visually-hidden {
     position: absolute;
@@ -1697,33 +1484,6 @@
     clip-path: inset(50%);
     white-space: nowrap;
   }
-
-  .search-feedback {
-    margin-bottom: 20px;
-  }
-
-  .search-chip {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    height: 30px;
-    max-width: 100%;
-    padding: 0 12px;
-    border-radius: var(--radius-pill);
-    background: var(--accent-soft);
-    color: var(--accent);
-    font-size: 12.5px;
-    font-weight: 500;
-  }
-
-  .search-chip span {
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  .search-chip :global(svg) { flex: none; }
 
   .shelf-section {
     margin-top: 28px;
@@ -1988,14 +1748,14 @@
   .shelf-actions {
     position: fixed;
     z-index: 42;
-    left: max(248px, calc((100vw - 1480px) / 2 + 248px));
+    /* Static inline position follows the shelf when the side navigation expands. */
     bottom: calc(24px + var(--app-safe-area-bottom));
     display: flex;
     align-items: center;
     gap: 4px;
     padding: 6px 10px;
     border-radius: var(--radius-lg);
-    background: var(--bg-glass-strong);
+    background: var(--bg-raised-panel);
   }
 
   .selection-hint {
@@ -2009,27 +1769,6 @@
     display: flex;
     align-items: center;
     gap: 4px;
-  }
-
-  .shelf-action {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    gap: 5px;
-    min-height: 44px;
-    min-width: 44px;
-    padding: 0 9px;
-    border-radius: var(--radius-md);
-    font-size: 13px;
-    white-space: nowrap;
-  }
-
-  .shelf-action:hover {
-    background: var(--bg-well);
-  }
-
-  .shelf-action.danger {
-    color: var(--danger);
   }
 
   :global(.atha-switch) {
@@ -2058,13 +1797,6 @@
 
   :global(.atha-switch[data-state="checked"] .atha-switch-thumb) {
     transform: translateX(18px);
-  }
-
-  .edit-dialog {
-    left: 50%;
-    top: 50%;
-    transform: none;
-    translate: -50% -50%;
   }
 
   :global(.dialog-heading) {
@@ -2105,19 +1837,6 @@
     color: var(--ink-secondary);
   }
 
-  .field-block textarea {
-    width: 100%;
-    padding: 10px 14px;
-    border-radius: var(--radius-md);
-    background: var(--bg-well);
-    color: var(--ink-primary);
-    resize: vertical;
-  }
-
-  .field-block textarea:focus {
-    background: var(--bg-well-hover);
-  }
-
   .edit-actions {
     display: flex;
     flex-wrap: wrap;
@@ -2133,8 +1852,8 @@
 
     .shelf-section { margin-top: 18px; }
     .toast-banner { top: auto; bottom: calc(82px + var(--app-safe-area-bottom)); }
-    .shelf-action { min-width: 0; }
-    .group-action.shelf-action { background: var(--accent-soft); }
+
+
 
     .book-grid {
       grid-template-columns: repeat(var(--shelf-mobile-cols), minmax(0, 1fr));
@@ -2142,7 +1861,7 @@
     }
 
     .shelf-actions {
-      inset-inline: 0;
+      inset-inline: var(--batch-inset-start, 0px) 0;
       bottom: 0;
       border-radius: var(--radius-lg) var(--radius-lg) 0 0;
       padding: 8px calc(10px + var(--app-safe-area-right)) calc(10px + var(--app-safe-area-bottom)) calc(10px + var(--app-safe-area-left));
@@ -2151,26 +1870,22 @@
     .selection-options {
       width: 100%;
       justify-content: center;
+      flex-wrap: wrap;
       gap: 6px;
     }
 
-    .shelf-action {
-      flex: 1;
-      flex-direction: column;
-      gap: 3px;
-      min-height: 48px;
-      padding: 4px 2px;
-      background: var(--bg-well);
+    .library-shell.selecting {
+      padding-bottom: max(var(--shell-mobile-content-tail), var(--batch-bar-height));
     }
 
-    .library-shell.has-recent {
+    .library-shell.has-recent:not(.selecting) {
       padding-bottom: calc(var(--shell-mobile-content-tail) + var(--shelf-recent-fab-offset));
     }
   }
 
   @media (max-width: 420px) {
-    .search-mark { padding-inline: 8px 4px; }
-    .shelf-sort-row, .bar-controls { gap: 4px; }
+
+    .shelf-sort-row { --shelf-controls-gap: 4px; }
   }
 
 </style>

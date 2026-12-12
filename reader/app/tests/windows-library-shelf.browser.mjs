@@ -337,10 +337,10 @@ async function verifySettings(page, screenshots) {
   await section("appearance");
   const color = () => page.evaluate(() => getComputedStyle(document.body).backgroundColor);
   const mode = (name) => settings.getByRole("radio", { name, exact: true });
-  for (const label of ["跟随系统", "浅色纸感", "黑曜石暗色"]) await mode(label).waitFor();
-  await mode("黑曜石暗色").click();
+  for (const label of ["跟随系统", "浅色", "深色"]) await mode(label).waitFor();
+  await mode("深色").click();
   const dark = await color();
-  await mode("浅色纸感").click();
+  await mode("浅色").click();
   assert.notEqual(await color(), dark);
   assert.equal(await page.locator("html").getAttribute("data-app-theme"), "light");
   assert.equal(await page.evaluate((key) => JSON.parse(localStorage.getItem(key)).theme, appearanceKey), "light");
@@ -350,7 +350,7 @@ async function verifySettings(page, screenshots) {
   await settingsBack();
 
   await section("appearance");
-  await mode("黑曜石暗色").click();
+  await mode("深色").click();
   await settingsBack();
   await section("typography");
   await page.setViewportSize({ width: 1280, height: 900 });
@@ -361,7 +361,7 @@ async function verifySettings(page, screenshots) {
   await page.setViewportSize({ width: 360, height: 800 });
   await settingsBack();
   await section("appearance");
-  await mode("浅色纸感").click();
+  await mode("浅色").click();
   await settingsBack();
 
   await section("dictionary");
@@ -509,7 +509,7 @@ async function verifyReaderDefaults(page, settings, screenshots) {
   const dialog = page.getByRole("dialog", { name: "阅读排版设置" });
   await button(dialog, "标准").tap();
   await page.waitForFunction((key) => JSON.parse(localStorage.getItem(key)).preferences.density === "standard", key);
-  await button(dialog, "收起排版设置").tap();
+  await dialog.getByRole("button", { name: /^(关闭面板|关闭)$/ }).tap();
   await button(page, "返回书架").tap();
   await page.getByRole("navigation", { name: "主导航" }).getByRole("button", { name: "设置", exact: true }).tap();
   await openTypography();

@@ -2,7 +2,7 @@
 
 ## Status
 
-accepted
+implemented
 
 ## Problem
 
@@ -24,8 +24,8 @@ present
 
 ## Acceptance Criteria
 
-- [ ] 原文回跳、位置排序、高亮、重叠选择及备份反馈保持可用。
-- [ ] 实际操作主导航切换及重启、目录、设置和书架；宽窄屏无操作遮挡。
+- [x] 原文回跳、位置排序、高亮、重叠选择及备份反馈保持可用。
+- [x] 实际操作主导航切换及重启、目录、设置和书架；宽窄屏无操作遮挡。
 
 ## Files And Steps
 
@@ -53,12 +53,14 @@ Svelte、生产前端构建、Linux Tauri 定向场景、工作流门。
 
 ## Result
 
-待验收。
+- iteration 1；review findings：记忆弹窗和设置专项沿用旧控件选择器。repair：按真实对话框、Material 分组及菜单定位；validation cases：Linux 原生 memory-scale、source-return；remaining_delta：窄屏多选校验；evidence level：WebKitGTK；stop reason：继续修复。
+- iteration 2；review findings：书架操作栏可换行，库按钮触摸区超出可视边框。repair：检查每项文字和图标、点击中心、两两不重叠及视口边界；validation cases：settings、workspace，360、600、1000、1280、1600 CSS px；remaining_delta：无；evidence level：Linux Tauri；stop reason：通过。
+- iteration 3；review findings：关闭后的弹窗、选区安全区、挑书列表收缩；repair：只拦截可见弹层，选区换行、挑书允许滚动，补齐上下文菜单归属及侧栏安全区；validation cases：translation 和 memory 使用实际控件、排序与焦点，校正 PageDown 键值；remaining_delta：无；evidence level：Linux Tauri，212 px 可用宽度、844 × 300 矮窗口；stop reason：通过。
 
 ## Review
 
-待独立审查。
+独立只读审查的三项 blocking 及两项 non-blocking 均已处理。翻译弹窗关闭后实际翻页、五个选区操作可点击、矮窗口选择书籍均通过。
 
 ## Evidence And Residual Risks
 
-记录本地候选与平台覆盖。
+Svelte 检查、生产前端和 Linux 调试包构建通过。隔离 Xvfb 关闭后重新启动应用，经典导航恢复；原生文件选择框验证缺源提示、取消、重新导入与 ZIP 可读性。记录见 `artifacts/local/reader-integration/`。Windows、Android 未实测。

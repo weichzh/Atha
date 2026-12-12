@@ -1,4 +1,5 @@
 import fluentWarningUrl from "../../assets/fluent-warning.svg?url&no-inline";
+import "material/styles/base";
 import "./styles/tokens.css";
 import "./styles/app.css";
 import { mount } from "svelte";
@@ -83,6 +84,8 @@ if (readerRoute) {
   root.dataset.appTone = tone;
 }
 
+root.dataset.theme = "baseline";
+root.dataset.themeMode = tone;
 bindSystemBarsListeners();
 syncSystemBarsMode(false, tone === "dark");
 

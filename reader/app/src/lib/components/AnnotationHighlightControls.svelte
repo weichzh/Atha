@@ -1,5 +1,5 @@
 <script lang="ts">
-  import FluentIcon from "./ui/FluentIcon.svelte";
+  import RadioChoice from "./ui/RadioChoice.svelte";
   import { uiPrefs } from "../data/ui-prefs.svelte.ts";
   import { ANNOTATION_HIGHLIGHT_PALETTE as palette } from "../engine/annotation-highlight-style.ts";
 
@@ -18,21 +18,11 @@
   const color = $derived(uiPrefs.state.annotationHighlightColor);
   const strength = $derived(uiPrefs.state.annotationHighlightStrength);
 
-  function select(event: MouseEvent, patch: Parameters<typeof uiPrefs.setAnnotationHighlight>[0]) {
+  function select(patch: Parameters<typeof uiPrefs.setAnnotationHighlight>[0]) {
     saveError = !uiPrefs.setAnnotationHighlight(patch);
-    if (saveError) event.preventDefault(); // Restore the previously checked native radio.
+    return !saveError;
   }
 </script>
-
-{#snippet option(name: string, label: string, checked: boolean, day: string, night: string, choose: (event: MouseEvent) => void)}
-  <label class="highlight-choice">
-    <input type="radio" {name} {checked} onclick={choose} />
-    <span class="choice-face">
-      <mark style:--highlight-day={day} style:--highlight-night={night}>{label}</mark>
-      <span class="choice-check" aria-hidden="true"><FluentIcon name="checkmark" size={13} /></span>
-    </span>
-  </label>
-{/snippet}
 
 <section class="highlight-controls" aria-labelledby={`${id}-title`}>
   <h3 id={`${id}-title`}>标注高亮</h3>
@@ -41,16 +31,20 @@
       <legend class="visually-hidden">标注高亮颜色</legend>
       {#each colors as item (item.value)}
         {@const [day, night] = palette[item.value][strength]}
-        {@render option(`${id}-color`, item.label, color === item.value, day, night,
-          (event) => select(event, { annotationHighlightColor: item.value }))}
+        <RadioChoice name={`${id}-color`} value={item.value} label={item.label}
+          checked={color === item.value} choose={() => select({ annotationHighlightColor: item.value })}>
+          <mark style:--highlight-day={day} style:--highlight-night={night}>{item.label}</mark>
+        </RadioChoice>
       {/each}
     </fieldset>
     <fieldset class="highlight-options">
       <legend class="visually-hidden">标注高亮清晰程度</legend>
       {#each strengths as item (item.value)}
         {@const [day, night] = palette[color][item.value]}
-        {@render option(`${id}-strength`, item.label, strength === item.value, day, night,
-          (event) => select(event, { annotationHighlightStrength: item.value }))}
+        <RadioChoice name={`${id}-strength`} value={item.value} label={item.label}
+          checked={strength === item.value} choose={() => select({ annotationHighlightStrength: item.value })}>
+          <mark style:--highlight-day={day} style:--highlight-night={night}>{item.label}</mark>
+        </RadioChoice>
       {/each}
     </fieldset>
   </div>
@@ -90,55 +84,11 @@
 
   .highlight-options {
     display: flex;
-    gap: 6px;
+    flex-wrap: wrap;
     min-inline-size: 0;
     padding: 0;
     margin: 0;
     border: 0;
-  }
-
-  .highlight-choice {
-    display: grid;
-    position: relative;
-    min-inline-size: 58px;
-  }
-
-  .highlight-choice input {
-    position: absolute;
-    inset: 0;
-    width: 100%;
-    height: 100%;
-    margin: 0;
-    opacity: 0;
-    cursor: pointer;
-  }
-
-  .choice-face {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    gap: 3px;
-    min-block-size: 44px;
-    padding: 4px 5px;
-    border-radius: var(--radius-md);
-    background: var(--bg-well);
-    color: var(--ink-primary);
-    font-size: 13px;
-  }
-
-  .highlight-choice:hover .choice-face {
-    background: var(--bg-well-hover);
-  }
-
-  input:checked + .choice-face {
-    background: var(--accent-soft);
-  }
-
-  input:focus-visible + .choice-face {
-    background: var(--bg-well-active);
-    text-decoration: underline;
-    text-decoration-thickness: 2px;
-    text-underline-offset: 3px;
   }
 
   mark {
@@ -152,15 +102,6 @@
 
   :global(.reader-root[data-app-theme="dark"]) mark {
     --highlight-sample: var(--highlight-night);
-  }
-
-  .choice-check {
-    display: flex;
-    visibility: hidden;
-  }
-
-  input:checked + .choice-face .choice-check {
-    visibility: visible;
   }
 
   .highlight-error {

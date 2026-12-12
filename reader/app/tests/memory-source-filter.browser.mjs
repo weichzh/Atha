@@ -49,7 +49,7 @@ export async function verifyMemorySourceFilter(browser, url, evidenceDir) {
     const rootRow = memory.locator(`.hit-row[data-message-id="${root.id}"]`);
     assert.equal(await rootRow.locator(".hit-quote").textContent(), root.source.selectedText);
     assert.equal(await rootRow.locator(".hit-note").count(), 0, "an original is neither a note nor labeled as a pure marking");
-    assert.equal(await sort.inputValue(), "recent");
+    assert.equal(await sort.inputValue(), "最近");
     assert.ok(await sort.isDisabled());
     await search("潮汐");
     assert.deepEqual(await ids(), [root.id]);
@@ -59,11 +59,12 @@ export async function verifyMemorySourceFilter(browser, url, evidenceDir) {
       assert.deepEqual(await ids(), [], `the quote does not contain ${query}`);
     }
     await search("潮汐线");
-    assert.equal(await sort.inputValue(), "relevance");
+    assert.equal(await sort.inputValue(), "相关");
     assert.deepEqual(await ids(), [root.id], "the quote matches the long query only once");
-    await sort.selectOption("recent");
+    await sort.click();
+    await page.getByRole("option", { name: "最近", exact: true }).click();
     await ready();
-    assert.equal(await sort.inputValue(), "recent");
+    assert.equal(await sort.inputValue(), "最近");
     assert.deepEqual(await ids(), [root.id]);
 
     await mkdir(evidenceDir, { recursive: true });

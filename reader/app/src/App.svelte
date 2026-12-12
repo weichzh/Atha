@@ -1,4 +1,5 @@
 <script lang="ts">
+  import MaterialButton from "./lib/components/ui/Button.svelte";
   import { onMount, tick } from "svelte";
   import FluentIcon from "./lib/components/ui/FluentIcon.svelte";
   import FluentIconSprite from "./lib/components/ui/FluentIconSprite.svelte";
@@ -9,6 +10,8 @@
   import DesktopContextMenu from "./lib/components/DesktopContextMenu.svelte";
   import LibraryView from "./lib/components/LibraryView.svelte";
   import MemoryView from "./lib/components/MemoryView.svelte";
+  import { uiPrefs } from "./lib/data/ui-prefs.svelte.ts";
+  import ClassicNavigation from "./lib/components/ClassicNavigation.svelte";
   import NavRail from "./lib/components/NavRail.svelte";
   import { registerBackHandler, installGlobalBackDispatcher } from "./lib/data/back-stack.ts";
   import { DEMO_BOOKS, DEMO_PRIMARY_BOOK_ID } from "./lib/data/demo-seed.ts";
@@ -465,28 +468,34 @@
 {/if}
 
 {#if !tauriOnReader}
-  <div class="app-frame" class:shelf-selecting={activeRoute === "library" && shelfSelecting} class:behind-opening={entryActive} hidden={activeRoute === "reader" && !entryActive} inert={entryActive || activeRoute === "reader"}>
-    <NavRail {activeTab} {bookCount} onSelect={switchTab} />
-
-    {#if activeTab === "library"}
-      <LibraryView
-        bind:this={libraryViewRef}
-        active={!entryActive && activeRoute === "library"}
-        pendingCoverSource={coverReady ? undefined : readerCover?.source}
-        onOpenReader={openShelfBook}
-        onBookMenu={desktopMenus ? showBookMenu : undefined}
-        onBooksUpdated={(list) => (bookCount = list.length)}
-        onSelectingChange={(selecting) => (shelfSelecting = selecting)}
-      />
-    {:else if activeTab === "memory"}
-      <MemoryView
-        active={activeRoute === "memory"}
-        launchBlocked={readerLaunchInFlight}
-        onOpenReader={openMemoryBook}
-      />
+  <div class="app-frame" data-ui-style={uiPrefs.state.uiStyle} class:shelf-selecting={activeRoute === "library" && shelfSelecting} class:behind-opening={entryActive} hidden={activeRoute === "reader" && !entryActive} inert={entryActive || activeRoute === "reader"}>
+    {#if uiPrefs.state.uiStyle === "classic"}
+      <ClassicNavigation {activeTab} {bookCount} onSelect={switchTab} />
     {:else}
-      <AppSettingsView />
+      <NavRail {activeTab} {bookCount} onSelect={switchTab} />
     {/if}
+
+    <div class="app-content">
+      {#if activeTab === "library"}
+        <LibraryView
+          bind:this={libraryViewRef}
+          active={!entryActive && activeRoute === "library"}
+          pendingCoverSource={coverReady ? undefined : readerCover?.source}
+          onOpenReader={openShelfBook}
+          onBookMenu={desktopMenus ? showBookMenu : undefined}
+          onBooksUpdated={(list) => (bookCount = list.length)}
+          onSelectingChange={(selecting) => (shelfSelecting = selecting)}
+        />
+      {:else if activeTab === "memory"}
+        <MemoryView
+          active={activeRoute === "memory"}
+          launchBlocked={readerLaunchInFlight}
+          onOpenReader={openMemoryBook}
+        />
+      {:else}
+        <AppSettingsView />
+      {/if}
+    </div>
   </div>
 {/if}
 
@@ -505,15 +514,10 @@
 {/if}
 
 {#if entryActive || (activeRoute === "reader" && readerScreen === "waiting")}
-  <button
-    bind:this={openingBack}
-    type="button"
-    class="icon-btn opening-back"
-    aria-label={activeTab === "memory" ? "返回记忆" : "返回书架"}
-    onclick={backFromOpening}
+  <MaterialButton kind="icon" variant="standard" class="opening-back" bind:button={openingBack} type="button" aria-label={activeTab === "memory" ? "返回记忆" : "返回书架"} onclick={backFromOpening}
   >
     <FluentIcon name="arrow-left" size={19} />
-  </button>
+  </MaterialButton>
 {/if}
 
 {#if activeRoute === "reader"}
@@ -544,7 +548,7 @@
     {:else if readerBootError}
       <div class="reader-boot-error" role="alert">
         <p>未能加载阅读器。</p>
-        <button type="button" class="pill-btn" onclick={() => void handleBackToShelf()}>返回书架</button>
+        <MaterialButton variant="tonal" type="button" onclick={() => void handleBackToShelf()}>返回书架</MaterialButton>
       </div>
     {/if}
   </div>
@@ -553,9 +557,46 @@
 <style>
   .app-frame {
     min-height: 100vh;
-    padding: var(--app-safe-area-top) var(--app-safe-area-right) var(--app-safe-area-bottom) var(--app-safe-area-left);
+    --content-safe-start: var(--app-safe-area-left);
     background: var(--bg-canvas);
     color: var(--ink-primary);
+  }
+
+  /* A side rail participates in layout, including the stock rail's expand animation.
+     A fixed bottom bar occupies no grid track. Keep the page mounted in column two. */
+  .app-frame:not([hidden]) {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: start;
+  }
+
+  .app-content {
+    grid-column: 2;
+    padding: var(--app-safe-area-top) var(--app-safe-area-right) var(--app-safe-area-bottom) var(--content-safe-start);
+  }
+
+  @media (min-width: 900px) {
+    .app-frame { --content-safe-start: 0px; }
+  }
+
+  .app-frame[data-ui-style="classic"] {
+    --classic-rail-width: 84px;
+    --shell-mobile-nav-height: 62px;
+    --shell-mobile-nav-gap: 10px;
+    --shell-mobile-nav-offset: calc(var(--shell-mobile-nav-height) + var(--shell-mobile-nav-gap));
+  }
+
+  @media (min-width: 600px) and (max-width: 899px) {
+    .app-frame[data-ui-style="classic"] {
+      --content-safe-start: 0px;
+      --shell-mobile-nav-offset: 0px;
+      --batch-inset-start: calc(var(--classic-rail-width) + var(--app-safe-area-left));
+    }
+
+    :global(html[data-shell-ime]) .app-frame[data-ui-style="classic"] {
+      --content-safe-start: var(--app-safe-area-left);
+      --batch-inset-start: 0px;
+    }
   }
 
   .app-frame :global(.library-shell),
@@ -584,11 +625,15 @@
       --shell-mobile-content-tail: 76px;
     }
 
-    .app-frame.shelf-selecting :global(.nav-shell),
+    .app-frame[data-ui-style="material"].shelf-selecting :global(.nav-shell),
     :global(html[data-shell-ime]) .app-frame :global(.nav-shell),
     :global(html[data-shell-ime]) .app-frame :global(.recent-fab) {
       display: none;
     }
+  }
+
+  @media (max-width: 599px) {
+    .app-frame.shelf-selecting :global(.classic-navigation) { display: none; }
   }
 
   .reader-route, .opening-veil, .opening-art {
@@ -622,7 +667,7 @@
     pointer-events: none;
   }
 
-  .opening-back {
+  :global(.opening-back) {
     position: fixed;
     top: calc(var(--app-safe-area-top) + 12px);
     left: calc(var(--app-safe-area-left) + 12px);

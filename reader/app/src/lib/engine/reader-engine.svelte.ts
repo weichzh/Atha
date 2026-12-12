@@ -47,6 +47,12 @@ export interface ReaderEngineCallbacks {
   onOpenLightbox: (target: HTMLElement) => void;
 }
 
+function rawStylesheetHref(url: string): string {
+  const href = new URL(url, location.href);
+  if (import.meta.env.DEV) href.searchParams.set("direct", "");
+  return href.href;
+}
+
 interface TextSegment {
   node: Text;
   start: number;
@@ -267,9 +273,10 @@ function clearReaderHighlights() {
 function hasActiveModalOverlay(event?: Event): boolean {
   if (typeof document === "undefined") return false;
   if (
-    document.querySelector(
+    Array.from(document.querySelectorAll<HTMLElement>(
       'dialog[open], [role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"], .atha-lightbox',
-    )
+    )).some((element) => !element.closest("dialog:not([open]), [inert], [hidden], [aria-hidden=true]") &&
+      element.getClientRects().length && getComputedStyle(element).visibility === "visible")
   ) {
     return true;
   }
@@ -627,8 +634,8 @@ export class ReaderEngine {
       projectSvgColorScheme: webKitGtk,
       // WebKitGTK does not resolve @counter-style defined in the reading shadow.
       projectShadowCounters: webKitGtk,
-      themeStyleSource: { href: new URL(bookThemeCssUrl, location.href).href },
-      readerStyleSource: { href: new URL(bookReaderCssUrl, location.href).href },
+      themeStyleSource: { href: rawStylesheetHref(bookThemeCssUrl) },
+      readerStyleSource: { href: rawStylesheetHref(bookReaderCssUrl) },
       formulaPlaceholderUrl: new URL(formulaPlaceholderUrl, location.href).href,
       onLateLayout: (anchor: { offset: number; pageIndex: number | null; scrollTop: number | null }) => {
         if (this.disposed) return;

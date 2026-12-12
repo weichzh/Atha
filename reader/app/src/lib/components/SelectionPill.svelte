@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { Toolbar } from "material/svelte";
+  import MaterialButton from "./ui/Button.svelte";
   import { autoUpdate, computePosition, flip, offset, shift } from "@floating-ui/dom";
   import FluentIcon from "./ui/FluentIcon.svelte";
   import { prefersReducedMotion as reducedMotion } from "svelte/motion";
@@ -66,112 +68,51 @@
 <div
   bind:this={pillEl}
   class="selection-capsule"
-  class:fresh-selection={!selection.existingRootId}
-  role="toolbar"
-  tabindex="-1"
-  aria-label="选区操作"
   transition:scale={{ start: 0.94, duration: reducedMotion.current ? 0 : 150, easing: cubicOut }}
 >
+  <Toolbar variant="floating" color="vibrant" aria-label="选区操作">
+  <div class="selection-actions">
   {#if !selection.existingRootId}
-    <button type="button" class="cap-btn" aria-label="标注" title="标注" onclick={onHighlight}>
+    <MaterialButton kind="icon" variant="standard" class="cap-btn" type="button" aria-label="标注" title="标注" onclick={onHighlight}>
       <FluentIcon name="highlight" size={18} />
-    </button>
+    </MaterialButton>
   {/if}
-  <button type="button" class="cap-btn" aria-label="对话" title="对话" onclick={onDiscuss}>
+  <MaterialButton kind="icon" variant="standard" class="cap-btn" type="button" aria-label="对话" title="对话" onclick={onDiscuss}>
     <FluentIcon name="comment-add" size={18} />
-  </button>
-  <button type="button" class="cap-btn" aria-label="查词" title="查词" onclick={onLookup}>
+  </MaterialButton>
+  <MaterialButton kind="icon" variant="standard" class="cap-btn" type="button" aria-label="查词" title="查词" onclick={onLookup}>
     <FluentIcon name="book-open" size={18} />
-  </button>
+  </MaterialButton>
   {#if selection.existingRootId}
     {#if onDelete}
-      <button type="button" class="cap-btn danger" aria-label="删除" title="删除" onclick={onDelete}>
+      <MaterialButton kind="icon" variant="standard" tone="error" class="cap-btn danger" type="button" aria-label="删除" title="删除" onclick={onDelete}>
         <FluentIcon name="delete" size={18} />
-      </button>
+      </MaterialButton>
     {/if}
   {:else}
-    <button type="button" class="cap-btn" aria-label="翻译" title="翻译" aria-haspopup="dialog"
-      onclick={onTranslate} onpointerdown={preserveSelectionOnPress}>
+    <MaterialButton kind="icon" variant="standard" class="cap-btn" type="button" aria-label="翻译" title="翻译" aria-haspopup="dialog" onclick={onTranslate} onpointerdown={preserveSelectionOnPress}>
       <FluentIcon name="translate" size={18} />
-    </button>
-    <button type="button" class="cap-btn" aria-label="复制" title="复制" onclick={onCopy}
-      onpointerdown={preserveSelectionOnPress}>
+    </MaterialButton>
+    <MaterialButton kind="icon" variant="standard" class="cap-btn" type="button" aria-label="复制" title="复制" onclick={onCopy} onpointerdown={preserveSelectionOnPress}>
       <FluentIcon name="copy" size={18} />
-    </button>
+    </MaterialButton>
   {/if}
+  </div>
+  </Toolbar>
 </div>
 
 <style>
-  .selection-capsule {
-    --control-focus-fill: rgba(255, 255, 255, 0.37);
-    --control-press-fill: rgba(255, 255, 255, 0.23);
-    --ink-primary: var(--ink-selection-pill);
-    position: fixed;
-    z-index: 65;
-    display: inline-flex;
-    align-items: center;
-    gap: 2px;
-    padding: 4px;
-    border-radius: var(--radius-pill);
-    background: var(--bg-selection-pill);
-    color: var(--ink-selection-pill);
-    backdrop-filter: blur(22px) saturate(160%);
-    -webkit-backdrop-filter: blur(22px) saturate(160%);
-    box-shadow: var(--shadow-popover);
-    max-width: calc(100vw - max(14px, var(--safe-area-left)) - max(14px, var(--safe-area-right)));
-    overflow-x: auto;
-  }
-
-  .fresh-selection {
+  .selection-actions {
+    display: flex;
     flex-wrap: wrap;
     justify-content: center;
-    overflow: visible;
+    gap: 4px;
+    max-inline-size: calc(100vw - max(14px, var(--safe-area-left)) - max(14px, var(--safe-area-right)) - 16px);
   }
 
-  .cap-btn {
-    display: grid;
-    place-items: center;
-    flex: none;
-    inline-size: 36px;
-    block-size: 36px;
-    padding: 0;
-    border-radius: var(--radius-pill);
-    color: inherit;
-  }
-
-  .cap-btn.danger {
-    color: #f48c84;
-  }
-
-  @media (hover: hover) {
-    .cap-btn:hover {
-      background-color: rgba(255, 255, 255, 0.12);
-    }
-  }
-
-  @media (prefers-reduced-motion: no-preference) {
-    .cap-btn {
-      transition: background-color 140ms var(--ease-smooth);
-    }
-  }
-
-  @media (forced-colors: active) {
-    .selection-capsule {
-      --control-focus-fill: Highlight;
-      --control-press-fill: ButtonText;
-    }
-  }
-
-  @media (pointer: coarse) {
-    .fresh-selection {
-      /* Five 44px targets and 8px of padding fit the 228px safe width. */
-      column-gap: 0;
-      border-radius: var(--radius-xl);
-    }
-
-    .cap-btn {
-      inline-size: 44px;
-      block-size: 44px;
-    }
+  .selection-capsule {
+    position: fixed;
+    z-index: 65;
+    max-width: calc(100vw - max(14px, var(--safe-area-left)) - max(14px, var(--safe-area-right)));
   }
 </style>

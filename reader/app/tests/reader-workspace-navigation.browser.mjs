@@ -47,7 +47,7 @@ async function verifyQuoteMenu(page, thread, jump, width, touch, later) {
   };
   const focused = locator => locator.evaluate(el => document.activeElement === el);
   const back = () => page.evaluate(() => window.__athaHandleBack());
-  const waitForMenuFocus = () => page.waitForFunction(() => document.activeElement?.matches(".quote-menu-item"));
+  const waitForMenuFocus = () => page.waitForFunction(() => document.activeElement?.matches('[role="menuitem"]'));
 
   await jump.waitFor();
   assert.equal(await thread.getByRole("button", { name: "跳回原文", exact: true }).count(), 0);
@@ -74,9 +74,10 @@ async function verifyQuoteMenu(page, thread, jump, width, touch, later) {
     await waitForMenuFocus();
     assert.ok(await entry.evaluate(el => {
       const style = getComputedStyle(el);
-      return style.outlineStyle === "none" && style.borderTopWidth === "0px" &&
-        style.backgroundColor !== "rgba(0, 0, 0, 0)";
-    }), "keyboard-highlighted item uses a fill rather than a frame");
+      return (style.outlineStyle !== "none" && parseFloat(style.outlineWidth) > 0) ||
+        style.backgroundColor !== "rgba(0, 0, 0, 0)" ||
+        parseFloat(getComputedStyle(el, "::before").opacity) > 0;
+    }), "keyboard-highlighted stock menu item has a visible focus indicator");
   }
   await screenshot("menu");
 
@@ -315,7 +316,7 @@ async function verifyAtWidth(browser, url, width, height, threePanes, verifyRetu
       await missing.waitFor();
       await page.getByRole("button", { name: "挑书", exact: true }).click();
       const dialog = page.getByRole("dialog", { name: "挑书", exact: true });
-      await dialog.locator(`label:has(input[value="${editionId}"])`).click();
+      await dialog.locator(`.mtrl-radios__item:has(> input[value="${editionId}"]) > label`).click();
       await dialog.getByRole("button", { name: "确认" }).click();
       await dialog.waitFor({ state: "hidden" });
       await missing.waitFor({ state: "hidden" });

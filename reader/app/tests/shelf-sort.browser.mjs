@@ -29,7 +29,7 @@ async function assertSort(page, name, direction) {
 async function assertRange(page, name) {
   const tab = range(page, name);
   assert.equal(await tab.getAttribute("aria-selected"), "true");
-  assert.equal(await ranges(page).locator('[tabindex="0"]').count(), 1);
+  assert.equal(await ranges(page).getByRole("tab").evaluateAll(tabs => tabs.filter(tab => tab.tabIndex === 0).length), 1);
   const panel = page.getByRole("tabpanel", { name, exact: true });
   assert.equal(await panel.getAttribute("id"), await tab.getAttribute("aria-controls"));
   assert.equal(await tab.getAttribute("id"), await panel.getAttribute("aria-labelledby"));
@@ -40,15 +40,15 @@ async function assertToolbarsFit(page) {
   const bound = await page.locator(".shelf-header").evaluate((header) => {
     const box = (selector) => header.querySelector(selector).getBoundingClientRect();
     const [tabs, group, search, add, sort, view, select] = [
-      ".range-tabs", '[data-slot="input-group"]', "input[type=search]", ".import-btn", ".sort-menu-trigger",
+      ".range-tabs", '[data-slot="input-group"]', ".search-pill .mtrl-text-field", ".import-btn", ".sort-menu-trigger",
       ".shelf-layout-toggle", ".select-trigger",
     ].map(box);
+    const mid = (rect) => (rect.top + rect.bottom) / 2;
     return document.documentElement.scrollWidth <= innerWidth &&
-      tabs.left >= 0 && tabs.right <= group.left && group.left < search.left && search.right <= add.left &&
-      add.right === group.right && group.right <= innerWidth &&
-      tabs.y === search.y && search.y === add.y &&
-      sort.right <= view.left && view.right <= select.left && Math.abs(select.right - group.right) < 1 &&
-      Math.abs((sort.top + sort.bottom) / 2 - (view.top + view.bottom) / 2) < 1 && view.y === select.y && search.bottom <= sort.top &&
+      tabs.left >= 0 && tabs.right <= group.left && search.left >= group.left && search.right <= group.right &&
+      search.width >= 132 && Math.abs(mid(tabs) - mid(search)) < 1 &&
+      search.bottom <= sort.top && sort.right <= add.left && add.right <= view.left && view.right <= select.left &&
+      Math.abs(select.right - group.right) < 1 && [add, view, select].every((rect) => Math.abs(mid(sort) - mid(rect)) < 1) &&
       [tabs, search, add, sort, view, select].every((rect) => rect.height >= 44) &&
       header.querySelector(".sort-menu-trigger").scrollWidth <= sort.width;
   });
@@ -89,6 +89,7 @@ async function exercise(browser, url, width, captures) {
       }));
       await trigger.tap();
       const options = menu.getByRole("menuitemradio");
+      await options.first().waitFor();
       assert.deepEqual((await options.allTextContents()).map(text => text.trim()), [...labels, "A–Z", "Z–A"]);
       assert.equal(await shelfOrderItem(page, "书名").getAttribute("aria-checked"), "true");
       assert.equal(await shelfOrderItem(page, "A–Z").getAttribute("aria-checked"), "true");
@@ -104,33 +105,37 @@ async function exercise(browser, url, width, captures) {
       const favorites = range(page, "收藏");
       assert.ok(await focused(favorites));
       assert.ok(await favorites.evaluate((el) => {
-        const style = getComputedStyle(el);
-        const mark = getComputedStyle(el, "::after");
-        return style.outlineStyle === "none" && style.borderTopWidth === "0px" &&
-          style.backgroundColor !== getComputedStyle(el.previousElementSibling).backgroundColor &&
-          mark.borderBottomWidth === "2px";
-      }));
+        const indicator = el.closest('[role="tablist"]').querySelector(".mtrl-tabs__indicator");
+        const tab = el.getBoundingClientRect();
+        const mark = indicator.getBoundingClientRect();
+        return getComputedStyle(el).outlineStyle === "solid" &&
+          mark.height >= 2 && Math.abs(tab.x + tab.width / 2 - mark.x - mark.width / 2) < 2;
+      }), "the Material focus outline and selected underline are both visible");
       await page.screenshot({ path: join(captures, "mobile-320-keyboard.png") });
       await page.emulateMedia({ forcedColors: "active" });
       assert.ok(await favorites.evaluate((el) => {
         const style = getComputedStyle(el);
-        return style.outlineStyle === "none" && style.forcedColorAdjust === "none" &&
-          style.backgroundColor !== getComputedStyle(el.previousElementSibling).backgroundColor;
-      }));
+        const inactive = getComputedStyle(el.previousElementSibling);
+        const indicator = getComputedStyle(el.closest('[role="tablist"]').querySelector(".mtrl-tabs__indicator"));
+        return style.outlineStyle === "solid" && style.forcedColorAdjust === "none" &&
+          style.backgroundColor !== inactive.backgroundColor &&
+          indicator.backgroundColor === style.backgroundColor;
+      }), "forced colors retain the focus cue and selection marker");
       await page.emulateMedia({ forcedColors: "none" });
       await page.keyboard.press("ArrowLeft");
       await assertRange(page, "全部藏书");
       await assertOrder(page, [a, b, c, d, e]);
 
-      for (const control of [query(page), page.getByRole("button", { name: "导入", exact: true }),
-        trigger,
+      for (const control of [query(page), trigger, page.getByRole("button", { name: "导入", exact: true }),
         page.getByRole("button", { name: "清单列表" }), page.getByRole("button", { name: "选择", exact: true })]) {
         await page.keyboard.press("Tab");
         assert.ok(await focused(control), "Tab follows the visual rows");
       }
-      await page.keyboard.press("Shift+Tab");
-      await page.keyboard.press("Shift+Tab");
-      assert.ok(await focused(trigger));
+      for (const control of [page.getByRole("button", { name: "清单列表" }),
+        page.getByRole("button", { name: "导入", exact: true }), trigger]) {
+        await page.keyboard.press("Shift+Tab");
+        assert.ok(await focused(control), "reverse Tab follows the same order");
+      }
       await page.keyboard.press("Space");
       await shelfOrderItem(page, "最近添加").press("Enter");
       await menu.waitFor({ state: "hidden" });
@@ -189,7 +194,7 @@ async function exercise(browser, url, width, captures) {
     await assertSort(page, "书名", "A–Z");
     await assertOrder(page, [b, c, d]);
     await page.getByRole("heading", { name: "搜索结果" }).waitFor();
-    await page.getByRole("button", { name: "搜索：Lin" }).click();
+    await page.getByRole("button", { name: "清空搜索" }).click();
     await assertOrder(page, [a, b, c, d, e]);
     await query(page).fill("Alpha 10");
     await assertOrder(page, [b]);
