@@ -1467,9 +1467,10 @@
     position: absolute;
     inset: auto 0 0;
     width: 100%;
-    height: min(var(--reader-mobile-sheet-h, 78dvh), calc(100% - env(safe-area-inset-top, 0px)));
+    height: var(--reader-mobile-sheet-h, 78dvh);
+    max-height: calc(100% - var(--safe-area-top));
     border-radius: var(--radius-lg) var(--radius-lg) 0 0;
-    padding: 12px 16px calc(12px + env(safe-area-inset-bottom, 0px));
+    padding: 12px 16px calc(12px + var(--safe-area-bottom));
     background: var(--bg-elevated);
   }
 
@@ -1481,7 +1482,7 @@
   @media (max-height: 530px) {
     .workspace-overlay.compact .pane-b,
     .workspace-overlay.compact .pane-c {
-      height: calc(100% - env(safe-area-inset-top, 0px));
+      height: 100%;
     }
   }
 
