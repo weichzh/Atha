@@ -70,6 +70,7 @@ commands.allow = [
   "message_reply",
   "message_delete",
   "message_search",
+  "message_links",
   "message_relationships",
   "message_revisions",
   "message_source_captures",
@@ -77,6 +78,7 @@ commands.allow = [
   "message_reselect",
   "message_reanchor",
   "message_import_legacy",
+  "message_save_markdown",
   "message_export",
 ]
 

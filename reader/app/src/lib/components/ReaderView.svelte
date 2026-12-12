@@ -845,6 +845,7 @@
 
     <!-- Regions B & C: C1 Conversation Workspace -->
     <NotesWorkspace
+      initialMessageId={engine.initialJumpLocated ? initialJump?.messageId : undefined}
       {engine}
       mode={notesMode}
       {selectedRootId}

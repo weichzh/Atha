@@ -17,6 +17,7 @@
     ConversationView,
     DeletedMessage,
     RootMessageView,
+    MessageLink,
     MessageSearchHit,
     MessageSearchTarget,
     MessageView,
@@ -25,6 +26,8 @@
   } from "../../messages.ts";
   import { renderSafeMessageHtml } from "../data/message-doc.ts";
   import { readerWorkspaceLayout } from "../data/reader-layout.ts";
+  import { copyAppText } from "../data/desktop-clipboard.ts";
+  import { messageAddress, notesMarkdown, saveNotesMarkdown } from "../data/notes-markdown.ts";
   import { getMessageClient } from "../data/message-adapter.ts";
   import type { ReaderEngine } from "../engine/reader-engine.svelte.ts";
   import type { ComposerSubmitPayload } from "../types.ts";
@@ -38,6 +41,7 @@
     engine: ReaderEngine;
     mode: "closed" | "list" | "thread" | "reading-source";
     selectedRootId: string | null;
+    initialMessageId?: string;
     pendingDraft: Awaited<ReturnType<ReaderEngine["captureSelectionDraft"]>>;
     viewportWidth: number;
     viewportHeight: number;
@@ -57,6 +61,7 @@
     engine,
     mode,
     selectedRootId,
+    initialMessageId,
     pendingDraft,
     viewportWidth,
     viewportHeight,
@@ -115,6 +120,8 @@
   let activeMenu = $state<{ message: MessageView; anchor: HTMLElement; rootId: string } | null>(null);
   const quoteMenuTriggerId = (rootId: string) => `${componentId}-source-${rootId}`;
   let exportAnchor = $state<HTMLButtonElement>();
+  let threadExportAnchor = $state<HTMLButtonElement>();
+  let exportStatus = $state("");
 
   // Modals: Snapshot, Revisions, Confirm Delete
   let snapshotOpen = $state(false);
@@ -706,8 +713,94 @@
     }
   }
 
-  async function handleExport(conversationId: string | null = null) {
-    await getMessageClient().export(engine.getEditionId(), conversationId);
+  let linksOpen = $state(false);
+  let linksId = $state("");
+  let links = $state.raw<MessageLink[]>([]);
+  let linksBusy = $state(false);
+  let moreLinks = $state(false);
+  let linksStatus = $state("");
+  let linksRequest = 0;
+  let linkTarget: string | undefined;
+  let initialLocated = false;
+  let exporting = $state(false);
+  const exportThread = $derived(mode === "thread" && !pendingDraft && selectedRootId &&
+    activeConversation?.messages[0]?.id === selectedRootId ? activeConversation.id : null);
+  const exportItems = $derived([
+    { id: "md-all", text: "全书笔记 · Markdown" },
+    ...(exportThread ? [{ id: "md-current", text: "当前对话 · Markdown" }] : []),
+    { id: "archive-all", text: "导出全书笔记" },
+    ...(exportThread ? [{ id: "archive-current", text: "导出当前对话" }] : []),
+  ]);
+
+  $effect(() => {
+    if (mode === "closed") exportStatus = "";
+  });
+
+  $effect(() => {
+    if (initialLocated || !initialMessageId || mode !== "thread" || !activeConversation) return;
+    initialLocated = true;
+    const id = initialMessageId;
+    if (activeConversation.messages.some(m => m.id === id && !m.deleted))
+      void tick().then(() => jumpToMessage(id));
+  });
+
+  async function readLinks(id: string, append: boolean) {
+    const request = ++linksRequest;
+    linksOpen = true;
+    linksId = id;
+    linksBusy = true;
+    linksStatus = "";
+    if (!append) links = [];
+    try {
+      const page = await getMessageClient().links(editionId, id, links.length);
+      if (request !== linksRequest) return;
+      links = [...links, ...page];
+      moreLinks = page.length === 100;
+      if (!links.length) linksStatus = "这条消息还没有引用或回复。";
+    } catch {
+      if (request === linksRequest) linksStatus = "暂时无法读取引用";
+    } finally {
+      if (request === linksRequest) linksBusy = false;
+    }
+  }
+
+  async function copyLink() {
+    try {
+      await copyAppText(messageAddress(editionId, linksId));
+      linksStatus = "链接已复制，可粘贴到记忆搜索框";
+    } catch {
+      linksStatus = "复制失败，请检查剪贴板权限";
+    }
+  }
+
+  async function handleExport(action: string) {
+    if (exporting) return;
+    const client = getMessageClient();
+    const current = action.endsWith("-current");
+    const conversationId = current ? exportThread : null;
+    if (current && !conversationId) return;
+    exporting = true;
+    exportStatus = "正在导出笔记…";
+    try {
+      let saved: boolean;
+      if (action.startsWith("md-")) {
+        const edition = await client.edition(editionId);
+        const conversations = conversationId ? [await client.conversation(conversationId)] :
+          await client.conversations(editionId);
+        if (!conversations.some(conv => conv.editionId === editionId && !conv.messages[0]?.deleted && conv.messages[0]?.source)) {
+          exportStatus = "没有可导出的笔记";
+          return;
+        }
+        saved = await saveNotesMarkdown(notesMarkdown(edition, conversations, section => engine.getSectionLabel(section)));
+      } else {
+        saved = await client.export(editionId, conversationId ?? null);
+      }
+      exportStatus = saved ? "笔记已导出" : "已取消导出";
+    } catch {
+      exportStatus = "导出失败，请使用新文件名并检查可用空间";
+    } finally {
+      exporting = false;
+    }
   }
 
   function formatTime(ms: number): string {
@@ -772,19 +865,17 @@
             <MaterialButton kind="icon" aria-label="笔记回收站" onclick={() => readTrash()}>
               <FluentIcon name="delete" size={19} />
             </MaterialButton>
-            <MaterialButton kind="icon" aria-label="导出笔记" bind:button={exportAnchor}>
+            <MaterialButton kind="icon" disabled={exporting} aria-label="导出笔记" bind:button={exportAnchor}>
               <FluentIcon name="arrow-download" size={19} />
             </MaterialButton>
-            <AnchoredMenu anchor={exportAnchor} label="导出笔记"
-              items={[{ id: "all", text: "导出全书笔记", icon: fluentMarkup("arrow-download") },
-                ...(activeConversation ? [{ id: activeConversation.id, text: "导出当前对话", icon: fluentMarkup("comment") }] : [])]}
-              select={(id) => handleExport(id === "all" ? null : id)} />
+            <AnchoredMenu anchor={exportAnchor} label="导出笔记" items={exportItems} select={handleExport} />
             <MaterialButton kind="icon" variant="standard" type="button" aria-label="关闭笔记工作区" onclick={onClose}>
               <FluentIcon name="dismiss" size={17} />
             </MaterialButton>
           </div>
         </div>
 
+        {#if exportStatus}<p role="status" class="export-status">{exportStatus}</p>{/if}
         {#if pendingSelections.length}
           <MaterialButton onclick={() => (draftListOpen = true)}>未发送的原文草稿（{pendingSelections.length}）</MaterialButton>
         {/if}
@@ -953,6 +1044,12 @@
           </div>
 
           <div class="pane-actions">
+            {#if isCompact && exportThread}
+              <MaterialButton kind="icon" disabled={exporting} aria-label="导出笔记" bind:button={threadExportAnchor}>
+                <FluentIcon name="arrow-download" size={19} />
+              </MaterialButton>
+              <AnchoredMenu anchor={threadExportAnchor} label="导出笔记" items={exportItems} select={handleExport} />
+            {/if}
             {#if isWideLandscape}
               <MaterialButton variant="tonal" class="focus-toggle" type="button" aria-pressed={focusThread} onclick={onToggleFocusThread}
               >
@@ -966,6 +1063,7 @@
           </div>
         </div>
 
+        {#if isCompact && exportStatus}<p role="status" class="export-status">{exportStatus}</p>{/if}
         {#if !pendingDraft}
           <div class="scope-bar">
             <div class="scope-tabs">
@@ -1043,7 +1141,7 @@
                         </button>
                       </p>
                     </blockquote>
-                    <QuoteAction id={quoteMenuTriggerId(rootMsg.id)} reselect={() => onReselect(rootMsg.id, source.id)} openSnapshot={() => void openSnapshotForRoot(rootMsg.id)} />
+                    <QuoteAction id={quoteMenuTriggerId(rootMsg.id)} onLinks={() => readLinks(rootMsg.id, false)} reselect={() => onReselect(rootMsg.id, source.id)} openSnapshot={() => void openSnapshotForRoot(rootMsg.id)} />
                   </div>
 
                   {#if textMessages.length === 0}
@@ -1155,6 +1253,25 @@
   </div>
 {/if}
 
+<Overlay bind:open={linksOpen} label="引用与被引用" headline="引用与被引用" dialogCloseLabel="关闭"
+  closed={() => {
+    linksRequest++;
+    const target = linkTarget;
+    linkTarget = undefined;
+    if (target) void jumpToMessage(target);
+  }}>
+  <MaterialButton onclick={copyLink}>复制消息链接</MaterialButton>
+  {#if linksStatus}<p role="status">{linksStatus}</p>{/if}
+  {#each links as link (link.id)}
+    <p>{link.incoming ? (link.reply ? "收到的回复" : "被引用") : (link.reply ? "回复的消息" : "引用的消息")} · {formatTime(link.updatedAt)}</p>
+    <MaterialButton class="link-preview" onclick={() => { linkTarget = link.id; linksOpen = false; }}>
+      {link.preview}
+    </MaterialButton>
+  {/each}
+  {#if linksBusy}<p role="status">正在读取…</p>
+  {:else if moreLinks}<MaterialButton onclick={() => readLinks(linksId, true)}>加载更多引用</MaterialButton>{/if}
+</Overlay>
+
 <Overlay bind:open={trashOpen} label="笔记回收站" headline="笔记回收站" dialogCloseLabel="关闭">
   {#if trashStatus}<p role="status">{trashStatus}</p>{/if}
   {#if !trashItems.length && !trashBusy && !trashStatus}<p>本书没有已删除的笔记。</p>{/if}
@@ -1187,6 +1304,7 @@
         preview: menuState.message.text.slice(0, 20) || "原文",
       };
     }}
+    onLinks={() => readLinks(menuState.message.id, false)}
     onReference={() => {
       if (!referenceItems.some((r) => r.id === menuState.message.id)) {
         referenceItems = [
@@ -1457,6 +1575,7 @@
   }
 
   .search-list :global(.search-result .mtrl-button__text) { width: 100%; min-width: 0; }
+  :global(button.link-preview) { max-width: 100%; white-space: normal; overflow-wrap: anywhere; height: auto; }
   .result-copy { display: block; white-space: normal; }
 
   .result-meta {

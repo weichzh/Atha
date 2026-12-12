@@ -10,7 +10,7 @@
   import { onMount, tick, untrack } from "svelte";
   import { openFailureMessage, type LibraryBook, type ReadingMemoryJump } from "../../library.ts";
   import { isReadingMemoryRecentQuery, type ReadingMemoryFilter, type ReadingMemoryHit,
-    type ReadingMemorySort, type SourceCaptureView } from "../../messages.ts";
+    type ReadingMemorySort, type ReadingReview, type SourceCaptureView } from "../../messages.ts";
   import { registerBackHandler } from "../data/back-stack.ts";
   import { copyAppText } from "../data/desktop-clipboard.ts";
   import { listLibraryBooks } from "../data/library-adapter.ts";
@@ -32,6 +32,64 @@
     ["annotation", "标注"],
     ["conversation", "对话"],
   ] as const;
+
+  let review = $state.raw<ReadingReview>();
+  let reviewButton = $state<HTMLButtonElement>();
+  const reviewTitles = {
+    revisited: "最近再讨论",
+    anniversary: "去年今日",
+    unanswered: "未回复的问题",
+    timeline: "按时间回顾",
+    related: "其他书籍的原文",
+    message: "消息链接",
+  };
+  const reviewOptions = [
+    { id: "all", text: "全部记忆" },
+    { id: "revisited", text: reviewTitles.revisited },
+    { id: "anniversary", text: reviewTitles.anniversary },
+    { id: "unanswered", text: reviewTitles.unanswered },
+    { id: "timeline", text: reviewTitles.timeline },
+  ];
+
+  function selectReview(value: string) {
+    if (review?.kind === "message" || review?.kind === "related") query = "";
+    filter = "all";
+    if (value === "anniversary") {
+      const date = new Date();
+      const lastYear = date.getFullYear() - 1;
+      const month = date.getMonth();
+      const day = Math.min(date.getDate(), new Date(lastYear, month + 1, 0).getDate());
+      review = { kind: "anniversary", start: new Date(lastYear, month, day).getTime(), end: new Date(lastYear, month, day + 1).getTime() };
+    } else if (value === "timeline" || value === "unanswered" || value === "revisited") {
+      review = { kind: value };
+    } else {
+      review = undefined;
+    }
+    requestSearch();
+  }
+
+  function reviewEntry(hit: ReadingMemoryHit, kind: string) {
+    if (kind === "snapshot") return void openSnapshot(hit);
+    closeEntry();
+    if (kind === "timeline") {
+      scopedBook = bookMap.get(hit.editionId) ?? null;
+      query = "";
+      selectReview(kind);
+      return;
+    }
+    scopedBook = null;
+    review = { kind: "related", exclude: hit.editionId };
+    filter = "source";
+    const excerpt = hit.selectedText.trim();
+    const phrase = excerpt.split(/[，。；！？、,.!?;\n]/u).find(text => text.trim().length > 1);
+    query = Array.from(phrase?.trim() || excerpt).slice(0, 24).join("");
+    requestSearch();
+  }
+
+  function displayTime(hit: ReadingMemoryHit) {
+    if (review?.kind === "revisited") return hit.revisedAt;
+    return review?.kind === "timeline" || review?.kind === "anniversary" ? hit.createdAt : hit.updatedAt;
+  }
 
   let query = $state("");
   let filter = $state<ReadingMemoryFilter>("all");
@@ -72,9 +130,9 @@
 
   const recentQuery = $derived(isReadingMemoryRecentQuery(query));
   // Match MessageStore: blank queries and the short escaped-LIKE branch have no FTS rank.
-  const relevanceAvailable = $derived(Array.from(query.replace(/^\p{White_Space}+|\p{White_Space}+$/gu, "")).length >= 3);
+  const relevanceAvailable = $derived(!review && Array.from(query.replace(/^\p{White_Space}+|\p{White_Space}+$/gu, "")).length >= 3);
   const sort = $derived(relevanceAvailable ? searchSort : "recent");
-  const requestKey = $derived(JSON.stringify([query, filter, sort, scopedBook?.id]));
+  const requestKey = $derived(JSON.stringify([query, filter, sort, scopedBook?.id, review]));
   const hits = $derived(result?.key === requestKey ? result.hits : []);
   const selectedHits = $derived(hits.filter(hit => selectedIds.has(hit.messageId)));
   const allSelected = $derived(hits.length > 0 && hits.length === selectedHits.length);
@@ -87,7 +145,7 @@
   async function refresh(term: string, mode: ReadingMemoryFilter, order: ReadingMemorySort, editionId: string | undefined, key: string, revision: number) {
     const shelf = shelfRequest ??= listLibraryBooks();
     try {
-      const [nextBooks, nextHits] = await Promise.all([shelf, getReadingMemoryClient().search(term, mode, order, editionId)]);
+      const [nextBooks, nextHits] = await Promise.all([shelf, getReadingMemoryClient().search(term, mode, order, editionId, 0, review)]);
       if (revision !== requestRevision) return;
       books = nextBooks;
       result = { key, hits: nextHits, more: nextHits.length === 200 };
@@ -107,7 +165,7 @@
     const revision = ++requestRevision;
     loading = true;
     try {
-      const page = await getReadingMemoryClient().search(query, filter, sort, scopedBook?.id, previous.hits.length);
+      const page = await getReadingMemoryClient().search(query, filter, sort, scopedBook?.id, previous.hits.length, review);
       if (revision !== requestRevision) return;
       result = { key: previous.key, hits: [...previous.hits, ...page], more: page.length === 200 };
     } catch {
@@ -120,7 +178,7 @@
   function requestSearch(debounce = false) {
     clearTimeout(searchTimer);
     const revision = ++requestRevision;
-    const term = query;
+    const term = review?.kind === "message" ? "" : query;
     const mode = filter;
     const order = sort;
     const editionId = scopedBook?.id;
@@ -195,10 +253,24 @@
   function setBookScope(book: LibraryBook | null) {
     const changed = book?.id !== scopedBook?.id || book?.registration !== scopedBook?.registration;
     scopedBook = book;
-    if (changed) reload();
+    if (changed) {
+      if (review?.kind === "message" || review?.kind === "related") {
+        review = undefined;
+        query = "";
+      }
+      reload();
+    }
   }
 
   function handleSearchInput(value: string) {
+    const link = /^atha:\/\/message\/([a-f0-9]{64})\/([a-f0-9]{32})$/iu.exec(value.trim());
+    if (link) {
+      scopedBook = null;
+      filter = "all";
+      review = { kind: "message", edition: link[1].toLowerCase(), id: link[2].toLowerCase() };
+    } else if (review?.kind === "message" || (review?.kind === "related" && !value.trim())) {
+      review = undefined;
+    }
     query = value;
     requestSearch(true);
   }
@@ -344,6 +416,7 @@
 
   function formatTimestamp(ms: number): string {
     return new Date(ms).toLocaleString("zh-CN", {
+      year: "numeric",
       month: "numeric",
       day: "numeric",
       hour: "2-digit",
@@ -390,6 +463,10 @@
             <MaterialButton variant={filter === value ? "tonal" : "text"} class="memory-filter" type="button" aria-pressed={filter === value}
               onclick={() => {
                 if (filter === value) return;
+                if (review?.kind === "message" || review?.kind === "related") {
+                  if (review.kind === "message") query = "";
+                  review = undefined;
+                }
                 filter = value;
                 requestSearch();
               }}>{label}</MaterialButton>
@@ -422,12 +499,18 @@
 
   <section class="memory-hits" aria-label="记忆检索结果" aria-busy={loading}>
     <div class="section-head">
-      <h2>{recentQuery ? "最近记忆片段" : filter === "source" ? "搜索原文" : "搜索笔记与回复"}</h2>
+      <h2>{review ? reviewTitles[review.kind] : recentQuery ? "最近记忆片段" : filter === "source" ? "搜索原文" : "搜索笔记与回复"}</h2>
+      <MaterialButton variant={review ? "tonal" : "text"} bind:button={reviewButton} aria-label="阅读回顾">回顾</MaterialButton>
+      <AnchoredMenu anchor={reviewButton} label="阅读回顾" items={reviewOptions} select={selectReview} />
       {#if !loading && !loadError}
         <span class="section-count tabular">{hits.length} 条</span>
       {/if}
     </div>
 
+    {#if review?.kind === "unanswered"}<p>含问号且还没有直接回复的笔记和消息。</p>
+    {:else if review?.kind === "revisited"}<p>每条对话中最近一次回复或修订。</p>
+    {:else if review?.kind === "related"}<p>按引文中的文字匹配，可在搜索框中修改关键词。</p>
+    {/if}
     {#if loadError}
       <div class="empty-memory">
         <p role="status">暂时无法读取记忆。</p>
@@ -438,7 +521,7 @@
     {:else if hits.length === 0}
       <div class="empty-memory">
         <FluentIcon name="sparkle" size={24} />
-        <p>{recentQuery && filter === "all" && !scopedBook ? "还没有记忆。" : "没有符合条件的记忆。"}</p>
+        <p>{!review && recentQuery && filter === "all" && !scopedBook ? "还没有记忆。" : "没有符合条件的记忆。"}</p>
       </div>
     {:else}
       <div class="hits-stream" class:compact>
@@ -448,7 +531,7 @@
             <span class="hit-meta">
               <span class="hit-book">{hit.title}</span>
               {#if !compact}
-                <time class="hit-time tabular" datetime={new Date(hit.updatedAt).toJSON() ?? undefined}>{formatTimestamp(hit.updatedAt)}</time>
+                <time class="hit-time tabular" datetime={new Date(displayTime(hit)).toJSON() ?? undefined}>{formatTimestamp(displayTime(hit))}</time>
               {/if}
             </span>
             {#if compact}
@@ -512,7 +595,7 @@
             {:else}
               <p class="entry-meta">
                 {#if hit.authors.length}<span>{hit.authors.join(" · ")}</span>{/if}
-                <time class="tabular" datetime={new Date(hit.updatedAt).toJSON() ?? undefined}>{formatTimestamp(hit.updatedAt)}</time>
+                <time class="tabular" datetime={new Date(displayTime(hit)).toJSON() ?? undefined}>{formatTimestamp(displayTime(hit))}</time>
               </p>
             {/if}
           </div>
@@ -521,8 +604,10 @@
               <FluentIcon name="more-horizontal" size={20} />
             </MaterialButton>
             <AnchoredMenu anchor={moreTrigger} label="更多操作" bind:open={moreOpen}
-              items={[{ id: "snapshot", text: "历史快照", icon: fluentMarkup("history") }]}
-              select={() => void openSnapshot(hit)} />
+              items={[{ id: "snapshot", text: "历史快照", icon: fluentMarkup("history") },
+                ...(bookMap.has(hit.editionId) ? [{ id: "timeline", text: "本书时间线" }] : []),
+                { id: "related", text: "在其他书中找引文" }]}
+              select={(id) => reviewEntry(hit, id)} />
             <MaterialButton kind="icon" aria-label="关闭条目详情" onclick={closeEntry}><FluentIcon name="dismiss" size={20} /></MaterialButton>
           {/if}
         </div>

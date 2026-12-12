@@ -272,6 +272,16 @@ pub struct RootMessageView {
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
+pub struct MessageLink {
+    pub id: String,
+    pub incoming: bool,
+    pub reply: bool,
+    pub preview: String,
+    pub updated_at: i64,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct MessageRelationships {
     pub references: Vec<String>,
     pub referenced_by: Vec<String>,
@@ -323,9 +333,22 @@ pub enum ReadingMemorySort {
     Recent,
 }
 
+#[derive(Clone, Debug, Eq, PartialEq, Deserialize)]
+#[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
+pub enum ReadingReview {
+    Revisited,
+    Anniversary { start: i64, end: i64 },
+    Unanswered,
+    Timeline,
+    Related { exclude: String },
+    Message { edition: String, id: String },
+}
+
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ReadingMemoryHit {
+    pub created_at: i64,
+    pub revised_at: i64,
     pub message_id: String,
     pub root_message_id: String,
     pub conversation_id: String,

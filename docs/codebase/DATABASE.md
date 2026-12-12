@@ -38,9 +38,9 @@
 
 ## 公开 interface
 
-`MessageStore` 直接提供根消息、对话、搜索、关系、修订、历史捕获与资源查询，以及创建根消息、回复、修订、删除、重选、重锚、旧标注导入、自包含交换导出和完整备份 / 恢复。它是唯一 SQLite 实现，不存在 repository trait 或 UI 数据副本。
+`MessageStore` 直接提供根消息、对话、搜索、关系、修订、历史捕获与资源查询，以及创建根消息、回复、修订、删除、从回收站恢复、重选、重锚、旧标注导入、自包含交换导出和完整备份 / 恢复。它是唯一 SQLite 实现，不存在 repository trait 或 UI 数据副本。
 
-`reading_memory_search` 对非空查询先从 `message_search` 取匹配项，用 `unhex(message_search.message_id)` 按二进制主键关联 `message`；空查询从 `message` 读取。两者都连接当前 `message_revision`、Conversation、Edition 与未删除根 Message 的当前 Anchor，返回只读 DTO。三字符以上使用精确短语 FTS，短查询使用 escaped `LIKE`；可选的 `filter`（`all`／`source`／`annotation`／`conversation`）、`sort`（`relevance`／`recent`）和 `editionId` 在 200 条上限前生效。省略 `editionId` 时仍跨 Edition 查询；指定时将 64 位十六进制内容身份解码为 SQLite 的 Edition 键，不比较书名和作者。Rust 现有入口保留原语义，可用 `reading_memory_search_scoped` 显式限定 Edition。筛选以当前修订和根消息身份为准，排除命中 Message 和根 Message 的墓碑。
+`reading_memory_search` 对非空查询先从 `message_search` 取匹配项，用 `unhex(message_search.message_id)` 按二进制主键关联 `message`；空查询从 `message` 读取。两者都连接当前 `message_revision`、Conversation、Edition 与未删除根 Message 的当前 Anchor，返回只读 DTO。三字符以上使用精确短语 FTS，短查询使用 escaped `LIKE`；可选的 `filter`（`all`／`source`／`annotation`／`conversation`）、`sort`（`relevance`／`recent`）、`editionId` 和回顾条件 `review` 在分页前生效，每页至多 200 条。先按搜索排序取出消息身份，再读取该页的正文和原文。省略 `editionId` 时仍跨 Edition 查询；指定时将 64 位十六进制内容身份解码为 SQLite 的 Edition 键，不比较书名和作者。Rust 现有入口保留原语义，可用 `reading_memory_search_scoped` 显式限定 Edition。筛选以当前修订和根消息身份为准，排除命中 Message 和根 Message 的墓碑。
 
 `source` 只取当前根 Message 的一行，短查询和 FTS 都只匹配 `selected_text`。返回空的 `text`，保留根身份、Edition、Conversation 和当前 Locator；用同一根身份读取既有快照。不新增 schema、索引或权限。资料库路由的只读 SourceCapture / SnapshotResource command 仍复用同一资源验证边界。
 
@@ -48,11 +48,11 @@ schema 1 `.atha-backup` 是严格单文件 ZIP，只允许 `manifest.json`、`Me
 
 V1 上限是 16 MiB manifest、单资产 16 MiB、65,536 个资产及 8 GiB 总展开字节；只有真实数据接近门槛时才配置化。最终发布要求目标目录支持 hard link，不支持时返回 `message-backup`，不以有覆盖竞态的 rename 降级。稳定错误区分 `message-backup`、`invalid-message-backup` 与 `message-restore`。制品不加密、不认证，也不包含 EPUB、书架或阅读状态。
 
-schema 1 `.atha-data` 是应用级外层制品，其中 `Messages.atha-backup` 必须通过上述同一精确校验。`backend::local_data` 在当前数据根的 staging 中验证嵌套备份，提交时仍只调用 `MessageStore::restore_backup`，不复制活动 SQLite、WAL 或 Assets 目录。第一次目录切换前持久写入 `prepared` 日志和旧 `.atha-backup`，发布开始前再写 `publishing` marker；后端全部发布后以独占 commit marker 进入 `committed`，浏览器状态确认后才丢弃消息 rollback。启动遇到 `prepared` 或 `publishing` 恢复旧消息，遇到 `committed` 则等待 WebView 完成或显式回滚。
+应用级外层制品 `.atha-data` 使用 schema 2，兼容恢复旧版 schema 1。两种版本中的 `Messages.atha-backup` 必须通过上述同一精确校验。`backend::local_data` 在当前数据根的 staging 中验证嵌套备份，提交时仍只调用 `MessageStore::restore_backup`，不复制活动 SQLite、WAL 或 Assets 目录。第一次目录切换前持久写入 `prepared` 日志和旧 `.atha-backup`，发布开始前再写 `publishing` marker；后端全部发布后以独占 commit marker 进入 `committed`，浏览器状态确认后才丢弃消息 rollback。启动遇到 `prepared` 或 `publishing` 恢复旧消息，遇到 `committed` 则等待 WebView 完成或显式回滚。
 
-Tauri 阅读消息 command 只暴露受限 DTO，并校验调用窗口仍位于阅读路由；兼容 `message_maintenance` 与应用级 `local_data_maintenance` 都只接受主窗口资料库根路由，并在 blocking worker 调用 backend。前端 `message-store.mjs` 把根 Message 投影为既有标注 / 笔记 interface；`conversations.mjs` 使用同一事实显示回复、引用关系、修订、历史快照、跳回和导出；`library.ts` 只拥有生产 localStorage allowlist 的捕获、语义校验和事务替换，不解释 ZIP 或 SQLite。
+Tauri 阅读消息 command 只暴露受限 DTO，并校验调用窗口仍位于阅读路由；兼容 `message_maintenance` 与应用级 `local_data_maintenance` 都只接受主窗口资料库根路由，并在 blocking worker 调用 backend。阅读页用 `message_root_index` 读取位置和当前章节引文，`message_roots` 带 `offset` 时返回一页 100 条摘要，省略时保留原 1,000 条上限。`message_links` 按当前版本读取可见的回复与引用关系；`library.ts` 只拥有生产 localStorage allowlist 的捕获、语义校验和事务替换，不解释 ZIP 或 SQLite。
 
-`message_search` 默认保留已有 Edition／章节过滤、匹配和返回字段。书内笔记传入可选的 `matchTargets: true`，分别检索当前正文和根引文；三字符以上按列做 FTS 短语匹配，短词使用转义 LIKE。先确认 Edition、章节、当前修订、根 Anchor 和消息／根墓碑，再按更新时间降序、消息身份和命中类型稳定排序并截取 200 条。每个当前根引文只匹配一次，根笔记同时命中正文与原文则是两个导航目标。返回目标带当前修订或 Anchor 身份，点结果时由阅读路由重读对应 Conversation 校验。无 schema、索引写入或权限变化。
+`message_search` 默认保留已有 Edition／章节过滤、匹配和返回字段。书内笔记传入可选的 `matchTargets: true`，分别检索当前正文和根引文；三字符以上按列做 FTS 短语匹配，短词使用转义 LIKE。先确认 Edition、章节、当前修订、根 Anchor 和消息／根墓碑，再按更新时间降序、消息身份和命中类型稳定排序，每页 200 条。每个当前根引文只匹配一次，根笔记同时命中正文与原文则是两个导航目标。返回目标带当前修订或 Anchor 身份，点结果时由阅读路由重读对应 Conversation 校验。无 schema、索引写入或权限变化。
 
 ## 验证入口
 

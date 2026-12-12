@@ -1,5 +1,6 @@
 # 当前工作
 
+- `change`：导出 Markdown、双向引用与阅读回顾 → `docs/changes/local-reading-review.md`
 - `change`：大书库按需检索与本地数据恢复 → `docs/changes/library-scale-recovery.md`
 - `change`：保留笔记草稿与阅读上下文 → `docs/changes/reader-continuity.md`
 - `change`：整合阅读界面与本地可靠性修复 → `docs/changes/reader-integration.md`

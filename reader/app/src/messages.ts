@@ -125,7 +125,23 @@ export interface MessageSearchTarget {
 export type ReadingMemoryFilter = "all" | "source" | "annotation" | "conversation";
 export type ReadingMemorySort = "relevance" | "recent";
 
+export type ReadingReview =
+  | { kind: "revisited" | "unanswered" | "timeline" }
+  | { kind: "anniversary"; start: number; end: number }
+  | { kind: "related"; exclude: string }
+  | { kind: "message"; edition: string; id: string };
+
+export interface MessageLink {
+  id: string;
+  incoming: boolean;
+  reply: boolean;
+  preview: string;
+  updatedAt: number;
+}
+
 export interface ReadingMemoryHit {
+  createdAt: number;
+  revisedAt: number;
   messageId: string;
   rootMessageId: string;
   conversationId: string;
@@ -236,6 +252,8 @@ export const messageClient = Object.freeze({
     invoke<void>("message_delete", { messageId, expectedRevisionId }),
   search: (editionId: string, text: string, section: string | null = null, matchTargets?: true, offset?: number) =>
     invoke<MessageSearchHit[]>("message_search", { search: { editionId, text, section }, matchTargets, offset }),
+  links: (editionId: string, messageId: string, offset: number) =>
+    invoke<MessageLink[]>("message_links", { editionId, messageId, offset }),
   relationships: (messageId: string) =>
     invoke<{ references: string[]; referencedBy: string[] }>("message_relationships", {
       messageId,
@@ -263,8 +281,8 @@ export const messageClient = Object.freeze({
 });
 
 export const readingMemoryClient = Object.freeze({
-  search: (query: string, filter?: ReadingMemoryFilter, sort?: ReadingMemorySort, editionId?: string, offset?: number) =>
-    invoke<ReadingMemoryHit[]>("reading_memory_search", { query, filter, sort, editionId, offset }),
+  search: (query: string, filter?: ReadingMemoryFilter, sort?: ReadingMemorySort, editionId?: string, offset?: number, review?: ReadingReview) =>
+    invoke<ReadingMemoryHit[]>("reading_memory_search", { query, filter, sort, editionId, offset, review }),
   sourceCaptures: (rootMessageId: string) =>
     invoke<SourceCaptureView[]>("reading_memory_source_captures", { rootMessageId }),
   snapshotResource: (sourceId: string, sourcePath: string) =>

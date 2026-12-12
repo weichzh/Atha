@@ -2731,3 +2731,138 @@ fn measure_large_message_library() {
     latency.sort();
     eprintln!("search p95 {:?}", latency[18]);
 }
+
+#[test]
+fn reading_memory_review_resolves_live_links_and_uses_local_day_and_version() {
+    use atha_backend::messages::ReadingReview;
+    let root = TestRoot::new("reading-review");
+    let store = MessageStore::open(&root.0).unwrap();
+    let version = edition().content_version;
+    let create = |book: EditionInput, text: &str| {
+        let mut source = anchor();
+        set_anchor_for_edition(&mut source, &book, "算术与几何");
+        store
+            .create_root(RootMessageDraft {
+                edition: book,
+                anchor: source,
+                snapshot: snapshot(),
+                text: Some(text.into()),
+            })
+            .unwrap()
+    };
+    let question = create(edition(), "如何证明？");
+    let note = create(edition(), "推论");
+    let other = create(
+        EditionInput {
+            content_version: "22".repeat(32),
+            ..edition()
+        },
+        "另一版",
+    );
+    let reply = store
+        .reply(ReplyDraft {
+            conversation_id: question.conversation_id.clone(),
+            reply_to_message_id: question.message_id.clone(),
+            reference_ids: vec![note.message_id.clone()],
+            text: "可以这样证明吗?".into(),
+            rich_text: None,
+        })
+        .unwrap();
+    let read = |review| {
+        store
+            .reading_review_page(
+                "",
+                ReadingMemoryFilter::All,
+                ReadingMemorySort::Recent,
+                Some(&version),
+                0,
+                Some(review),
+            )
+            .unwrap()
+    };
+    let links = store.message_links(&version, &reply.message_id, 0).unwrap();
+    assert_eq!(links.len(), 2);
+    assert!(
+        links
+            .iter()
+            .any(|edge| edge.reply && !edge.incoming && edge.id == question.message_id)
+    );
+    let backlink = store.message_links(&version, &note.message_id, 0).unwrap();
+    assert!(backlink[0].incoming && !backlink[0].reply && backlink[0].id == reply.message_id);
+    let unanswered = read(ReadingReview::Unanswered);
+    assert_eq!(unanswered.len(), 1);
+    assert_eq!(unanswered[0].message_id, reply.message_id);
+    let direct = ReadingReview::Message {
+        edition: version.clone(),
+        id: reply.message_id.clone(),
+    };
+    assert_eq!(read(direct.clone()), unanswered);
+    assert_eq!(read(ReadingReview::Revisited), unanswered);
+    let timeline = read(ReadingReview::Timeline);
+    assert_eq!(timeline.len(), 3);
+    assert!(
+        timeline
+            .windows(2)
+            .all(|pair| pair[0].created_at <= pair[1].created_at)
+    );
+    let start = unanswered[0].created_at;
+    let today = read(ReadingReview::Anniversary {
+        start,
+        end: start + 1,
+    });
+    assert!(today.contains(&unanswered[0]));
+    assert!(
+        !read(ReadingReview::Anniversary {
+            start: start - 1,
+            end: start
+        })
+        .contains(&unanswered[0])
+    );
+    let related = store
+        .reading_review_page(
+            "算术与几何",
+            ReadingMemoryFilter::Source,
+            ReadingMemorySort::Recent,
+            None,
+            0,
+            Some(ReadingReview::Related {
+                exclude: version.clone(),
+            }),
+        )
+        .unwrap();
+    assert_eq!(related.len(), 1);
+    assert_eq!(related[0].message_id, other.message_id);
+    store.delete(&reply.message_id, &reply.revision_id).unwrap();
+    assert!(read(direct).is_empty());
+    assert!(
+        store
+            .message_links(&version, &note.message_id, 0)
+            .unwrap()
+            .is_empty()
+    );
+    assert_eq!(
+        read(ReadingReview::Unanswered)[0].message_id,
+        question.message_id
+    );
+    store
+        .revise(&note.message_id, &note.revision_id, Some("新推论"))
+        .unwrap();
+    assert_eq!(
+        read(ReadingReview::Revisited)[0].message_id,
+        note.message_id
+    );
+    let latest = store
+        .reply(ReplyDraft {
+            conversation_id: question.conversation_id.clone(),
+            reply_to_message_id: question.message_id.clone(),
+            reference_ids: vec![],
+            rich_text: None,
+            text: "最新论证".into(),
+        })
+        .unwrap();
+    let deleted = store.trash(&version).unwrap().pop().unwrap();
+    store.restore_deleted(&version, &deleted).unwrap();
+    let recent = read(ReadingReview::Revisited);
+    assert!(recent.iter().any(|hit| hit.message_id == latest.message_id));
+    assert!(!recent.iter().any(|hit| hit.message_id == reply.message_id));
+}

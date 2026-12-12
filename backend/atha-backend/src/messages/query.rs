@@ -298,6 +298,50 @@ impl MessageStore {
         })
     }
 
+    pub fn message_links(
+        &self,
+        edition_id: &str,
+        message_id: &str,
+        offset: u32,
+    ) -> Result<Vec<MessageLink>, MessageError> {
+        let edition = decode_hex::<32>(edition_id)?;
+        let id = decode_hex::<16>(message_id)?;
+        let connection = self.connect()?;
+        let mut statement = connection.prepare(
+            "WITH edges(id, incoming, reply) AS (
+              SELECT target_message_id, 0, 0 FROM message_reference WHERE source_message_id = ?1
+              UNION ALL SELECT source_message_id, 1, 0 FROM message_reference WHERE target_message_id = ?1
+              UNION ALL SELECT reply_to_message_id, 0, 1 FROM message WHERE id = ?1
+              UNION ALL SELECT id, 1, 1 FROM message WHERE reply_to_message_id = ?1
+            )
+            SELECT lower(hex(m.id)), edges.incoming, edges.reply,
+                   substr(coalesce(nullif(r.plain_text,''), a.selected_text), 1, 120), m.updated_at_ms
+            FROM edges JOIN message m ON m.id = edges.id
+            JOIN conversation c ON c.id = m.conversation_id
+            JOIN message root ON root.id = c.root_message_id
+            JOIN source_anchor a ON a.id = root.current_source_anchor_id
+            JOIN message_revision r ON r.id = m.current_revision_id
+            WHERE c.edition_id = ?2 AND m.deleted_at_ms IS NULL AND root.deleted_at_ms IS NULL
+              AND EXISTS (SELECT 1 FROM message origin JOIN conversation oc ON oc.id = origin.conversation_id
+                  JOIN message parent ON parent.id = oc.root_message_id WHERE origin.id = ?1
+                  AND oc.edition_id = ?2 AND origin.deleted_at_ms IS NULL AND parent.deleted_at_ms IS NULL)
+            ORDER BY edges.incoming, m.updated_at_ms DESC, m.id LIMIT 100 OFFSET ?3"
+        ).map_err(|_| MessageError::Database)?;
+        statement
+            .query_map(params![id, edition, offset], |row| {
+                Ok(MessageLink {
+                    id: row.get(0)?,
+                    incoming: row.get(1)?,
+                    reply: row.get(2)?,
+                    preview: row.get(3)?,
+                    updated_at: row.get(4)?,
+                })
+            })
+            .map_err(|_| MessageError::Database)?
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|_| MessageError::Database)
+    }
+
     pub fn relationships(&self, message_id: &str) -> Result<MessageRelationships, MessageError> {
         let message = decode_hex::<16>(message_id)?;
         let connection = self.connect()?;
@@ -498,7 +542,71 @@ impl MessageStore {
         edition_id: Option<&str>,
         offset: u32,
     ) -> Result<Vec<ReadingMemoryHit>, MessageError> {
-        let edition = edition_id.map(decode_hex::<32>).transpose()?;
+        self.reading_review_page(query, filter, sort, edition_id, offset, None)
+    }
+
+    pub fn reading_review_page(
+        &self,
+        query: &str,
+        filter: ReadingMemoryFilter,
+        sort: ReadingMemorySort,
+        edition_id: Option<&str>,
+        offset: u32,
+        review: Option<ReadingReview>,
+    ) -> Result<Vec<ReadingMemoryHit>, MessageError> {
+        let mut edition = edition_id.map(decode_hex::<32>).transpose()?;
+        let mut start = 0;
+        let mut end = 0;
+        let mut excluded = None;
+        let mut target = None;
+        let mut time = "m.updated_at_ms";
+        let mut order = "DESC";
+        let mut group = "";
+        let mut revision_join = "";
+        let mut projection = "";
+        let ordinary = review.is_none();
+        let criterion = match review {
+            None => "",
+            Some(ReadingReview::Revisited) => {
+                revision_join = "JOIN message_revision latest ON latest.id = m.current_revision_id";
+                time = "latest.created_at_ms";
+                projection = ", row_number() OVER (PARTITION BY m.conversation_id ORDER BY latest.created_at_ms DESC, m.ordinal DESC) AS recency";
+                group = "WHERE recency = 1";
+                "AND (m.ordinal > 0 OR EXISTS (SELECT 1 FROM message_revision r WHERE r.message_id = m.id AND r.id <> m.current_revision_id))"
+            }
+            Some(ReadingReview::Unanswered) => {
+                "AND EXISTS (SELECT 1 FROM message_revision r WHERE r.id = m.current_revision_id
+                    AND (instr(r.plain_text, '?') OR instr(r.plain_text, '？')))
+                 AND m.id NOT IN (SELECT reply_to_message_id FROM message
+                    WHERE reply_to_message_id IS NOT NULL AND deleted_at_ms IS NULL)"
+            }
+            Some(ReadingReview::Anniversary {
+                start: from,
+                end: to,
+            }) => {
+                if from < 0 || to <= from || to - from > 26 * 3600 * 1000 {
+                    return Err(MessageError::InvalidInput);
+                }
+                start = from;
+                end = to;
+                time = "m.created_at_ms";
+                "AND m.created_at_ms >= ?4 AND m.created_at_ms < ?5"
+            }
+            Some(ReadingReview::Timeline) => {
+                time = "m.created_at_ms";
+                order = "ASC";
+                ""
+            }
+            Some(ReadingReview::Related { exclude }) => {
+                excluded = Some(decode_hex::<32>(&exclude)?);
+                "AND m.ordinal = 0 AND NOT EXISTS (SELECT 1 FROM conversation c WHERE c.id = m.conversation_id AND c.edition_id = ?6)"
+            }
+            Some(ReadingReview::Message { edition: book, id }) => {
+                edition = Some(decode_hex::<32>(&book)?);
+                target = Some(decode_hex::<16>(&id)?);
+                "AND m.id = ?7"
+            }
+        };
         let source_projection = filter == ReadingMemoryFilter::Source;
         let (source, predicate, term, relevance_available) = if query.trim().is_empty() {
             ("message m", "", None, false)
@@ -544,16 +652,16 @@ impl MessageStore {
         } else {
             "revision.plain_text"
         };
-        let score = if relevance_available && sort == ReadingMemorySort::Relevance {
+        let score = if ordinary && relevance_available && sort == ReadingMemorySort::Relevance {
             "message_search.rank"
         } else {
             "0"
         };
         let sql = format!(
-            "WITH page AS MATERIALIZED (
-                 SELECT m.id, m.updated_at_ms, {score} AS score
-                 FROM {source}
-                 WHERE m.deleted_at_ms IS NULL {predicate} {kind}
+            "WITH candidates AS (
+                 SELECT m.id, {time} AS event_time, {score} AS score {projection}
+                 FROM {source} {revision_join}
+                 WHERE m.deleted_at_ms IS NULL {predicate} {kind} {criterion}
                    AND (?2 IS NULL OR EXISTS (
                        SELECT 1 FROM conversation c WHERE c.id = m.conversation_id AND c.edition_id = ?2))
                    AND ((m.ordinal = 0 AND m.current_source_anchor_id IS NOT NULL) OR
@@ -561,27 +669,32 @@ impl MessageStore {
                            SELECT 1 FROM conversation c JOIN message root ON root.id = c.root_message_id
                            WHERE c.id = m.conversation_id AND root.deleted_at_ms IS NULL
                              AND root.current_source_anchor_id IS NOT NULL)))
-                 ORDER BY score, m.updated_at_ms DESC, m.id
+             ), page AS MATERIALIZED (
+                 SELECT id, event_time, score FROM candidates {group}
+                 ORDER BY score, event_time {order}, id
                  LIMIT 200 OFFSET ?3
              )
              SELECT lower(hex(m.id)), lower(hex(root.id)), lower(hex(c.id)),
                     lower(hex(e.id)), e.title, e.authors_json, anchor.section_id,
                     anchor.selected_text, {body},
-                    anchor.current_locator_json, m.updated_at_ms
+                    anchor.current_locator_json, m.updated_at_ms, m.created_at_ms, revision.created_at_ms
              FROM page JOIN message m ON m.id = page.id
              JOIN message_revision revision ON revision.id = m.current_revision_id
              JOIN conversation c ON c.id = m.conversation_id
              JOIN edition e ON e.id = c.edition_id
              JOIN message root ON root.id = c.root_message_id
              JOIN source_anchor anchor ON anchor.id = root.current_source_anchor_id
-             ORDER BY page.score, page.updated_at_ms DESC, page.id"
+             ORDER BY page.score, page.event_time {order}, page.id"
         );
         let connection = self.connect()?;
         let mut statement = connection
             .prepare(&sql)
             .map_err(|_| MessageError::Database)?;
+        let values: [&dyn rusqlite::ToSql; 7] =
+            [&term, &edition, &offset, &start, &end, &excluded, &target];
+        let arguments = values.into_iter().take(statement.parameter_count());
         let rows = statement
-            .query_map(params![term, edition, offset], |row| {
+            .query_map(rusqlite::params_from_iter(arguments), |row| {
                 Ok((
                     row.get::<_, String>(0)?,
                     row.get::<_, String>(1)?,
@@ -594,6 +707,8 @@ impl MessageStore {
                     row.get::<_, String>(8)?,
                     row.get::<_, String>(9)?,
                     row.get::<_, i64>(10)?,
+                    row.get::<_, i64>(11)?,
+                    row.get::<_, i64>(12)?,
                 ))
             })
             .map_err(|_| MessageError::Database)?
@@ -613,10 +728,14 @@ impl MessageStore {
                     text,
                     canonical_locator,
                     updated_at,
+                    created_at,
+                    revised_at,
                 )| {
                     let authors = serde_json::from_str::<Vec<String>>(&authors_json)
                         .map_err(|_| MessageError::CorruptData)?;
                     Ok(ReadingMemoryHit {
+                        created_at,
+                        revised_at,
                         message_id,
                         root_message_id,
                         conversation_id,

@@ -237,6 +237,7 @@ fn try_run() -> Result<(), Box<dyn Error>> {
             message_commands::message_reply,
             message_commands::message_delete,
             message_commands::message_search,
+            message_commands::message_links,
             message_commands::message_relationships,
             message_commands::message_revisions,
             message_commands::message_source_captures,
@@ -244,6 +245,7 @@ fn try_run() -> Result<(), Box<dyn Error>> {
             message_commands::message_reselect,
             message_commands::message_reanchor,
             message_commands::message_import_legacy,
+            message_commands::message_save_markdown,
             message_commands::message_export
         ])
         .setup(move |app| {

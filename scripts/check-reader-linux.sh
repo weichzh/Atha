@@ -1480,7 +1480,7 @@ case "$scenario" in
       set_window_size "$width" 760
       verify_reading_memory
     done
-    details='{"readingMemory":"pass","sourceFilter":"pass","bookPicker":"pass","sameTitleEditionScope":"pass","history":"pass","returnToResults":"pass"}'
+    details='{"readingMemory":"pass","reviews":"pass","backlinks":"pass","linkedReply":"pass","sourceFilter":"pass","bookPicker":"pass","sameTitleEditionScope":"pass","history":"pass","returnToResults":"pass"}'
     ;;
   long-chapter)
     verify_long_chapter

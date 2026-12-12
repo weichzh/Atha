@@ -688,6 +688,36 @@ return {scope: document.querySelector(".pane-c [role=tab][aria-selected=true]")?
 return {count: list?.querySelectorAll(".note-index-row").length, top: list?.scrollTop};' '.count == 200 and .top > 0' 'second page or scroll position lost' >/dev/null
 }
 
+verify_memory_review() {
+  local button='.memory-hits [aria-label="阅读回顾"]'
+  webdriver_click_element "$button" || die 'could not open reviews'
+  click_label '[role=menuitem]' '最近再讨论'
+  wait_memory_filter_count '全部' 1
+  capture_public_ui memory-revisited
+  open_memory_entry_by_note '这条回复用于验证消息之间的回应关系'
+  webdriver_click_element 'dialog[open]:has(.entry-head) button[aria-label="更多操作"]' || die 'could not open timeline actions'
+  click_label '[role=menuitem]' '本书时间线'
+  wait_memory_filter_count '全部' 3
+  wait_for_script 'return {title:document.querySelector(".memory-hits h2")?.textContent,
+    scope:document.querySelector(".memory-picker-trigger")?.getAttribute("aria-label")};' \
+    '.title == "按时间回顾" and .scope == "挑书：Atha FB2 Gate"' 'review timeline lost its book scope' >/dev/null
+  open_memory_entry_by_note '公共记忆中的可跳转笔记'
+  webdriver_click_element 'dialog[open]:has(.entry-head) button[aria-label="更多操作"]' || die 'could not open related actions'
+  click_label '[role=menuitem]' '在其他书中找引文'
+  wait_memory_filter_count '原文' 0
+  set_text_input '.memory-shell input[type=search]' '缺失原书'
+  wait_memory_filter_count '原文' 1
+  webdriver_click_element "$button" || die 'could not reopen reviews'
+  click_label '[role=menuitem]' '未回复的问题'
+  wait_memory_filter_count '全部' 0
+  webdriver_click_element "$button" || die 'could not open anniversary review'
+  click_label '[role=menuitem]' '去年今日'
+  wait_memory_filter_count '全部' 0
+  webdriver_click_element "$button" || die 'could not reset reviews'
+  click_label '[role=menuitem]' '全部记忆'
+  wait_memory_filter_count '全部' 4
+}
+
 verify_reading_memory() {
   # A restarted automation session may use fresh site storage. Seed the
   # public recent-reading record after setting the requested viewport.
@@ -722,6 +752,7 @@ return {count: rows.length, entries: rows.filter(row => row.querySelector("butto
   wait_for_script "$recent_state" "$recent_predicate" \
     'clearing a native search did not restore recent memory' >/dev/null
   say 'native reading memory showed four recent fragments on entry and after clearing search'
+  verify_memory_review
   verify_memory_source_filter
   set_text_input '.memory-shell input[type=search]' '公共记忆'
   wait_for_script 'return {hits: document.querySelectorAll(".hit-row").length};' \
@@ -762,6 +793,12 @@ return {versions: [...document.querySelectorAll(".capture-badge")].map(el => el.
 return {edition: new URL(location.href).searchParams.get("version")?.length,
   thread: Boolean(document.querySelector(".pane-c .source-quote")), chapter: document.querySelector(".running-chapter")?.textContent.trim()};' \
     '.edition == 64 and .thread' 'memory hit did not reopen the book and its source thread' >/dev/null
+  local nested
+  nested=$(wait_for_script 'return {id:document.querySelector(".message-node:last-child")?.dataset.threadMessage};' '.id' 'nested message not loaded' | jq -er .id)
+  webdriver_click_element '.message-node:first-of-type .msg-more-btn' || die 'could not inspect root backlinks'
+  click_label '[role=menuitem]' '引用与被引用'
+  click_label 'dialog[open] button' '这条最近回应应出现在笔记索引中'
+  wait_for_script 'return {focused:document.activeElement?.querySelector(".message-body")?.textContent ?? document.activeElement?.textContent};' '.focused | contains("这条最近回应应出现在笔记索引中")' 'backlink target was not focused' >/dev/null
   webdriver_click_element '.pane-c button[aria-label="关闭笔记工作区"]' || die 'could not close seeded thread'
   reader_back
   wait_for_script '
@@ -783,6 +820,18 @@ return {query: document.querySelector(".memory-shell input[type=search]")?.value
     '.query == "公共记忆" and .closed and .focused and .hits == 2' \
     'restoring all books did not restore the same-title historical result and picker focus' >/dev/null
   capture_public_ui memory-after-picker
+  set_text_input '.memory-shell input[type=search]' "atha://message/$public_id/$nested"
+  wait_memory_filter_count '全部' 1
+  open_memory_entry_by_note '这条回复用于验证消息之间的回应关系'
+  webdriver_click_element 'dialog[open]:has(.entry-head) .source-link' || die 'message link did not offer source return'
+  reader_ready
+  current_book_kind=public
+  wait_for_script 'return {id:document.activeElement?.dataset.threadMessage};' ".id == $(jq -cn --arg target "$nested" '$target')" 'message link did not focus its reply' >/dev/null
+  webdriver_click_element '.pane-c button[aria-label="关闭笔记工作区"]' || die 'could not leave linked reply'
+  reader_back
+  wait_for_script 'return {ready:!!document.querySelector(".memory-shell input[type=search]")};' '.ready' 'memory did not resume' >/dev/null
+  set_text_input '.memory-shell input[type=search]' ''
+  wait_memory_filter_count '全部' 4
   nav_tab '书架'
   wait_for_script 'return {shelf: !!document.querySelector(".shelf-catalog")?.getClientRects().length};' '.shelf' 'shelf was not visible' >/dev/null
 }
@@ -1609,6 +1658,16 @@ return {sent: [...document.querySelectorAll(".pane-c .msg-content")].some(el => 
   wait_for_script 'return {count:document.querySelectorAll("dialog[open] .snapshot-shadow-host").length};' \
     '.count == 2' 'reselect did not retain both snapshots' >/dev/null
   capture_public_ui reselected-quote
+  webdriver_key $'\uE00C' || die 'could not close the snapshot'
+  wait_for_script 'return {closed:!document.querySelector("dialog[open]")};' '.closed' 'snapshot still open' >/dev/null
+  click_label '.pane-c button' '关闭笔记工作区'
+  wait_for_script 'return {closed:!document.querySelector(".pane-c")};' '.closed' 'notes remained open' >/dev/null
+  perform_pointer_action "$range" drag || die 'could not select another passage'
+  click_label '.selection-capsule button' '对话'
+  wait_for_script 'return {draft:!!document.querySelector(".clear-draft-link")};' '.draft' 'second selection was not a draft' >/dev/null
+  click_label '.pane-b button' '导出笔记'
+  wait_for_script 'return {items:[...document.querySelectorAll("[role=menuitem]")].filter(b=>b.getClientRects().length).map(b=>b.textContent.trim())};' \
+    '.items == ["全书笔记 · Markdown","导出全书笔记"]' 'new draft exposed a previous conversation for export' >/dev/null
 }
 
 verify_native_notes_search() {
