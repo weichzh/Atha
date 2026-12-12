@@ -57,6 +57,7 @@
     resetLibraryBookCover,
     resumeLibraryLocalDataRestore,
     setLibraryBookCover,
+    updateLibraryFavorites,
     updateLibraryBookOrganization,
   } from "../data/library-adapter.ts";
   import { uiPrefs } from "../data/ui-prefs.svelte.ts";
@@ -653,9 +654,21 @@
     let completed = 0;
     batchBusy = true;
     try {
-      for (const book of targets) {
-        books = await updateLibraryBookOrganization(book.id, { favorite });
-        completed++;
+      const result = await updateLibraryFavorites(targets, favorite);
+      completed = result.completed;
+      if (!result.books) {
+        const changed = new Set(targets.slice(0, completed).map(book => book.id));
+        books = books.map(book => changed.has(book.id) && isSelected(book) ? { ...book, favorite } : book);
+        if (completed === targets.length) exitSelection(true);
+        else setSelection(targets.slice(completed));
+        notify(`已更新 ${completed} 册收藏状态，书架刷新失败，请重新打开书架。`);
+        return;
+      }
+      books = result.books;
+      if (completed < targets.length) {
+        setSelection(targets.slice(completed));
+        notify(`已更新 ${completed} 册收藏状态，剩余未处理。请重试。`);
+        return;
       }
       exitSelection(true);
       notify(favorite ? `已收藏 ${completed} 册` : `已取消收藏 ${completed} 册`);

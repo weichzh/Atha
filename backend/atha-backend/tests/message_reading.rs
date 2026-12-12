@@ -746,6 +746,39 @@ fn soft_delete_returns_a_tombstone_without_losing_history_or_relations() {
     assert!(conversation.messages[0].source.is_none());
     assert_eq!(conversation.messages[1].id, reply.message_id);
     assert_eq!(revisions[0].text, "原始笔记");
+    let version = edition().content_version;
+    let item = store.trash(&version).unwrap().pop().unwrap();
+    assert!(item.root);
+    assert!(store.restore_deleted(&"44".repeat(32), &item).is_err());
+    store.restore_deleted(&version, &item).unwrap();
+    assert!(store.restore_deleted(&version, &item).is_err());
+    assert_eq!(store.reading_memory_search("原始笔记").unwrap().len(), 1);
+    store.delete(&reply.message_id, &reply.revision_id).unwrap();
+    let connection = rusqlite::Connection::open(root.0.join("Messages/Messages.sqlite3")).unwrap();
+    connection
+        .execute(
+            "UPDATE message SET created_at_ms = created_at_ms + 60000,
+        updated_at_ms = updated_at_ms + 60000, deleted_at_ms = deleted_at_ms + 60000
+        WHERE deleted_at_ms IS NOT NULL",
+            [],
+        )
+        .unwrap();
+    drop(connection);
+    let deleted_reply = store.trash(&version).unwrap().pop().unwrap();
+    assert!(!deleted_reply.root);
+    store.restore_deleted(&version, &deleted_reply).unwrap();
+    assert_eq!(store.reading_memory_search("保留回复").unwrap().len(), 1);
+    let backup = root.0.join("restored.atha-backup");
+    store.create_backup(&backup).unwrap();
+    store.restore_backup(&backup).unwrap();
+    assert_eq!(
+        store
+            .conversation(&source.conversation_id)
+            .unwrap()
+            .messages[1]
+            .text,
+        "保留回复"
+    );
 }
 
 #[test]
@@ -2601,4 +2634,100 @@ fn rich_root_is_one_initial_revision_and_invalid_input_leaves_no_root() {
     assert_eq!(msg.text, "first note");
     let saved: serde_json::Value = serde_json::from_str(&msg.content_json).unwrap();
     assert_eq!(saved["richText"]["document"], rich.document);
+}
+
+#[test]
+#[ignore]
+fn measure_large_message_library() {
+    use std::time::Instant;
+    let root = TestRoot::new("large-messages");
+    let store = MessageStore::open(&root.0).unwrap();
+    let thread = store
+        .create_root(RootMessageDraft {
+            edition: edition(),
+            anchor: anchor(),
+            snapshot: snapshot(),
+            text: Some("长对话".into()),
+        })
+        .unwrap();
+    for i in 0..2000 {
+        store
+            .reply(ReplyDraft {
+                conversation_id: thread.conversation_id.clone(),
+                reply_to_message_id: thread.message_id.clone(),
+                text: format!("第{i}条回复"),
+                rich_text: None,
+                reference_ids: vec![],
+            })
+            .unwrap();
+    }
+    for n in 1..=50 {
+        let mut version = edition();
+        version.content_version = format!("{n:064x}");
+        let mut source = anchor();
+        set_anchor_for_edition(&mut source, &version, "大书库检索");
+        for start in [0, 1000] {
+            store
+                .import_legacy_annotations(LegacyImport {
+                    edition: version.clone(),
+                    source_key: format!("atha.reader.annotations.large-{n}-{start}.v1"),
+                    record_hash: format!("{n:064x}"),
+                    items: (start..start + 1000)
+                        .map(|i| LegacyAnnotationInput {
+                            id: format!("item-{n}-{i}"),
+                            anchor: source.clone(),
+                            note: Some(format!("学习记录 {n}-{i}")),
+                            created_at: 1700000000000 + i,
+                            updated_at: 1700000000000 + i,
+                            deleted_at: None,
+                        })
+                        .collect(),
+                })
+                .unwrap();
+        }
+    }
+    drop(store);
+    let start = Instant::now();
+    let store = MessageStore::open(&root.0).unwrap();
+    eprintln!("open {:?}", start.elapsed());
+    let start = Instant::now();
+    assert_eq!(
+        store
+            .conversation(&thread.conversation_id)
+            .unwrap()
+            .messages
+            .len(),
+        2001
+    );
+    eprintln!("thread {:?}", start.elapsed());
+    let version = format!("{:064x}", 1);
+    let start = Instant::now();
+    assert_eq!(store.root_index(&version, None).unwrap().len(), 2000);
+    eprintln!("index {:?}", start.elapsed());
+    let start = Instant::now();
+    let mut ids = std::collections::HashSet::new();
+    for offset in (0..2000).step_by(100) {
+        for item in store.roots_page(&version, None, offset).unwrap() {
+            assert!(ids.insert(item.message_id));
+        }
+    }
+    assert_eq!(ids.len(), 2000);
+    eprintln!("2000 summaries {:?}", start.elapsed());
+    let mut latency = Vec::new();
+    for i in 0..20 {
+        let start = Instant::now();
+        let hits = store
+            .reading_memory_search_scoped_page(
+                "学习记录",
+                ReadingMemoryFilter::All,
+                ReadingMemorySort::Recent,
+                None,
+                i * 200,
+            )
+            .unwrap();
+        assert_eq!(hits.len(), 200);
+        latency.push(start.elapsed());
+    }
+    latency.sort();
+    eprintln!("search p95 {:?}", latency[18]);
 }

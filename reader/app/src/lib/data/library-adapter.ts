@@ -13,6 +13,9 @@ import {
   type LocalDictionary,
 } from "../../dictionary.ts";
 import {
+  abortLocalDataRestore,
+  updateFavorites,
+  type RestoreSummary,
   applyBookLocalStateDeletion,
   backupLocalData as tauriBackupLocalData,
   captureLocalDataState,
@@ -209,6 +212,14 @@ export async function importLibraryBooks(): Promise<ImportReport | null> {
   const updated = [newBook, ...existing];
   saveDemoBooks(updated);
   return { books: updated, failures: [], imported: [newBook.title] };
+}
+
+export async function updateLibraryFavorites(targets: LibraryBook[], favorite: boolean) {
+  if (isTauriRuntime() && libraryAvailable) return updateFavorites(targets.map(shelfRegistration), favorite);
+  const ids = new Set(targets.map(book => book.id));
+  const books = loadDemoBooks().map(book => ids.has(book.id) ? { ...book, favorite } : book);
+  saveDemoBooks(books);
+  return { books, completed: targets.length };
 }
 
 export async function updateLibraryBookOrganization(
@@ -526,11 +537,19 @@ export function resumeLibraryLocalDataRestore(): Promise<void> {
   });
 }
 
-export async function restoreFullLocalDataBackup(file?: File | null): Promise<{ ok: boolean; label: string }> {
+export async function restoreFullLocalDataBackup(file: File | null, confirm: (summary: RestoreSummary) => Promise<boolean>): Promise<{ ok: boolean; label: string }> {
   if (isTauriRuntime() && libraryAvailable) {
     return serializeLocalDataRestore(async () => {
       const pending = await prepareLocalDataRestore(captureLocalDataState());
       if (!pending) return { ok: false, label: "已取消恢复" };
+      let approved = false;
+      try {
+        if (!pending.summary) throw new Error("missing-restore-summary");
+        approved = await confirm(pending.summary);
+      } finally {
+        if (!approved) await abortLocalDataRestore(pending.token);
+      }
+      if (!approved) return { ok: false, label: "已取消恢复" };
       try {
         const committed = await commitLocalDataRestore(pending.token);
         replaceLocalDataState(committed.browserState);

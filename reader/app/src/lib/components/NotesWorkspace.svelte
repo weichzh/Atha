@@ -9,12 +9,14 @@
   import AnchoredMenu from "./ui/AnchoredMenu.svelte";
   import SelectField from "./ui/SelectField.svelte";
   import { fluentMarkup } from "../icons/catalog.ts";
-  import { tick } from "svelte";
+  import { tick, untrack } from "svelte";
   import { MediaQuery } from "svelte/reactivity";
   import { fly } from "svelte/transition";
   import { cubicOut } from "svelte/easing";
   import type {
     ConversationView,
+    DeletedMessage,
+    RootMessageView,
     MessageSearchHit,
     MessageSearchTarget,
     MessageView,
@@ -25,7 +27,7 @@
   import { readerWorkspaceLayout } from "../data/reader-layout.ts";
   import { getMessageClient } from "../data/message-adapter.ts";
   import type { ReaderEngine } from "../engine/reader-engine.svelte.ts";
-  import type { ComposerSubmitPayload, RootNoteItem } from "../types.ts";
+  import type { ComposerSubmitPayload } from "../types.ts";
   import ConfirmDialog from "./ConfirmDialog.svelte";
   import MessageActionMenu from "./MessageActionMenu.svelte";
   import QuoteAction from "./QuoteAction.svelte";
@@ -69,7 +71,7 @@
   }: Props = $props();
 
   type NotesHit = MessageSearchHit & { target: MessageSearchTarget };
-  type SearchResponse = { key: string; hits: NotesHit[] | null };
+  type SearchResponse = { key: string; hits: NotesHit[] | null; end?: boolean };
   const allChapters = ":all";
   let notesInput = $state("");
   let notesQuery = $state("");
@@ -203,7 +205,7 @@
     const section = chapterFilter === allChapters ? null : chapterFilter;
     // A local edit, delete or source reselect refreshes this projection.
     if (!edition || !text || invalidQuery) return;
-    void engine.conversations;
+    void engine.roots;
     void retrySearch;
     let current = true;
     const timer = setTimeout(async () => {
@@ -243,7 +245,7 @@
     const items: { value: string; label: string }[] = [{ value: allChapters, label: "全部章节" }];
     const seen = new Set<string>();
     for (const root of engine.roots) {
-      const sec = rootSection(root);
+      const sec = root.section;
       if (sec && !seen.has(sec)) {
         seen.add(sec);
         items.push({ value: sec, label: engine.getSectionLabel(sec) });
@@ -258,17 +260,78 @@
       engine.getSectionLabel(section);
   }
 
-  function rootSection(root: RootNoteItem): string {
+  const filteredRoots = $derived(engine.roots.filter(r => chapterFilter === allChapters || r.section === chapterFilter));
+  let summaries = $state.raw<RootMessageView[]>([]);
+  let summaryBusy = $state(false);
+  let summaryError = $state(false);
+  let summaryRequest = 0;
+  let summarySource: { roots: ReaderEngine["roots"]; chapter: string } | undefined;
+  let moreBusy = $state(false);
+
+  async function loadSummaries(append: boolean) {
+    const request = ++summaryRequest;
+    const offset = append ? summaries.length : 0;
+    summaryError = false;
+    summaryBusy = true;
     try {
-      return JSON.parse(root.sourceAnchor.canonicalLocator).start.section as string;
+      const page = await getMessageClient().roots(editionId, chapterFilter === allChapters ? null : chapterFilter, offset);
+      if (request === summaryRequest) summaries = append ? [...summaries, ...page] : page;
     } catch {
-      return "";
+      if (request === summaryRequest) summaryError = true;
+    } finally {
+      if (request === summaryRequest) summaryBusy = false;
     }
   }
 
-  const filteredRoots = $derived(engine.roots
-    .filter((r) => chapterFilter === allChapters || rootSection(r) === chapterFilter)
-    .sort((a, b) => b.updatedAt - a.updatedAt));
+  $effect(() => {
+    if (!editionId || !showPaneB) return;
+    if (summarySource?.roots === engine.roots && summarySource.chapter === chapterFilter) return;
+    summarySource = { roots: engine.roots, chapter: chapterFilter };
+    summaries = [];
+    void untrack(() => loadSummaries(false));
+  });
+
+  async function moreResults() {
+    const previous = result;
+    if (!previous?.hits || moreBusy) return;
+    moreBusy = true;
+    try {
+      const page = await getMessageClient().search(editionId, searchTerm, chapterFilter === allChapters ? null : chapterFilter, true, previous.hits.length);
+      if (previous !== result) return;
+      response = { key: searchKey, hits: [...previous.hits, ...page.filter((h): h is NotesHit => Boolean(h.target))], end: page.length < 200 };
+    } catch {
+      engine.showToast("无法读取更多结果，请重试");
+    } finally {
+      moreBusy = false;
+    }
+  }
+
+  let trashOpen = $state(false);
+  let trashItems = $state.raw<DeletedMessage[]>([]);
+  let trashBusy = $state(false);
+  let trashStatus = $state("");
+  async function readTrash(restore?: DeletedMessage) {
+    if (trashBusy) return;
+    trashOpen = true;
+    trashBusy = true;
+    trashStatus = "";
+    let committed = false;
+    try {
+      const client = getMessageClient();
+      if (restore) {
+        await client.restoreDeleted(editionId, restore);
+        committed = true;
+        trashItems = trashItems.filter(item => item.id !== restore.id);
+        await engine.refreshMessages();
+        trashStatus = restore.root ? "已恢复对话和标注" : "已恢复回复";
+      }
+      trashItems = await client.trash(editionId);
+    } catch {
+      trashStatus = committed ? "已恢复，请重新打开书籍刷新笔记" : "操作失败，请重新打开回收站";
+    } finally {
+      trashBusy = false;
+    }
+  }
 
   // A search can find a live conversation outside the bounded root list.
   const activeRootId = $derived(selectedRootId ?? filteredRoots[0]?.id ?? null);
@@ -319,23 +382,40 @@
     }
   }
 
-  const visibleConversations = $derived.by((): ConversationView[] => {
-    if (pendingDraft || missingSelectedThread) return [];
-    if (threadScope === "current") return activeConversation ? [activeConversation] : [];
-    const list = engine.conversations.filter((conv) => {
-      const root = conv.messages[0];
-      if (!root || root.deleted || !root.source) return false;
-      if (threadScope === "chapter") {
-        return root.source.section === (activeConversation?.messages[0]?.source?.section ?? engine.currentSectionId);
-      }
-      return true;
-    });
-    if (threadSort === "position") return list.sort((a, b) => engine.compareConversationPositions(a, b));
-    return list.sort((a, b) => {
-      const ua = a.messages.at(-1)?.updatedAt ?? 0;
-      const ub = b.messages.at(-1)?.updatedAt ?? 0;
-      return ub - ua;
-    });
+  let threadLimit = $state(20);
+  let threadBusy = $state(false);
+  const threadRoots = $derived.by(() => {
+    const active = engine.roots.find(r => r.id === activeRootId);
+    if (threadScope === "current") return active ? [active] : [];
+    const list = engine.roots.filter(r => threadScope !== "chapter" || r.section === (active?.section ?? engine.currentSectionId));
+    if (threadSort === "position") list.sort((a, b) => engine.compareConversationPositions(a.conversationId, b.conversationId));
+    return list;
+  });
+
+  $effect(() => {
+    void threadScope;
+    void threadSort;
+    void activeRootId;
+    threadLimit = 20;
+  });
+
+  $effect(() => {
+    if (!showPaneC || pendingDraft) return;
+    const ids = threadRoots.slice(0, threadLimit).map(r => r.conversationId);
+    const active = engine.roots.find(r => r.id === activeRootId);
+    if (active) ids.unshift(active.conversationId);
+    let valid = true;
+    threadBusy = true;
+    void untrack(() => engine.loadConversations([...new Set(ids)]))
+      .catch(() => { if (valid) engine.showToast("对话读取失败，请重试"); })
+      .finally(() => { if (valid) threadBusy = false; });
+    return () => { valid = false; };
+  });
+
+  const visibleConversations = $derived.by(() => {
+    const cached = new Map(engine.conversations.map(conv => [conv.id, conv]));
+    return threadRoots.slice(0, threadLimit).map(root => cached.get(root.conversationId))
+      .filter((conv): conv is ConversationView => Boolean(conv));
   });
 
   function openRootFromList(rootId: string) {
@@ -429,7 +509,7 @@
         retrySearch += 1;
         return;
       }
-      if (!projected()) await engine.refreshMessages();
+      engine.acceptConversation(live);
       if (!isCurrent()) return;
       if (!projected()) {
         searchNotice = { key, text: "暂时无法定位这条结果，请重试。" };
@@ -559,7 +639,19 @@
   }
 
   async function jumpToMessage(id: string) {
-    const conv = engine.conversations.find(item => item.messages.some(msg => msg.id === id && !msg.deleted));
+    const request = ++openRequest;
+    let conv = engine.conversations.find(item => item.messages.some(msg => msg.id === id && !msg.deleted));
+    if (!conv) {
+      try {
+        const client = getMessageClient();
+        conv = await client.conversation(await client.conversationId(editionId, id));
+        if (request !== openRequest || conv.editionId !== editionId) return;
+        engine.acceptConversation(conv);
+      } catch {
+        if (request === openRequest) engine.showToast("未找到引用的消息");
+        return;
+      }
+    }
     const root = conv?.messages[0];
     if (!root || root.deleted) {
       engine.showToast("未找到引用的消息");
@@ -677,6 +769,9 @@
             {/if}
           </div>
           <div class="pane-actions">
+            <MaterialButton kind="icon" aria-label="笔记回收站" onclick={() => readTrash()}>
+              <FluentIcon name="delete" size={19} />
+            </MaterialButton>
             <MaterialButton kind="icon" aria-label="导出笔记" bind:button={exportAnchor}>
               <FluentIcon name="arrow-download" size={19} />
             </MaterialButton>
@@ -797,6 +892,9 @@
                   </span>
                 </MaterialButton>
               {/each}
+              {#if result.hits.length >= 200 && !result.end}
+                <MaterialButton disabled={moreBusy} onclick={moreResults}>加载更多搜索结果</MaterialButton>
+              {/if}
             {/if}
           {:else if filteredRoots.length === 0}
             <div class="pane-empty">
@@ -804,29 +902,34 @@
               <span>选中正文任意句子即可开始标注与对话。</span>
             </div>
           {:else}
-            {#each filteredRoots as root (root.id)}
-              {@const active = mode === "thread" && activeRootId === root.id}
+            {#each summaries as root (root.messageId)}
+              {@const active = mode === "thread" && activeRootId === root.messageId}
               <button
                 type="button"
                 class="note-index-row"
                 class:active
-                onclick={() => openRootFromList(root.id)}
+                onclick={() => openRootFromList(root.messageId)}
               >
                 <div class="row-quote">
-                  <span class="row-bar" class:note-type={root.type === "note"} aria-hidden="true"></span>
-                  <p>{root.sourceAnchor.selectedText}</p>
+                  <span class="row-bar" class:note-type={root.kind === "text"} aria-hidden="true"></span>
+                  <p>{root.source.selectedText}</p>
                 </div>
-                {#if root.latestText || root.note}
-                  <div class="row-latest">{root.latestText || root.note}</div>
+                {#if root.latestText || root.text}
+                  <div class="row-latest">{root.latestText || root.text}</div>
                 {:else}
                   <div class="row-latest empty">还没有回应</div>
                 {/if}
                 <div class="row-foot tabular">
-                  <span>{root.type === "note" ? "对话" : "标注"}</span>
+                  <span>{root.kind === "text" ? "对话" : "标注"}</span>
                   <span>{formatTime(root.updatedAt)}</span>
                 </div>
               </button>
             {/each}
+            {#if summaries.length < filteredRoots.length || summaryError}
+              <MaterialButton disabled={summaryBusy} onclick={() => loadSummaries(true)}>
+                {summaryBusy ? "正在读取…" : summaryError ? "重新读取笔记" : "加载更多笔记"}
+              </MaterialButton>
+            {/if}
           {/if}
         </div>
       </aside>
@@ -901,6 +1004,8 @@
                 <p>{pendingDraft.text}</p>
               </blockquote>
             </div>
+          {:else if threadBusy && !activeConversation}
+            <p role="status">正在读取对话…</p>
           {:else if missingSelectedThread}
             <div class="thread-empty-hint">
               <p role="status">这条对话暂时无法读取。</p>
@@ -1009,10 +1114,15 @@
                 </div>
               {/if}
             {/each}
+            {#if threadLimit < threadRoots.length}
+              <MaterialButton disabled={threadBusy} onclick={() => threadLimit += 20}>加载更多对话</MaterialButton>
+            {/if}
           {/if}
         </div>
 
-        {#if pendingDraft || activeConversation}
+        {#if !pendingDraft && activeConversation && !visibleConversations.includes(activeConversation)}
+          <MaterialButton onclick={() => threadScope = "current"}>返回当前对话继续回复</MaterialButton>
+        {:else if pendingDraft || activeConversation}
           <div class="composer-dock">
             {#key composerKey}
               <MessageComposer
@@ -1044,6 +1154,16 @@
     {/if}
   </div>
 {/if}
+
+<Overlay bind:open={trashOpen} label="笔记回收站" headline="笔记回收站" dialogCloseLabel="关闭">
+  {#if trashStatus}<p role="status">{trashStatus}</p>{/if}
+  {#if !trashItems.length && !trashBusy && !trashStatus}<p>本书没有已删除的笔记。</p>{/if}
+  {#each trashItems as item (item.id)}
+    <p>{item.root ? "对话" : "回复"} · {formatTime(item.deletedAt)}</p>
+    <p>{item.preview}</p>
+    <MaterialButton disabled={trashBusy} onclick={() => readTrash(item)}>{item.root ? "恢复对话" : "恢复回复"}</MaterialButton>
+  {/each}
+</Overlay>
 
 <Overlay bind:open={draftListOpen} label="未发送的原文草稿" headline="未发送的原文草稿" dialogCloseLabel="关闭">
   {#each pendingSelections as draft (draft.source?.anchor.canonicalLocator)}

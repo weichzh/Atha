@@ -67,7 +67,15 @@ export interface BrowserState {
   records: BrowserStateRecord[];
 }
 
+export interface RestoreSummary {
+  books: number;
+  files: number;
+  bytes: number;
+  messageArchiveBytes: number;
+}
+
 export interface PendingLocalDataRestore {
+  summary?: RestoreSummary;
   token: string;
   browserState: BrowserState;
   rollback: boolean;
@@ -643,6 +651,14 @@ export function backupMessages(): Promise<boolean> {
 
 export function restoreMessages(): Promise<boolean> {
   return invoke<boolean>("restore_message_store");
+}
+
+export function updateFavorites(targets: ShelfRegistration[], favorite: boolean) {
+  return invoke<{ books: LibraryBook[] | null; completed: number }>("update_library_favorites", { targets, favorite });
+}
+
+export function missingLibrarySources() {
+  return invoke<string[]>("missing_library_sources");
 }
 
 export function backupLocalData(browserState: BrowserState): Promise<boolean> {

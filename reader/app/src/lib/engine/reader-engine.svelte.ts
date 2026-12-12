@@ -13,7 +13,7 @@ import { createSearch } from "../../../../web/search.mjs";
 import { annotationTextHash, createAnnotationStore } from "../../../../web/annotation-store.mjs";
 import formulaPlaceholderUrl from "../../assets/formula-placeholder.svg?no-inline";
 import type { ReadingMemoryTarget } from "../../library.ts";
-import type { ConversationView, MessageSource, RichTextInput, SourceAnchorInput, SourceSnapshotInput } from "../../messages.ts";
+import type { ConversationView, RootIndexEntry, RichTextInput, SourceAnchorInput, SourceSnapshotInput } from "../../messages.ts";
 import bookReaderCssUrl from "../../styles/book-reader.css?url";
 import bookThemeCssUrl from "../../styles/book-theme.css?url";
 import { ANNOTATION_HIGHLIGHT_CSS } from "./annotation-highlight-style.ts";
@@ -29,7 +29,6 @@ import type {
   FootnotePreview,
   PreferencesSnapshot,
   ReaderBookmarkItem,
-  RootNoteItem,
   SearchHit,
   TocEntry,
 } from "../types.ts";
@@ -346,8 +345,11 @@ export class ReaderEngine {
   toc = $state<TocEntry[]>([]);
   tocIndex = $state(0);
   bookmarks = $state<ReaderBookmarkItem[]>([]);
-  roots = $state<RootNoteItem[]>([]);
-  conversations = $state<ConversationView[]>([]);
+  roots = $state.raw<RootIndexEntry[]>([]);
+  conversations = $state.raw<ConversationView[]>([]);
+  private sectionAnnotations?: ReaderAnnotations;
+  private highlightSection = "";
+  private highlightRequest = 0;
   searchStatus = $state<"idle" | "searching" | "canceled" | "complete" | "error">("idle");
   searchQuery = $state("");
   searchResults = $state<SearchHit[]>([]);
@@ -376,6 +378,8 @@ export class ReaderEngine {
   private cleanups: (() => void)[] = [];
   private annotations?: ReaderAnnotations;
   private messageRequest = 0;
+  private threadRequest = 0;
+  private cacheRevision = 0;
   private activeSectionRanges: { rootId: string; range: Range }[] = [];
   private searchHighlightRange: Range | null = null;
   private activeRootHighlightId: string | null = null;
@@ -995,16 +999,22 @@ export class ReaderEngine {
       }
       await this.bookmarksEngine.bind();
       if (this.disposed) return;
-      await this.messageStore.restore();
+      try {
+        await this.messageStore.migrateLegacy();
+      } catch {
+        this.showToast("旧标注导入失败，可重新打开书籍重试");
+      }
       if (this.disposed) return;
       await this.refreshMessages();
       if (this.disposed) return;
 
       if (initialJump) {
-        const root = this.annotations?.root(initialJump.rootMessageId);
+        const signature = this.annotations?.root(initialJump.rootMessageId);
+        const root = signature && (await getMessageClient().rootIndex(this.contentVersion, signature.section))
+          .find(item => item.id === signature.id);
         this.initialJumpLocated = initialJump.editionId === this.contentVersion &&
           root?.conversationId === initialJump.conversationId &&
-          await this.jumpToInitialSource(root.source, reader);
+          await this.jumpToInitialSource(root, reader);
         if (this.disposed) return;
         if (this.initialJumpLocated) {
           preserveProgress = false;
@@ -1046,9 +1056,9 @@ export class ReaderEngine {
     for (const { rootId, range } of this.activeSectionRanges) {
       const rect = markedTextRectAt(range, x, y);
       if (!rect) continue;
-      const root = this.annotations?.root(rootId);
+      const root = this.sectionAnnotations?.root(rootId);
       if (!root) continue;
-      this.selection = { text: root.source.selectedText, rect, range, existingRootId: root.id };
+      this.selection = { text: root.selectedText, rect, range, existingRootId: root.id };
       return true;
     }
     return false;
@@ -1123,22 +1133,48 @@ export class ReaderEngine {
     if (this.disposed) return;
     const request = ++this.messageRequest;
     const book = this.session.describe();
-    const [roots, convs] = await Promise.all([
-      this.messageStore.reload(),
-      getMessageClient().conversations(book.contentVersion, null),
-    ]);
-    if (this.disposed || request !== this.messageRequest) return;
-    this.annotations = new ReaderAnnotations(book, this.locator, convs, roots);
-    this.roots = roots;
-    this.conversations = convs;
-    this.syncHighlights();
+    const active = this.conversations[0]?.id;
+    this.cacheRevision = 0;
+    try {
+      const roots = await getMessageClient().rootIndex(book.contentVersion, null);
+      if (this.disposed || request !== this.messageRequest) return;
+      const live = active && roots.some(r => r.conversationId === active)
+        ? await getMessageClient().conversation(active) : null;
+      if (this.disposed || request !== this.messageRequest) return;
+      this.annotations = new ReaderAnnotations(book, this.locator, roots);
+      this.conversations = live ? [live] : [];
+      this.cacheRevision = request;
+      this.roots = roots;
+    } catch (error) {
+      if (request === this.messageRequest) this.conversations = [];
+      throw error;
+    }
+    this.highlightSection = "";
+    this.sectionAnnotations = undefined;
+    await this.syncHighlights();
   }
 
-  compareConversationPositions(left: ConversationView, right: ConversationView) {
+  async loadConversations(ids: string[]) {
+    const request = ++this.threadRequest;
+    const revision = this.messageRequest;
+    const cached = new Map(this.cacheRevision === revision ? this.conversations.map(c => [c.id, c] as const) : []);
+    const loaded = await Promise.all(ids.map(id => cached.get(id) ?? getMessageClient().conversation(id)));
+    if (this.disposed || revision !== this.messageRequest || request !== this.threadRequest) return;
+    this.cacheRevision = revision;
+    this.conversations = loaded.filter(c => c.editionId === this.contentVersion && !c.messages[0]?.deleted);
+  }
+
+  acceptConversation(live: ConversationView) {
+    this.threadRequest++;
+    if (!this.disposed && live.editionId === this.contentVersion)
+      this.conversations = [live];
+  }
+
+  compareConversationPositions(left: string, right: string) {
     return this.annotations?.compare(left, right) ?? 0;
   }
 
-  private async jumpToInitialSource(source: MessageSource, reader: HTMLElement): Promise<boolean> {
+  private async jumpToInitialSource(source: RootIndexEntry, reader: HTMLElement): Promise<boolean> {
     const { canonicalLocator, selectedText } = source;
     let parsed: { start: { section: string; offset: number }; end?: { offset: number } };
     try {
@@ -1163,7 +1199,7 @@ export class ReaderEngine {
     });
   }
 
-  syncHighlights() {
+  async syncHighlights() {
     if (this.disposed || !this.content || !this.session) return;
     let currentSection = "";
     try {
@@ -1172,6 +1208,21 @@ export class ReaderEngine {
       return;
     }
     if (!currentSection) return;
+    if (this.annotations && this.highlightSection !== currentSection) {
+      const request = ++this.highlightRequest;
+      this.highlightSection = currentSection;
+      this.activeSectionRanges = [];
+      this.sectionAnnotations = undefined;
+      try {
+        const index = await getMessageClient().rootIndex(this.contentVersion, currentSection);
+        if (this.disposed || request !== this.highlightRequest) return;
+        this.sectionAnnotations = new ReaderAnnotations(this.session.describe(), this.locator, index);
+      } catch {
+        if (this.disposed || request !== this.highlightRequest) return;
+        this.highlightSection = "";
+        this.showToast("标注暂时无法读取");
+      }
+    }
 
     const noteRanges: Range[] = [];
     const highlightRanges: Range[] = [];
@@ -1179,10 +1230,10 @@ export class ReaderEngine {
     const nextSectionRanges: { rootId: string; range: Range }[] = [];
     let sectionText: ReturnType<typeof collectTextSegments> | undefined;
 
-    for (const root of this.annotations?.inSection(currentSection) ?? []) {
+    for (const root of this.sectionAnnotations?.inSection(currentSection) ?? []) {
       const range = resolveAnchorRange(
         sectionText ??= collectTextSegments(this.content.book),
-        root.source.selectedText,
+        root.selectedText,
         root.start,
         root.end,
       );
@@ -1301,7 +1352,7 @@ export class ReaderEngine {
       const normalizedNote = noteText.trim();
       const result = await this.messageStore.add(
         anchor, normalizedNote, range, snapshot,
-        richText && docHasRichFormatting(richText.document) ? richText : null,
+        richText && docHasRichFormatting(richText.document) ? richText : null, false,
       );
       if (result.ok && "id" in result && result.id) {
         try {
@@ -1392,13 +1443,13 @@ export class ReaderEngine {
 
   async reselectHighlight(rootId: string, sourceId: string): Promise<boolean> {
     const root = this.annotations?.root(rootId);
-    if (!root || root.source.id !== sourceId) return false;
+    if (!root || root.sourceId !== sourceId) return false;
     const draft = await this.captureSelectionDraft();
     if (!draft) return false;
     try {
       await getMessageClient().reselect({
         messageId: rootId,
-        expectedSourceId: root.source.id,
+        expectedSourceId: root.sourceId,
         anchor: draft.anchor,
         snapshot: draft.snapshot,
       });

@@ -573,6 +573,10 @@ fn aborting_a_prepared_restore_does_not_rewrite_current_messages() {
     let pending = data
         .prepare_restore(&archive, &empty_browser_state(), &messages)
         .expect("prepare restore");
+    let summary = pending.summary.expect("restore preflight");
+    assert_eq!(summary.books, 1);
+    assert!(summary.files >= 3 && summary.bytes > summary.message_archive_bytes);
+    assert!(summary.message_archive_bytes > 0);
     data.abort_restore(&pending.token).expect("abort restore");
     assert_eq!(
         fs::read(database).expect("read database after abort"),
@@ -714,6 +718,10 @@ fn complete_backup_reports_a_book_without_its_durable_source() {
     let dictionaries = LocalDictionaries::open(root.path()).expect("open dictionaries");
     let messages = MessageStore::open(root.path()).expect("open messages");
     let data = LocalData::open(root.path()).expect("open local data");
+    assert_eq!(
+        library.missing_book_sources().unwrap(),
+        [format!("{}（{}）", book.title, &book.id[..8])]
+    );
     let archive = root.path().join("missing.atha-data");
     assert_eq!(
         data.create_backup(

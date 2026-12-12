@@ -12,6 +12,7 @@ use atha_backend::{
         library::{
             BookOrganization, LibraryBook, LibraryError, LibraryShelf, LocalLibrary,
             MAX_CUSTOM_COVER_BYTES, OpenedBook, PendingBookDeletion, ShelfGroupChange, ShelfGroups,
+            ShelfRegistration,
         },
         resources::ResourceError,
     },
@@ -373,6 +374,52 @@ pub(crate) fn reset_library_book_cover(
         .library
         .list()
         .map_err(|error| library_command_error("cover", "list", &started, error))
+}
+
+#[derive(Serialize)]
+pub(crate) struct FavoriteResult {
+    completed: usize,
+    books: Option<Vec<LibraryBook>>,
+}
+
+#[tauri::command]
+pub(crate) async fn update_library_favorites(
+    window: WebviewWindow,
+    runtime: State<'_, ReaderRuntime>,
+    targets: Vec<ShelfRegistration>,
+    favorite: bool,
+) -> Result<FavoriteResult, String> {
+    message_maintenance::require_library_window(&window)?;
+    let operation = runtime
+        .local_data
+        .exclusive_operation_guard()
+        .map_err(|error| error.code().to_owned())?;
+    let library = runtime.library.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let _operation = operation;
+        let completed = library
+            .set_favorites(&targets, favorite)
+            .map_err(|error| error.code().to_owned())?;
+        Ok(FavoriteResult {
+            completed,
+            books: library.list().ok(),
+        })
+    })
+    .await
+    .map_err(|_| "library-write-failed".to_owned())?
+}
+
+#[tauri::command]
+pub(crate) async fn missing_library_sources(
+    window: WebviewWindow,
+    runtime: State<'_, ReaderRuntime>,
+) -> Result<Vec<String>, String> {
+    message_maintenance::require_library_window(&window)?;
+    let _operation = begin_local_data_operation(&runtime)?;
+    runtime
+        .library
+        .missing_book_sources()
+        .map_err(|error| error.code().to_owned())
 }
 
 #[tauri::command]

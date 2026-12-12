@@ -31,11 +31,11 @@ mod desktop_files;
 mod desktop_open;
 mod dictionary_commands;
 mod library_commands;
-#[cfg(target_os = "linux")]
-mod page_curl_capture;
 mod local_data_maintenance;
 mod message_commands;
 mod message_maintenance;
+#[cfg(target_os = "linux")]
+mod page_curl_capture;
 mod platform_file;
 mod protocol;
 mod runtime_diagnostics;
@@ -201,6 +201,8 @@ fn try_run() -> Result<(), Box<dyn Error>> {
             library_commands::set_library_book_cover,
             library_commands::reset_library_book_cover,
             library_commands::update_library_book_organization,
+            library_commands::update_library_favorites,
+            library_commands::missing_library_sources,
             library_commands::remove_library_book,
             library_commands::delete_library_book_data,
             library_commands::pending_library_book_deletions,
@@ -223,6 +225,10 @@ fn try_run() -> Result<(), Box<dyn Error>> {
             message_commands::reading_memory_source_captures,
             message_commands::reading_memory_snapshot_resource,
             message_commands::message_roots,
+            message_commands::message_root_index,
+            message_commands::message_conversation_id,
+            message_commands::message_trash,
+            message_commands::message_restore_deleted,
             message_commands::message_edition_context,
             message_commands::message_conversation,
             message_commands::message_conversations,

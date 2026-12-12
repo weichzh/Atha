@@ -80,7 +80,18 @@ pub struct BrowserStateRecord {
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
+pub struct RestoreSummary {
+    pub books: usize,
+    pub files: usize,
+    pub bytes: u64,
+    pub message_archive_bytes: u64,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct PendingLocalDataRestore {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub summary: Option<RestoreSummary>,
     pub token: String,
     pub browser_state: BrowserState,
     pub rollback: bool,
@@ -267,6 +278,25 @@ impl LocalData {
                 },
             )?;
             Ok(PendingLocalDataRestore {
+                summary: Some(RestoreSummary {
+                    books: manifest
+                        .files
+                        .iter()
+                        .filter(|f| {
+                            f.path
+                                .strip_prefix("Library/")
+                                .and_then(|path| path.strip_suffix(".json"))
+                                .is_some_and(|id| id.len() == 64)
+                        })
+                        .count(),
+                    files: manifest.files.len(),
+                    bytes: manifest.files.iter().map(|f| f.byte_length).sum(),
+                    message_archive_bytes: manifest
+                        .files
+                        .iter()
+                        .find(|f| f.path == MESSAGE_BACKUP_ENTRY)
+                        .map_or(0, |f| f.byte_length),
+                }),
                 token: token.clone(),
                 browser_state,
                 rollback: false,
@@ -302,6 +332,7 @@ impl LocalData {
         let stage = self.stage_path(token);
         if journal.state == RestoreState::Committed {
             return Ok(PendingLocalDataRestore {
+                summary: None,
                 token: token.to_owned(),
                 browser_state: read_browser_state(&stage.join(BROWSER_STATE_ENTRY))?,
                 rollback: false,
@@ -348,6 +379,7 @@ impl LocalData {
             };
         }
         Ok(PendingLocalDataRestore {
+            summary: None,
             token: token.to_owned(),
             browser_state,
             rollback: false,
@@ -401,6 +433,7 @@ impl LocalData {
             return Err(LocalDataError::RecoveryFailed);
         };
         Ok(PendingLocalDataRestore {
+            summary: None,
             browser_state: read_browser_state(&state_path)?,
             token: journal.token,
             rollback,

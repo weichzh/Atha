@@ -130,7 +130,7 @@ export function createMessageStore({
    * @param {any} [capturedSnapshot]
    * @param {any} [richText]
    */
-  async function add(sourceAnchor, noteValue, range, capturedSnapshot = null, richText = null) {
+  async function add(sourceAnchor, noteValue, range, capturedSnapshot = null, richText = null, refresh = true) {
     try {
       const created = await client.createRoot({
         edition: await currentEdition(),
@@ -143,7 +143,7 @@ export function createMessageStore({
       }, richText);
       writes += 1;
       try {
-        await reload();
+        if (refresh) await reload();
       } catch {
         // A committed root must never become a retryable create on a failed read.
         lastError = "message-roots-refresh";
@@ -259,6 +259,7 @@ export function createMessageStore({
     all: active,
     clear: () => false,
     item,
+    migrateLegacy,
     reanchor,
     reload,
     remove,

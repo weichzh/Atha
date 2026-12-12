@@ -1,11 +1,11 @@
 use std::time::Instant;
 
 use atha_backend::messages::{
-    ConversationView, CreatedMessage, CreatedRevision, CreatedRoot, CreatedSource, EditionInput,
-    LegacyImport, LegacyImportResult, MessageError, MessageRelationships, MessageSearch,
-    MessageSearchHit, ReadingMemoryFilter, ReadingMemoryHit, ReadingMemorySort, ReplyDraft,
-    ReselectDraft, RevisionView, RichTextInput, RootMessageDraft, RootMessageView,
-    SnapshotResourceData, SourceCaptureView,
+    ConversationView, CreatedMessage, CreatedRevision, CreatedRoot, CreatedSource, DeletedMessage,
+    EditionInput, LegacyImport, LegacyImportResult, MessageError, MessageRelationships,
+    MessageSearch, MessageSearchHit, ReadingMemoryFilter, ReadingMemoryHit, ReadingMemorySort,
+    ReplyDraft, ReselectDraft, RevisionView, RichTextInput, RootIndexEntry, RootMessageDraft,
+    RootMessageView, SnapshotResourceData, SourceCaptureView,
 };
 use tauri::{AppHandle, State, WebviewWindow};
 use tauri_plugin_dialog::DialogExt;
@@ -23,16 +23,18 @@ pub(crate) async fn reading_memory_search(
     filter: Option<ReadingMemoryFilter>,
     sort: Option<ReadingMemorySort>,
     edition_id: Option<String>,
+    offset: Option<u32>,
 ) -> Result<Vec<ReadingMemoryHit>, String> {
     require_library_window(&window)?;
     let _operation = begin_local_data_operation(&runtime)?;
     runtime
         .messages
-        .reading_memory_search_scoped(
+        .reading_memory_search_scoped_page(
             &query,
             filter.unwrap_or_default(),
             sort.unwrap_or_default(),
             edition_id.as_deref(),
+            offset.unwrap_or_default(),
         )
         .map_err(message_error("reading-memory-search"))
 }
@@ -67,18 +69,81 @@ pub(crate) async fn reading_memory_snapshot_resource(
 }
 
 #[tauri::command]
+pub(crate) async fn message_root_index(
+    window: WebviewWindow,
+    runtime: State<'_, ReaderRuntime>,
+    edition_id: String,
+    section: Option<String>,
+) -> Result<Vec<RootIndexEntry>, String> {
+    require_reader_window(&window)?;
+    let _operation = begin_local_data_operation(&runtime)?;
+    runtime
+        .messages
+        .root_index(&edition_id, section.as_deref())
+        .map_err(message_error("root-index"))
+}
+
+#[tauri::command]
+pub(crate) async fn message_conversation_id(
+    window: WebviewWindow,
+    runtime: State<'_, ReaderRuntime>,
+    edition_id: String,
+    message_id: String,
+) -> Result<String, String> {
+    require_reader_window(&window)?;
+    let _operation = begin_local_data_operation(&runtime)?;
+    runtime
+        .messages
+        .message_conversation_id(&edition_id, &message_id)
+        .map_err(message_error("conversation-id"))
+}
+
+#[tauri::command]
+pub(crate) async fn message_trash(
+    window: WebviewWindow,
+    runtime: State<'_, ReaderRuntime>,
+    edition_id: String,
+) -> Result<Vec<DeletedMessage>, String> {
+    require_reader_window(&window)?;
+    let _operation = begin_local_data_operation(&runtime)?;
+    runtime
+        .messages
+        .trash(&edition_id)
+        .map_err(message_error("trash"))
+}
+
+#[tauri::command]
+pub(crate) async fn message_restore_deleted(
+    window: WebviewWindow,
+    runtime: State<'_, ReaderRuntime>,
+    edition_id: String,
+    item: DeletedMessage,
+) -> Result<(), String> {
+    require_reader_window(&window)?;
+    let _operation = begin_local_data_operation(&runtime)?;
+    runtime
+        .messages
+        .restore_deleted(&edition_id, &item)
+        .map_err(message_error("restore-deleted"))
+}
+
+#[tauri::command]
 pub(crate) async fn message_roots(
     window: WebviewWindow,
     runtime: State<'_, ReaderRuntime>,
     edition_id: String,
     section: Option<String>,
+    offset: Option<u32>,
 ) -> Result<Vec<RootMessageView>, String> {
     require_reader_window(&window)?;
     let _operation = begin_local_data_operation(&runtime)?;
-    runtime
-        .messages
-        .roots(&edition_id, section.as_deref())
-        .map_err(message_error("roots"))
+    match offset {
+        Some(start) => runtime
+            .messages
+            .roots_page(&edition_id, section.as_deref(), start),
+        None => runtime.messages.roots(&edition_id, section.as_deref()),
+    }
+    .map_err(message_error("roots"))
 }
 
 #[tauri::command]
@@ -208,11 +273,14 @@ pub(crate) async fn message_search(
     runtime: State<'_, ReaderRuntime>,
     search: MessageSearch,
     match_targets: Option<bool>,
+    offset: Option<u32>,
 ) -> Result<Vec<MessageSearchHit>, String> {
     require_reader_window(&window)?;
     let _operation = begin_local_data_operation(&runtime)?;
     if match_targets == Some(true) {
-        runtime.messages.search_note_targets(search)
+        runtime
+            .messages
+            .search_note_targets_page(search, offset.unwrap_or_default())
     } else {
         runtime.messages.search(search)
     }

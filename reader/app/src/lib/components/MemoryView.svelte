@@ -39,7 +39,7 @@
   let scopedBook = $state.raw<LibraryBook | null>(null);
   let bookPickerOpen = $state(false);
   let compact = $state(false);
-  let result = $state.raw<{ key: string; hits: ReadingMemoryHit[] } | null>(null);
+  let result = $state.raw<{ key: string; hits: ReadingMemoryHit[]; more: boolean } | null>(null);
   let books = $state<LibraryBook[]>([]);
   let loading = $state(true);
   let loadError = $state(false);
@@ -90,12 +90,28 @@
       const [nextBooks, nextHits] = await Promise.all([shelf, getReadingMemoryClient().search(term, mode, order, editionId)]);
       if (revision !== requestRevision) return;
       books = nextBooks;
-      result = { key, hits: nextHits };
+      result = { key, hits: nextHits, more: nextHits.length === 200 };
       selectedIds = new Set(nextHits.filter(hit => selectedIds.has(hit.messageId)).map(hit => hit.messageId));
     } catch {
       if (revision !== requestRevision) return;
       shelfRequest = null;
       loadError = true;
+    } finally {
+      if (revision === requestRevision) loading = false;
+    }
+  }
+
+  async function loadMore() {
+    const previous = result;
+    if (loading || !previous || previous.key !== requestKey) return;
+    const revision = ++requestRevision;
+    loading = true;
+    try {
+      const page = await getReadingMemoryClient().search(query, filter, sort, scopedBook?.id, previous.hits.length);
+      if (revision !== requestRevision) return;
+      result = { key: previous.key, hits: [...previous.hits, ...page], more: page.length === 200 };
+    } catch {
+      if (revision === requestRevision) copyStatus = "无法读取更多结果，请重试";
     } finally {
       if (revision === requestRevision) loading = false;
     }
@@ -466,6 +482,9 @@
             {/if}
           </article>
         {/each}
+        {#if result?.more}
+          <MaterialButton disabled={loading} onclick={loadMore}>加载更多记忆</MaterialButton>
+        {/if}
       </div>
     {/if}
   </section>

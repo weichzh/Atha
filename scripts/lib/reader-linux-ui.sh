@@ -589,9 +589,39 @@ verify_memory_source_filter() {
   click_label "$filters" '全部'
 }
 
+verify_long_chapter() {
+  local fixture="$run_root/AthaLongChapter.txt" begin open_ms ready_ms return_ms peak
+  local selector='.shelf-catalog [data-shelf-open][title="AthaLongChapter"]'
+  wait_for_script 'return !!document.querySelector(".shelf-catalog [data-shelf-open]")' '. == true' 'shelf not ready' >/dev/null
+  ready_ms=$(( $(date +%s%3N) - session_started ))
+  awk 'BEGIN {for(i=1;i<=12000;i++)print "石阶沿着溪流向南延伸，青铜钟下的一只白鹭掠过河湾。"}' >"$fixture"
+  printf '%s\n' "$fixture" 'AthaLongChapter' '青铜钟下的一只白鹭' >>"$privacy_file"
+  fire_tauri_drag_event 'tauri://drag-drop' "$fixture" >/dev/null || die 'long chapter import failed'
+  wait_for_script 'return !!document.querySelector(".shelf-catalog [title=AthaLongChapter]")' '. == true' 'long chapter missing' >/dev/null
+  begin=$(date +%s%3N)
+  webdriver_click_element "$selector" || die 'long chapter did not open'
+  reader_ready
+  open_ms=$(( $(date +%s%3N) - begin ))
+  wait_for_script 'return document.querySelector(".running-foot")?.textContent' 'test("1/[0-9]{3,} 页")' 'long chapter did not paginate' >/dev/null
+  webdriver_key $'\uE00F' || die 'PageDown failed'
+  wait_for_script 'return document.querySelector(".running-foot")?.textContent' 'contains("本节 2/")' 'long chapter did not turn' >/dev/null
+  reader_chrome keyboard
+  begin=$(date +%s%3N)
+  webdriver_click_element '#reader-back' || die 'long chapter back failed'
+  wait_for_script 'return !!document.querySelector(".shelf-catalog [title=AthaLongChapter]")' '. == true' 'shelf did not return' >/dev/null
+  return_ms=$(( $(date +%s%3N) - begin ))
+  peak=$(systemctl --user show "$unit.service" -p MemoryPeak --value)
+  details=$(jq -cn --argjson shelf "$ready_ms" --argjson open "$open_ms" --argjson back "$return_ms" --arg peak "$peak" \
+    '{sessionToShelfMs:$shelf,openToReadableMs:$open,backToShelfMs:$back,driverGroupPeakBytes:($peak|tonumber? // null)}')
+}
+
 verify_large_reading_memory() {
   local highlight point
   nav_tab '记忆'
+  set_text_input '.memory-shell input[type=search]' '正文重点'
+  wait_memory_filter_count '全部' 200
+  click_label '.memory-hits button' '加载更多记忆'
+  wait_memory_filter_count '全部' 400
   set_text_input '.memory-shell input[type=search]' '公共记忆中的可跳转笔记'
   wait_memory_filter_count '全部' 1
   open_memory_entry_by_note '公共记忆中的可跳转笔记'
@@ -608,6 +638,13 @@ return {quote: document.querySelector(".pane-c .quote-jump > span")?.textContent
 return {quotes:[...document.querySelectorAll(".pane-c .quote-jump > span")].map(el => el.textContent)};' \
     '.quotes == ["第二节正文", "节正文", "正文"]' 'chapter offsets were not ordered numerically' >/dev/null
   capture_public_ui memory-chapter-position
+  wait_for_script 'return {count:document.querySelectorAll(".note-index-row").length}' '.count == 100' 'first root page missing' >/dev/null
+  click_label '.pane-b-list button' '加载更多笔记'
+  wait_for_script 'return {count:document.querySelectorAll(".note-index-row").length}' '.count == 200' 'second root page missing' >/dev/null
+  set_text_input '.pane-b input[type=search]' '正文重点'
+  wait_for_script 'return {count:document.querySelectorAll("[data-result-key]").length}' '.count == 200' 'first search page missing' >/dev/null
+  click_label '.pane-b-list button' '加载更多搜索结果'
+  wait_for_script 'return {count:document.querySelectorAll("[data-result-key]").length}' '.count == 400' 'second search page missing' >/dev/null
   webdriver_click_element '.pane-c button[aria-label="关闭笔记工作区"]' || die 'could not close seeded thread'
   highlight=$(wait_for_script "$reader_highlight_script" "$visible_source_highlight" \
     'older source was not highlighted on its rendered page' '[["atha-annotations"],"第二节正文"]')
@@ -633,6 +670,22 @@ return {scope: document.querySelector(".pane-c [role=tab][aria-selected=true]")?
     'deleted note was still highlighted' '[["atha-annotations"],"第二节正文"]' >/dev/null
   wait_for_script "$reader_highlight_script" "$visible_source_highlight" \
     'deleting the older note removed the overlapping highlight' '[["atha-highlights"],"节正文"]' >/dev/null
+  webdriver_key n || die 'could not reopen notes'
+  webdriver_click_element '.pane-b button[aria-label="笔记回收站"]' || die 'could not open trash'
+  wait_for_script 'return {ready:[...document.querySelectorAll("dialog[open] button:enabled")].some(b=>b.textContent.trim()==="恢复对话")}' '.ready' 'restore not enabled' >/dev/null
+  capture_public_ui memory-trash
+  click_label 'dialog[open] button:enabled' '恢复对话'
+  wait_for_script 'return {text:document.querySelector("dialog[open]")?.textContent ?? ""}' '.text | contains("已恢复对话和标注")' 'restore feedback missing' >/dev/null
+  wait_for_script "$reader_highlight_script" '.matches > 0' 'restored source not highlighted' '[["atha-annotations"],"第二节正文"]' >/dev/null
+  set_window_size 360 760
+  webdriver_key n || die 'could not open compact notes'
+  click_label '.pane-b-list button' '加载更多笔记'
+  wait_for_script 'return {count:document.querySelectorAll(".note-index-row").length}' '.count == 200' 'compact list did not append' >/dev/null
+  webdriver_click_element '.note-index-row:nth-child(150)' || die 'could not open note 150'
+  wait_for_script 'return {ready:!!document.querySelector(".pane-c .quote-jump") && !document.querySelector(".pane-b")}' '.ready' 'compact thread did not open' >/dev/null
+  webdriver_click_element '.pane-c button[aria-label="返回笔记列表"]' || die 'compact back failed'
+  wait_for_script 'const list = document.querySelector(".pane-b-list");
+return {count: list?.querySelectorAll(".note-index-row").length, top: list?.scrollTop};' '.count == 200 and .top > 0' 'second page or scroll position lost' >/dev/null
 }
 
 verify_reading_memory() {

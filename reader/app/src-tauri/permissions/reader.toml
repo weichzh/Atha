@@ -16,6 +16,8 @@ commands.allow = [
   "set_library_book_cover",
   "reset_library_book_cover",
   "update_library_book_organization",
+  "update_library_favorites",
+  "missing_library_sources",
   "remove_library_book",
   "delete_library_book_data",
   "pending_library_book_deletions",
@@ -56,6 +58,10 @@ identifier = "allow-message-commands"
 description = "允许主阅读窗口管理当前书籍的标注、笔记和引用。"
 commands.allow = [
   "message_roots",
+  "message_root_index",
+  "message_conversation_id",
+  "message_trash",
+  "message_restore_deleted",
   "message_edition_context",
   "message_conversation",
   "message_conversations",

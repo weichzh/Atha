@@ -1,5 +1,6 @@
 <script module lang="ts">
-  const backup = $state({ pending: false, error: "" });
+  const backup = $state({ pending: false, error: "", missing: [] as string[] });
+  const lastBackupKey = "atha.device.lastBackup";
 </script>
 
 <script lang="ts">
@@ -9,9 +10,9 @@
   import FluentIcon from "./ui/FluentIcon.svelte";
   import { fluentMarkup } from "../icons/catalog.ts";
   import type { FluentIconName } from "../icons/catalog.ts";
-  import { onMount, tick } from "svelte";
+  import { onMount, onDestroy, tick } from "svelte";
   import type { DictionaryFontScale, LocalDictionary } from "../../dictionary.ts";
-  import { backupFailureMessage, type AppTheme, type StorageUsage } from "../../library.ts";
+  import { backupFailureMessage, missingLibrarySources, type RestoreSummary, type AppTheme, type StorageUsage } from "../../library.ts";
   import {
     dictionaryFontScales,
     exportFullLocalDataBackup,
@@ -56,6 +57,27 @@
   let confirmResetOpen = $state(false);
   let confirmRemoveDict = $state<LocalDictionary | null>(null);
   let confirmRestoreOpen = $state(false);
+  let lastBackup = $state("");
+  let restoreSummary = $state<RestoreSummary>();
+  let restoreTask: Promise<void> | undefined;
+  let decideRestore: ((accept: boolean) => void) | undefined;
+  let disposed = false;
+
+  onMount(() => {
+    try { lastBackup = localStorage.getItem(lastBackupKey) ?? ""; } catch { lastBackup = ""; }
+  });
+
+  onDestroy(() => {
+    disposed = true;
+    decideRestore?.(false);
+  });
+
+  function confirmPrepared(summary: RestoreSummary) {
+    if (disposed) return Promise.resolve(false);
+    restoreSummary = summary;
+    confirmRestoreOpen = true;
+    return new Promise<boolean>(resolve => { decideRestore = resolve; });
+  }
   let pendingRestoreFile = $state<File | null>(null);
   let updatingLibrary = $state(false);
   const applyingChange = $derived(updatingLibrary || backup.pending);
@@ -295,10 +317,18 @@
     statusMessage = null;
     backup.error = "";
     try {
+      backup.missing = [];
       const res = await exportFullLocalDataBackup();
+      if (res.ok && isTauriRuntime()) {
+        lastBackup = new Date().toLocaleString("zh-CN");
+        try { localStorage.setItem(lastBackupKey, lastBackup); }
+        catch { backup.error = "备份已导出，本机无法记录备份时间。"; }
+      }
       notify(res.label);
     } catch (error) {
       backup.error = backupFailureMessage(error);
+      if ((error instanceof Error ? error.message : error) === "missing-book-source")
+        backup.missing = await missingLibrarySources().catch(() => []);
     } finally {
       backup.pending = false;
     }
@@ -307,7 +337,7 @@
   function handleRestoreTrigger() {
     if (isTauriRuntime()) {
       pendingRestoreFile = null;
-      confirmRestoreOpen = true;
+      restoreTask = executeRestore();
     } else {
       restoreInputEl?.click();
     }
@@ -327,7 +357,7 @@
     updatingLibrary = true;
     backup.error = "";
     try {
-      const res = await restoreFullLocalDataBackup(pendingRestoreFile);
+      const res = await restoreFullLocalDataBackup(pendingRestoreFile, confirmPrepared);
       notify(res.label);
       if (res.ok) {
         readerDefaults = getGlobalReaderDefaults();
@@ -339,6 +369,7 @@
         : "恢复尚未确认，请返回书架重试。");
     } finally {
       pendingRestoreFile = null;
+      decideRestore = undefined;
       updatingLibrary = false;
     }
   }
@@ -594,8 +625,15 @@
                   onchange={handleFileChosen}
                 />
               </div>
+              {#if lastBackup}<p>本机上次成功导出：{lastBackup}</p>{/if}
+              {#if backup.pending}<p role="status">正在创建备份…</p>{/if}
               {#if backup.error}
-                <div class="backup-error" role="alert">{backup.error}</div>
+                <div class="backup-error" role="alert">
+                  {backup.error}
+                  {#if backup.missing.length}
+                    <ul>{#each backup.missing as title}<li>{title}</li>{/each}</ul>
+                  {/if}
+                </div>
               {/if}
             </div>
           </section>
@@ -626,10 +664,17 @@
 <ConfirmDialog
   bind:open={confirmRestoreOpen}
   title="从 .atha-data 备份完整恢复？"
-  description="完整恢复将整体替换当前本地藏书、笔记消息、阅读进度与偏好设置（校验失败时自动回滚）。确定继续吗？"
+  description={restoreSummary
+    ? `已校验 ${restoreSummary.books} 册藏书、${restoreSummary.files} 个文件，外层文件展开后共 ${formatBytes(restoreSummary.bytes)}，其中消息归档 ${formatBytes(restoreSummary.messageArchiveBytes)}。继续将替换当前藏书、笔记、阅读进度和偏好设置。`
+    : "完整恢复将替换当前本地藏书、笔记、阅读进度与偏好设置。确定继续吗？"}
   confirmLabel="开始恢复"
   destructive
-  onConfirm={executeRestore}
+  onConfirm={async () => {
+    if (!decideRestore) return executeRestore();
+    decideRestore(true);
+    await restoreTask;
+  }}
+  onCancel={() => decideRestore?.(false)}
 />
 
 <style>

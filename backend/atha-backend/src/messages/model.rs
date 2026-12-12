@@ -235,6 +235,30 @@ pub struct ConversationView {
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
+pub struct RootIndexEntry {
+    pub id: String,
+    pub conversation_id: String,
+    pub revision_id: String,
+    pub source_id: String,
+    pub section: String,
+    pub canonical_locator: String,
+    pub selected_text: String,
+    pub note: bool,
+    pub updated_at: i64,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DeletedMessage {
+    pub id: String,
+    pub revision_id: String,
+    pub deleted_at: i64,
+    pub root: bool,
+    pub preview: String,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct RootMessageView {
     pub conversation_id: String,
     pub message_id: String,

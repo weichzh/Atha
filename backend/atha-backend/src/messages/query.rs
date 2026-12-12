@@ -7,10 +7,109 @@ use super::{
 };
 
 impl MessageStore {
+    pub fn root_index(
+        &self,
+        edition_id: &str,
+        section: Option<&str>,
+    ) -> Result<Vec<RootIndexEntry>, MessageError> {
+        let edition = decode_hex::<32>(edition_id)?;
+        let connection = self.connect()?;
+        let mut statement = connection.prepare(
+            "SELECT lower(hex(m.id)), lower(hex(c.id)), lower(hex(m.current_revision_id)),
+                    lower(hex(a.id)), a.section_id, a.current_locator_json,
+                    CASE WHEN ?2 IS NULL THEN '' ELSE a.selected_text END, r.kind = 'text', c.updated_at_ms
+             FROM conversation c
+             JOIN message m ON m.id = c.root_message_id AND m.conversation_id = c.id
+             JOIN message_revision r ON r.id = m.current_revision_id
+             JOIN source_anchor a ON a.id = m.current_source_anchor_id
+             WHERE c.edition_id = ?1 AND m.deleted_at_ms IS NULL AND (?2 IS NULL OR a.section_id = ?2)
+             ORDER BY c.updated_at_ms DESC, m.id"
+        ).map_err(|_| MessageError::Database)?;
+        statement
+            .query_map(params![edition, section], |row| {
+                Ok(RootIndexEntry {
+                    id: row.get(0)?,
+                    conversation_id: row.get(1)?,
+                    revision_id: row.get(2)?,
+                    source_id: row.get(3)?,
+                    section: row.get(4)?,
+                    canonical_locator: row.get(5)?,
+                    selected_text: row.get(6)?,
+                    note: row.get(7)?,
+                    updated_at: row.get(8)?,
+                })
+            })
+            .map_err(|_| MessageError::Database)?
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|_| MessageError::Database)
+    }
+
+    pub fn message_conversation_id(
+        &self,
+        edition_id: &str,
+        message_id: &str,
+    ) -> Result<String, MessageError> {
+        let edition = decode_hex::<32>(edition_id)?;
+        let id = decode_hex::<16>(message_id)?;
+        self.connect()?.query_row(
+            "SELECT lower(hex(c.id)) FROM message m JOIN conversation c ON c.id = m.conversation_id
+             JOIN message root ON root.id = c.root_message_id
+             WHERE m.id = ?1 AND c.edition_id = ?2 AND m.deleted_at_ms IS NULL AND root.deleted_at_ms IS NULL",
+             params![id, edition], |row| row.get(0)
+        ).map_err(|_| MessageError::UnknownMessage)
+    }
+
+    pub fn trash(&self, edition_id: &str) -> Result<Vec<DeletedMessage>, MessageError> {
+        let edition = decode_hex::<32>(edition_id)?;
+        let connection = self.connect()?;
+        let mut statement = connection.prepare(
+            "SELECT lower(hex(m.id)), lower(hex(m.current_revision_id)), m.deleted_at_ms, m.id = root.id,
+                    substr(coalesce(nullif(r.plain_text, ''), a.selected_text, ''), 1, 100)
+             FROM conversation c JOIN message m ON m.conversation_id = c.id
+             JOIN message root ON root.id = c.root_message_id
+             JOIN message_revision r ON r.id = m.current_revision_id
+             JOIN source_anchor a ON a.id = root.current_source_anchor_id
+             WHERE c.edition_id = ?1 AND m.deleted_at_ms IS NOT NULL AND (root.deleted_at_ms IS NULL OR m.id = root.id)
+             ORDER BY m.deleted_at_ms DESC, m.id"
+        ).map_err(|_| MessageError::Database)?;
+        statement
+            .query_map(params![edition], |row| {
+                Ok(DeletedMessage {
+                    id: row.get(0)?,
+                    revision_id: row.get(1)?,
+                    deleted_at: row.get(2)?,
+                    root: row.get(3)?,
+                    preview: row.get(4)?,
+                })
+            })
+            .map_err(|_| MessageError::Database)?
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|_| MessageError::Database)
+    }
+
     pub fn roots(
         &self,
         edition_id: &str,
         section: Option<&str>,
+    ) -> Result<Vec<RootMessageView>, MessageError> {
+        self.read_roots(edition_id, section, 0, 1000)
+    }
+
+    pub fn roots_page(
+        &self,
+        edition_id: &str,
+        section: Option<&str>,
+        offset: u32,
+    ) -> Result<Vec<RootMessageView>, MessageError> {
+        self.read_roots(edition_id, section, offset, 100)
+    }
+
+    fn read_roots(
+        &self,
+        edition_id: &str,
+        section: Option<&str>,
+        offset: u32,
+        limit: u32,
     ) -> Result<Vec<RootMessageView>, MessageError> {
         let edition = decode_hex::<32>(edition_id)?;
         if section.is_some_and(|value| value.is_empty() || value.len() > 256) {
@@ -40,11 +139,11 @@ impl MessageStore {
                  JOIN source_anchor a ON a.id = m.current_source_anchor_id AND a.message_id = m.id
                  WHERE c.edition_id = ?1 AND m.deleted_at_ms IS NULL
                    AND (?2 IS NULL OR a.section_id = ?2)
-                 ORDER BY c.updated_at_ms DESC, m.id LIMIT 1000",
+                 ORDER BY c.updated_at_ms DESC, m.id LIMIT ?4 OFFSET ?3",
             )
             .map_err(|_| MessageError::Database)?;
         statement
-            .query_map(params![edition, section], |row| {
+            .query_map(params![edition, section, offset, limit], |row| {
                 let conversation: Vec<u8> = row.get(0)?;
                 let message: Vec<u8> = row.get(1)?;
                 let revision: Vec<u8> = row.get(2)?;
@@ -183,8 +282,9 @@ impl MessageStore {
             .collect::<Result<Vec<_>, _>>()
             .map_err(|_| MessageError::Database)?;
         drop(statement);
+        let mut references = reference_previews(connection, &conversation_id)?;
         for message in &mut messages {
-            message.reference_previews = reference_previews(connection, &message.id)?;
+            message.reference_previews = references.remove(&message.id).unwrap_or_default();
             message.reference_ids = message
                 .reference_previews
                 .iter()
@@ -272,6 +372,14 @@ impl MessageStore {
         &self,
         search: MessageSearch,
     ) -> Result<Vec<MessageSearchHit>, MessageError> {
+        self.search_note_targets_page(search, 0)
+    }
+
+    pub fn search_note_targets_page(
+        &self,
+        search: MessageSearch,
+        offset: u32,
+    ) -> Result<Vec<MessageSearchHit>, MessageError> {
         let edition = decode_hex::<32>(&search.edition_id)?;
         let text = validate_search_text(&search.text)?;
         let section = search.section.as_deref();
@@ -319,14 +427,14 @@ impl MessageStore {
                AND (?3 IS NULL OR anchor.section_id = ?3)
                AND (CASE hits.is_source WHEN 1 THEN m.id = root.id ELSE revision.kind = 'text' END)
              ORDER BY m.updated_at_ms DESC, m.id, hits.is_source
-             LIMIT 200"
+             LIMIT 200 OFFSET ?5"
         );
         let mut statement = connection
             .prepare(&sql)
             .map_err(|_| MessageError::Database)?;
         statement
             .query_map(
-                params![term, encode_hex(&edition), section, edition],
+                params![term, encode_hex(&edition), section, edition, offset],
                 |row| {
                     Ok(MessageSearchHit {
                         message_id: row.get(0)?,
@@ -379,6 +487,17 @@ impl MessageStore {
         sort: ReadingMemorySort,
         edition_id: Option<&str>,
     ) -> Result<Vec<ReadingMemoryHit>, MessageError> {
+        self.reading_memory_search_scoped_page(query, filter, sort, edition_id, 0)
+    }
+
+    pub fn reading_memory_search_scoped_page(
+        &self,
+        query: &str,
+        filter: ReadingMemoryFilter,
+        sort: ReadingMemorySort,
+        edition_id: Option<&str>,
+        offset: u32,
+    ) -> Result<Vec<ReadingMemoryHit>, MessageError> {
         let edition = edition_id.map(decode_hex::<32>).transpose()?;
         let source_projection = filter == ReadingMemoryFilter::Source;
         let (source, predicate, term, relevance_available) = if query.trim().is_empty() {
@@ -414,47 +533,55 @@ impl MessageStore {
         };
         let kind = match filter {
             ReadingMemoryFilter::All => "",
-            ReadingMemoryFilter::Source => "AND m.id = root.id",
-            ReadingMemoryFilter::Annotation => {
-                "AND m.id = root.id AND revision.kind = 'source-only'"
-            }
-            ReadingMemoryFilter::Conversation => "AND revision.kind = 'text'",
+            ReadingMemoryFilter::Source => "AND m.ordinal = 0",
+            ReadingMemoryFilter::Annotation => "AND m.ordinal = 0 AND EXISTS (
+                SELECT 1 FROM message_revision r WHERE r.id = m.current_revision_id AND r.kind = 'source-only')",
+            ReadingMemoryFilter::Conversation => "AND EXISTS (
+                SELECT 1 FROM message_revision r WHERE r.id = m.current_revision_id AND r.kind = 'text')",
         };
         let body = if source_projection {
             "''"
         } else {
             "revision.plain_text"
         };
-        let rank = if relevance_available && sort == ReadingMemorySort::Relevance {
-            "rank, "
+        let score = if relevance_available && sort == ReadingMemorySort::Relevance {
+            "message_search.rank"
         } else {
-            ""
+            "0"
         };
         let sql = format!(
-            "SELECT lower(hex(m.id)), lower(hex(root.id)), lower(hex(c.id)),
+            "WITH page AS MATERIALIZED (
+                 SELECT m.id, m.updated_at_ms, {score} AS score
+                 FROM {source}
+                 WHERE m.deleted_at_ms IS NULL {predicate} {kind}
+                   AND (?2 IS NULL OR EXISTS (
+                       SELECT 1 FROM conversation c WHERE c.id = m.conversation_id AND c.edition_id = ?2))
+                   AND ((m.ordinal = 0 AND m.current_source_anchor_id IS NOT NULL) OR
+                        (m.ordinal > 0 AND EXISTS (
+                           SELECT 1 FROM conversation c JOIN message root ON root.id = c.root_message_id
+                           WHERE c.id = m.conversation_id AND root.deleted_at_ms IS NULL
+                             AND root.current_source_anchor_id IS NOT NULL)))
+                 ORDER BY score, m.updated_at_ms DESC, m.id
+                 LIMIT 200 OFFSET ?3
+             )
+             SELECT lower(hex(m.id)), lower(hex(root.id)), lower(hex(c.id)),
                     lower(hex(e.id)), e.title, e.authors_json, anchor.section_id,
                     anchor.selected_text, {body},
                     anchor.current_locator_json, m.updated_at_ms
-             FROM {source}
-             JOIN message_revision revision
-               ON revision.id = m.current_revision_id AND revision.message_id = m.id
+             FROM page JOIN message m ON m.id = page.id
+             JOIN message_revision revision ON revision.id = m.current_revision_id
              JOIN conversation c ON c.id = m.conversation_id
              JOIN edition e ON e.id = c.edition_id
-             JOIN message root
-               ON root.id = c.root_message_id AND root.conversation_id = c.id
-             JOIN source_anchor anchor
-               ON anchor.id = root.current_source_anchor_id AND anchor.message_id = root.id
-             WHERE m.deleted_at_ms IS NULL AND root.deleted_at_ms IS NULL {predicate} {kind}
-               AND (?2 IS NULL OR c.edition_id = ?2)
-             ORDER BY {rank}m.updated_at_ms DESC, m.id
-             LIMIT 200"
+             JOIN message root ON root.id = c.root_message_id
+             JOIN source_anchor anchor ON anchor.id = root.current_source_anchor_id
+             ORDER BY page.score, page.updated_at_ms DESC, page.id"
         );
         let connection = self.connect()?;
         let mut statement = connection
             .prepare(&sql)
             .map_err(|_| MessageError::Database)?;
         let rows = statement
-            .query_map(params![term, edition], |row| {
+            .query_map(params![term, edition, offset], |row| {
                 Ok((
                     row.get::<_, String>(0)?,
                     row.get::<_, String>(1)?,
@@ -720,39 +847,45 @@ fn relationship_ids(
 
 fn reference_previews(
     connection: &Connection,
-    message_id: &str,
-) -> Result<Vec<MessageReferencePreview>, MessageError> {
-    let message = decode_hex::<16>(message_id)?;
-    let mut statement = connection
-        .prepare(
-            "SELECT target.id, revision.plain_text, anchor.selected_text, target.deleted_at_ms
-             FROM message_reference relation
-             JOIN message target ON target.id = relation.target_message_id
-             JOIN message_revision revision ON revision.id = target.current_revision_id
-             LEFT JOIN source_anchor anchor ON anchor.id = target.current_source_anchor_id
-             WHERE relation.source_message_id = ?1
-             ORDER BY target.id",
-        )
-        .map_err(|_| MessageError::Database)?;
-    statement
-        .query_map(params![message], |row| {
-            let id: Vec<u8> = row.get(0)?;
-            let deleted = row.get::<_, Option<i64>>(3)?.is_some();
-            let note: String = row.get(1)?;
-            let source: Option<String> = row.get(2)?;
-            Ok(MessageReferencePreview {
-                id: encode_hex(&id),
-                text: if deleted {
-                    String::new()
-                } else if note.is_empty() {
-                    source.unwrap_or_default()
-                } else {
-                    note
+    conversation: &[u8],
+) -> Result<std::collections::HashMap<String, Vec<MessageReferencePreview>>, MessageError> {
+    let mut statement = connection.prepare(
+        "SELECT lower(hex(origin.id)), lower(hex(target.id)), revision.plain_text, anchor.selected_text,
+                target.deleted_at_ms IS NOT NULL OR root.deleted_at_ms IS NOT NULL
+         FROM message origin
+         JOIN message_reference relation ON relation.source_message_id = origin.id
+         JOIN message target ON target.id = relation.target_message_id
+         JOIN conversation c ON c.id = target.conversation_id
+         JOIN message root ON root.id = c.root_message_id
+         JOIN message_revision revision ON revision.id = target.current_revision_id
+         LEFT JOIN source_anchor anchor ON anchor.id = target.current_source_anchor_id
+         WHERE origin.conversation_id = ?1 ORDER BY target.id"
+    ).map_err(|_| MessageError::Database)?;
+    let mut groups = std::collections::HashMap::<String, Vec<MessageReferencePreview>>::new();
+    let rows = statement
+        .query_map(params![conversation], |row| {
+            let deleted: bool = row.get(4)?;
+            let note: String = row.get(2)?;
+            let source: Option<String> = row.get(3)?;
+            Ok((
+                row.get::<_, String>(0)?,
+                MessageReferencePreview {
+                    id: row.get(1)?,
+                    text: if deleted {
+                        String::new()
+                    } else if note.is_empty() {
+                        source.unwrap_or_default()
+                    } else {
+                        note
+                    },
+                    deleted,
                 },
-                deleted,
-            })
+            ))
         })
-        .map_err(|_| MessageError::Database)?
-        .collect::<Result<Vec<_>, _>>()
-        .map_err(|_| MessageError::Database)
+        .map_err(|_| MessageError::Database)?;
+    for row in rows {
+        let (key, preview) = row.map_err(|_| MessageError::Database)?;
+        groups.entry(key).or_default().push(preview);
+    }
+    Ok(groups)
 }

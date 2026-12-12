@@ -38,6 +38,7 @@ usage() {
     '  workspace      Native navigation, CSP, facing pages and reader chrome.' \
     '  themes         Day/night defaults, manual switching, and reopen in the reader.' \
     '  memory         Seeded reading memory, history and return to search results.' \
+    '  long-chapter   Measure shelf startup, long chapter opening, return and driver memory.' \
     '  memory-scale   Return to a note outside the latest 1,000 roots and sort its chapter.' \
     '  source-return  Author an EPUB note and resolve its exact visible source.' \
     '  clipboard      Trusted Linux X11 selection copy in a private Xvfb session.' \
@@ -84,7 +85,7 @@ select_scenario() {
 
 while (($#)); do
   case "$1" in
-    shelf|library|settings|dictionary|workspace|themes|memory|memory-scale|source-return|clipboard|highlights|translation|gestures|formula|association)
+    shelf|library|settings|dictionary|workspace|themes|memory|memory-scale|long-chapter|source-return|clipboard|highlights|translation|gestures|formula|association)
       select_scenario "$1"; shift ;;
     --shelf) select_scenario shelf; shift ;;
     --association-launch) select_scenario association; shift ;;
@@ -1422,6 +1423,7 @@ if [[ $scenario == association ]]; then
 fi
 
 say "starting isolated tauri-driver session: $scenario"
+session_started=$(date +%s%3N)
 start_reader_session
 
 details='{}'
@@ -1480,10 +1482,13 @@ case "$scenario" in
     done
     details='{"readingMemory":"pass","sourceFilter":"pass","bookPicker":"pass","sameTitleEditionScope":"pass","history":"pass","returnToResults":"pass"}'
     ;;
+  long-chapter)
+    verify_long_chapter
+    ;;
   memory-scale)
     set_window_size 1000 760
     verify_large_reading_memory
-    details='{"roots":1003,"olderSource":"pass","visibleHighlight":"pass","positionSort":"pass","overlapPriority":"pass"}'
+    details='{"roots":1003,"olderSource":"pass","visibleHighlight":"pass","positionSort":"pass","overlapPriority":"pass","pagination":"pass","trashRestore":"pass"}'
     ;;
   source-return)
     verify_authoring_cycle
