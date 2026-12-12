@@ -62,4 +62,4 @@ present
 
 ## Evidence And Residual Risks
 
-Linux WebKitGTK 实测 360 与 1,000 CSS 像素窗口下的回顾、挑书、被引用导航及链接返回；在隔离 Xvfb 中通过系统文件选择器实际导出含 1,003 条根消息的全书 Markdown、单对话 Markdown 与 ZIP，并核对原文、作者、章节、回复层级和链接。原生记录见 artifacts/local/reader-integration/。将消息链接粘贴到「记忆」搜索框即可定位原记录。Android 系统文件选择器和私人书库留待另行授权后验收。
+Linux WebKitGTK 实测 360 与 1,000 CSS 像素窗口下的回顾、挑书、被引用导航及链接返回；在隔离 Xvfb 中通过系统文件选择器实际导出含 1,003 条根消息的全书 Markdown、单对话 Markdown 与 ZIP，并核对原文、作者、章节、回复层级和链接。原生记录见 artifacts/local/reader-integration/。将消息链接粘贴到「记忆」搜索框即可定位原记录。PCT-AL10 的 6e640e98 经系统文件选择器将公开样书的全书笔记导出到下载目录，读回 Markdown 核对了两条根消息、一条回复及四个链接。私人书库仍待另行授权。
