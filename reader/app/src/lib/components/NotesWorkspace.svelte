@@ -227,6 +227,7 @@
   });
 
   $effect(() => {
+    if (mode === "closed") threadScope = "current";
     searchThread = mode === "thread" && focusedHit?.target.rootMessageId === selectedRootId;
     if (mode === "list" || mode === "closed" ||
         (mode === "thread" && !searchThread)) focusedHit = undefined;

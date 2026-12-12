@@ -6,6 +6,7 @@ interface Annotation {
   id: string;
   conversationId: string;
   revisionId: string;
+  updatedAt: number;
   note: boolean;
   source: MessageSource;
 }
@@ -35,6 +36,7 @@ export class ReaderAnnotations {
         id: root.id,
         conversationId: conversation.id,
         revisionId: root.revisionId,
+        updatedAt: conversation.messages.reduce((time, message) => Math.max(time, message.updatedAt), root.updatedAt),
         note: root.kind === "text",
         source: root.source,
       };
@@ -61,7 +63,10 @@ export class ReaderAnnotations {
     }
     const priority = new Map(recent.map(({ id }, index) => [id, index]));
     for (const entries of this.sections.values()) {
-      entries.sort((a, b) => (priority.get(a.id) ?? recent.length) - (priority.get(b.id) ?? recent.length));
+      entries.sort((a, b) => {
+        const rank = (priority.get(a.id) ?? recent.length) - (priority.get(b.id) ?? recent.length);
+        return rank || b.updatedAt - a.updatedAt || a.id.localeCompare(b.id);
+      });
     }
   }
 

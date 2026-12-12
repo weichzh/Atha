@@ -57,7 +57,7 @@ EPUB importer 从 OPF 有界提取标题、至多 16 位作者和一个受支持
 
 `backend::local_data::LocalData` 是应用级本地数据协调边界。schema 2 `.atha-data` 只包含规范化书架记录、手工分组、对应自定义封面、全部 `SourceBooks`、离线词典、嵌套 MessageStore `.atha-backup` 和生产 localStorage allowlist；`ImportedBooks`、Picker cache 与日志不进入制品。恢复在当前数据根内完成唯一 entry、路径、数量、容量、哈希、书源身份、自定义封面、登记代和分组关联、词典、MessageStore 和浏览器状态校验，再以同文件系统目录切换和 SQLite Online Backup 发布。分组随 `Library` 一起 staging 与 rollback；旧 schema 1 包恢复为空分组，旧版应用拒绝 schema 2 包。第一次目录切换前耐久写入 `publishing` marker；WebView 只在后端提交后应用新浏览器状态。冷启动与书架重载时，`prepared` 一律进入可重放的 `rollback-pending`，保留旧浏览器快照；`committed` 重放新状态，`rollback-pending` 重放旧状态。资料库操作只在 WebView 应用状态并确认后解锁；文件数上限 100,000，总展开上限 8 GiB，浏览器状态上限 16 MiB。
 
-应用设置页提供完整备份、完整恢复和书籍文件、阅读缓存、笔记与引用快照、词典、阅读设置的分类占用；搜索栏不再承载管理菜单。批量选择同时提供“移出书架”和“删除本地数据”，使用不同确认文案；恢复的浏览器状态替换失败会回写操作前 allowlist，删除则保留耐久 intent 与已经完成的定点清理，在重载后幂等续做，两者都不读取或改写其他 origin 数据。完整备份失败时，设置页在操作旁显示原因和处理建议，缺少原文件时提示重新导入对应版本。取消文件选择仅提示已取消，操作结束后可重试。Tauri `local_data_maintenance` 只接受主窗口资料库根路由，SAF 继续复用 `platform_file`，产品日志只记录操作、固定阶段、稳定错误码和耗时。
+应用设置页提供完整备份、完整恢复和书籍文件、阅读缓存、笔记与引用快照、词典、阅读设置的分类占用；搜索栏不再承载管理菜单。批量选择同时提供“移出书架”和“删除本地数据”，使用不同确认文案；恢复的浏览器状态替换失败会回写操作前 allowlist，删除则保留耐久 intent 与已经完成的定点清理，在重载后幂等续做，两者都不读取或改写其他 origin 数据。完整备份失败时，设置页在操作旁显示原因和处理建议，缺少原文件时提示重新导入对应版本。在书架、记忆和设置间切换时，保留备份进行状态与失败提示。取消文件选择仅提示已取消，操作结束后可重试。Tauri `local_data_maintenance` 只接受主窗口资料库根路由，SAF 继续复用 `platform_file`，产品日志只记录操作、固定阶段、稳定错误码和耗时。
 
 ## 书籍输入与阅读会话
 
@@ -123,7 +123,7 @@ Annotations 从原生选择产生 `SourceAnchor` 与 `SourceSnapshot` 候选。�
 
 新选区提供标注、对话、查词和复制；Svelte 壳在复制前另有「翻译」面板入口，只报告接入状态，不消费选区内容或改变 Locator。纯标注保存后收起选区，不打开对话。点击已有标注提供对话、查词及删除。正文中的标注短按优先于页边翻页，链接、原生选择和滑动仍沿用各自的输入规则。选区有效性由 `content.selectionRange()` 统一以真实 `Range.collapsed` 和正文归属判定，不信任厂商 WebView 可误报的 `Selection.isCollapsed`。重选不在当前标注菜单提供；消息层保留更换 Anchor 与 Snapshot、保留 Message 身份与历史的能力。重叠命中选择最近更新的一条。
 
-笔记入口负责新建、为 source-only Message 添加正文和预填编辑，并打开定位根消息的当前线程。标注笔记 dialog 与消息输入器共用 `VisualViewport` 几何；软键盘缩小可视区域时，当前输入和保存 / 发送操作保持可见。消息输入器使用最长 8000 字符的受限 Tiptap JSON，由后端派生纯文本；可视编辑与原始 Markdown 共用同一耐久事实，Markdown 无法表示的结构会保留原内容并拒绝切换。笔记列表投影所有未删除根 Message，并提供章节 / 全文筛选、本书导出和线程入口；竖屏列表与线程是同一悬浮窗口中的前后页，横屏复用同一 DOM 按 `A+B`、`B+C` 或 `A+B+C` 分栏。线程负责回复、引用、修订、关系、快照和跳回。删除写入 Message 墓碑并立即撤销正文投影。逐条标注颜色、notebook、同步和 tombstone 压缩留待后续真实需求。
+笔记入口负责新建、为 source-only Message 添加正文和预填编辑，并打开定位根消息的当前线程。标注笔记 dialog 与消息输入器共用 `VisualViewport` 几何；软键盘缩小可视区域时，当前输入和保存 / 发送操作保持可见。消息输入器使用最长 8000 字符的受限 Tiptap JSON，由后端派生纯文本；可视编辑与原始 Markdown 共用同一耐久事实，Markdown 无法表示的结构会保留原内容并拒绝切换。笔记列表展示[最近的未删除根消息](MESSAGE-READING.md#当前实现)，并提供章节 / 全文筛选、本书导出和线程入口；竖屏列表与线程是同一悬浮窗口中的前后页，横屏复用同一 DOM 按 `A+B`、`B+C` 或 `A+B+C` 分栏。线程负责回复、引用、修订、关系、快照和跳回。删除写入 Message 墓碑并立即撤销正文投影。逐条标注颜色、notebook、同步和 tombstone 压缩留待后续真实需求。
 
 ### 翻页输入
 

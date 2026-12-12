@@ -1,3 +1,7 @@
+<script module lang="ts">
+  const backup = $state({ pending: false, error: "" });
+</script>
+
 <script lang="ts">
   import FluentIcon from "./ui/FluentIcon.svelte";
   import type { FluentIconName } from "../icons/catalog.ts";
@@ -40,7 +44,6 @@
   let fontScale = $state<DictionaryFontScale>(getDictionaryPreferences().fontScale);
   let readerDefaults = $state(getGlobalReaderDefaults());
   let typographyError = $state("");
-  let backupError = $state("");
   let usage = $state<StorageUsage | null>(null);
   let statusMessage = $state<string | null>(null);
   let restoreInputEl = $state<HTMLInputElement | null>(null);
@@ -49,7 +52,8 @@
   let confirmRemoveDict = $state<LocalDictionary | null>(null);
   let confirmRestoreOpen = $state(false);
   let pendingRestoreFile = $state<File | null>(null);
-  let applyingChange = $state(false);
+  let updatingLibrary = $state(false);
+  const applyingChange = $derived(updatingLibrary || backup.pending);
 
   const themeOptions: { value: AppTheme; label: string; icon: FluentIconName }[] = [
     { value: "system", label: "跟随系统", icon: "desktop" },
@@ -228,7 +232,7 @@
   async function executeRemoveDictionary() {
     const target = confirmRemoveDict;
     if (!target || applyingChange) return;
-    applyingChange = true;
+    updatingLibrary = true;
     let removed = false;
     try {
       dictionaries = await removeOfflineDictionary(target.id);
@@ -244,7 +248,7 @@
       }
     } finally {
       confirmRemoveDict = null;
-      applyingChange = false;
+      updatingLibrary = false;
     }
   }
 
@@ -273,16 +277,16 @@
 
   async function handleBackup() {
     if (applyingChange) return;
-    applyingChange = true;
+    backup.pending = true;
     statusMessage = null;
-    backupError = "";
+    backup.error = "";
     try {
       const res = await exportFullLocalDataBackup();
       notify(res.label);
     } catch (error) {
-      backupError = backupFailureMessage(error);
+      backup.error = backupFailureMessage(error);
     } finally {
-      applyingChange = false;
+      backup.pending = false;
     }
   }
 
@@ -306,8 +310,8 @@
 
   async function executeRestore() {
     if (applyingChange) return;
-    applyingChange = true;
-    backupError = "";
+    updatingLibrary = true;
+    backup.error = "";
     try {
       const res = await restoreFullLocalDataBackup(pendingRestoreFile);
       notify(res.label);
@@ -321,7 +325,7 @@
         : "恢复尚未确认，请返回书架重试。");
     } finally {
       pendingRestoreFile = null;
-      applyingChange = false;
+      updatingLibrary = false;
     }
   }
 
@@ -674,8 +678,8 @@
                   onchange={handleFileChosen}
                 />
               </div>
-              {#if backupError}
-                <div class="backup-error" role="alert">{backupError}</div>
+              {#if backup.error}
+                <div class="backup-error" role="alert">{backup.error}</div>
               {/if}
             </div>
           </section>

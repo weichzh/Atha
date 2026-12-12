@@ -398,7 +398,7 @@ return {usage: [...scope?.querySelectorAll(".legend-name") ?? []].map(el => el.t
   execute_sync '
 localStorage.setItem("atha.reader.progress.1111111111111111.v1", "{}");
 return true;' >/dev/null
-  webdriver_click_element '.backup-actions .accent-btn' || die 'could not request full backup'
+  click_label '.backup-actions button' '导出 .atha-data 完整备份'
   wait_for_script '
 const scope = document.querySelector(".settings-detail");
 return {error: scope.querySelector("[role=alert]")?.textContent,
@@ -408,6 +408,11 @@ return {error: scope.querySelector("[role=alert]")?.textContent,
     'invalid reading data did not produce an actionable backup failure' >/dev/null
   capture_public_ui settings-backup-failure
   execute_sync 'localStorage.removeItem("atha.reader.progress.1111111111111111.v1"); return true;' >/dev/null
+  nav_tab '记忆'
+  nav_tab '设置'
+  settings_section storage
+  wait_for_script 'return {error: document.querySelector(".settings-detail [role=alert]")?.textContent ?? ""};' \
+    '.error | contains("阅读记录")' 'backup failure was lost after switching tabs' >/dev/null
   nav_tab '书架'
   select_shelf_book '.shelf-catalog [data-shelf-open][title="Atha FB2 Gate"]'
   webdriver_click_element 'button[aria-label="退出选择"]' || die 'could not exit shelf selection'
@@ -560,7 +565,7 @@ verify_large_reading_memory() {
 return {quote: document.querySelector(".pane-c .quote-jump > span")?.textContent,
   chapter: document.querySelector(".running-chapter")?.textContent.trim()};' \
     '.quote == "第二节正文"' 'older memory did not open its source conversation' >/dev/null
-  click_label '.scope-pills button' '本章'
+  click_label '[aria-label="对话范围"] [role=tab]' '本章'
   click_label '.sort-pill' '排序：时间'
   wait_for_script '
 return {quotes:[...document.querySelectorAll(".pane-c .quote-jump > span")].map(el => el.textContent)};' \
@@ -570,6 +575,19 @@ return {quotes:[...document.querySelectorAll(".pane-c .quote-jump > span")].map(
   highlight=$(wait_for_script "$reader_highlight_script" "$visible_source_highlight" \
     'older source was not highlighted on its rendered page' '[["atha-annotations"],"第二节正文"]')
   capture_public_ui memory-older-highlight
+  point=$(jq -c '.rects[0] | {x:(.right - .width / 10), y:(.top + .height / 2)}' <<<"$highlight")
+  perform_pointer_action "$point" tap || die 'could not tap overlapping marks'
+  webdriver_click_element '.selection-capsule button[aria-label="对话"]' || die 'could not open overlapping note'
+  local opened
+  opened=$(wait_for_script '
+return {scope: document.querySelector(".pane-c [role=tab][aria-selected=true]")?.textContent.trim(),
+  quotes: [...document.querySelectorAll(".pane-c .quote-jump > span")].map(el => el.textContent)};' \
+    '.scope and (.quotes | length > 0)' 'overlapping conversation did not open')
+  jq -e '.scope == "当前" and .quotes == ["节正文"]' <<<"$opened" >/dev/null ||
+    die "tap did not open the most recently updated older highlight: $opened"
+  webdriver_click_element '.pane-c button[aria-label="关闭笔记工作区"]' || die 'could not close overlapping note'
+  highlight=$(wait_for_script "$reader_highlight_script" "$visible_source_highlight" \
+    'older note did not remain visible' '[["atha-annotations"],"第二节正文"]')
   point=$(jq -c '.rects[0] | {x:(.left + .width / 10), y:(.top + .height / 2)}' <<<"$highlight")
   perform_pointer_action "$point" tap || die 'could not tap the older note'
   webdriver_click_element '.selection-capsule button[aria-label="删除"]' || die 'older note did not offer deletion'

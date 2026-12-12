@@ -1592,7 +1592,7 @@ fn seeds_reading_memory_gui_fixture() {
     set_anchor_at(&mut current_anchor, &present_edition, "第二节正文", 0);
     store
         .reselect(ReselectDraft {
-            message_id: present.message_id.clone(),
+            message_id: present.message_id,
             expected_source_id: original[0].source.id.clone(),
             anchor: current_anchor,
             snapshot: snapshot_for("第二节正文"),
@@ -1602,9 +1602,10 @@ fn seeds_reading_memory_gui_fixture() {
     if let Ok(bulk_section) = std::env::var("ATHA_READING_MEMORY_GATE_BULK_SECTION") {
         let mut source = anchor();
         source.section = section;
+        let mut highlights = Vec::new();
         for (quote, offset) in [("节正文", 2), ("正文", 10)] {
             set_anchor_at(&mut source, &present_edition, quote, offset);
-            store
+            let highlight = store
                 .create_root(RootMessageDraft {
                     edition: present_edition.clone(),
                     anchor: source.clone(),
@@ -1612,19 +1613,30 @@ fn seeds_reading_memory_gui_fixture() {
                     text: None,
                 })
                 .expect("create chapter highlight");
+            highlights.push(highlight);
         }
+        store
+            .reply(ReplyDraft {
+                conversation_id: highlights[0].conversation_id.clone(),
+                reply_to_message_id: highlights[0].message_id.clone(),
+                text: "重叠选区中的回复".into(),
+                rich_text: None,
+                reference_ids: Vec::new(),
+            })
+            .expect("make the middle highlight most recently updated");
         source.section = bulk_section;
         set_anchor_at(&mut source, &present_edition, "正文重点", 0);
         let timestamp = SystemTime::now()
             .duration_since(SystemTime::UNIX_EPOCH)
             .unwrap()
-            .as_millis() as i64;
+            .as_millis() as i64
+            + 1;
         store
             .import_legacy_annotations(LegacyImport {
                 edition: present_edition.clone(),
                 source_key: "atha.reader.annotations.memory-scale.v1".into(),
                 record_hash: "33".repeat(32),
-                items: (0..998)
+                items: (0..1000)
                     .map(|i| LegacyAnnotationInput {
                         id: format!("highlight-{i}"),
                         anchor: source.clone(),
@@ -1643,7 +1655,7 @@ fn seeds_reading_memory_gui_fixture() {
         assert!(
             recent
                 .iter()
-                .all(|root| root.message_id != present.message_id)
+                .all(|root| root.source.selected_text == "正文重点")
         );
     }
 

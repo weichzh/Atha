@@ -1480,7 +1480,7 @@ case "$scenario" in
   memory-scale)
     set_window_size 1000 760
     verify_large_reading_memory
-    details='{"roots":1001,"olderSource":"pass","visibleHighlight":"pass","positionSort":"pass"}'
+    details='{"roots":1003,"olderSource":"pass","visibleHighlight":"pass","positionSort":"pass","overlapPriority":"pass"}'
     ;;
   source-return)
     verify_authoring_cycle
