@@ -19,6 +19,7 @@
     resumeBookDataDeletions,
     shelfRegistration,
     takeStartupImport,
+    type ImportReport,
     type LibraryBook,
     type LibraryShelf,
     type ShelfGroup,
@@ -114,6 +115,19 @@
   let sortMenuOpen = $state(false);
   let searchInput = $state<HTMLInputElement>();
   let coverRevision = $state<Record<string, number>>({});
+  let importResult = $state.raw<Pick<ImportReport, "failures" | "imported">>();
+  let importDetailsOpen = $state(false);
+
+  function finishImport({ books: updated, imported, failures }: ImportReport, success: string) {
+    groupRevision++;
+    books = updated;
+    onBooksUpdated?.(books);
+    importResult = { imported, failures };
+    if (failures.length || imported.length > 1) importDetailsOpen = true;
+    if (failures.length === 1) notify(importFailureMessage(failures[0].code));
+    else if (!failures.length) notify(success);
+  }
+
   let statusMessage = $state<string | null>(null);
 
   // Scroll containers for C4 continuity
@@ -378,18 +392,13 @@
           } else if (payload.type === "drop") {
             dragActive = false;
             if (loading || batchBusy || groupDialogOpen || groupDeleteOpen || !payload.paths.length) return;
+            batchBusy = true;
             try {
-              const report = await importBookPaths(payload.paths);
-              groupRevision++;
-              books = report.books;
-              onBooksUpdated?.(books);
-              if (report.failures.length) {
-                notify(importFailureMessage(report.failures[0].code));
-              } else {
-                notify("已导入拖放的书籍");
-              }
+              finishImport(await importBookPaths(payload.paths), "已导入拖放的书籍");
             } catch (err) {
               notify(openFailureMessage(err));
+            } finally {
+              batchBusy = false;
             }
           }
         })
@@ -629,11 +638,7 @@
     batchBusy = true;
     try {
       const report = await importLibraryBooks();
-      if (!report) return;
-      groupRevision++;
-      books = report.books;
-      onBooksUpdated?.(books);
-      notify(report.failures.length ? `导入完成（${report.failures.length} 本未能识别）` : "已导入新书至书架");
+      if (report) finishImport(report, "已导入新书至书架");
     } catch {
       notify("未能导入所选书籍，请重试");
     } finally {
@@ -1252,6 +1257,20 @@
   <MaterialButton variant="tonal" type="button" bind:button={groupCancelButton} disabled={batchBusy} onclick={() => closeGroupDialog()}>取消</MaterialButton>
 {/snippet}
 
+<Overlay bind:open={importDetailsOpen} label="导入结果" headline="导入结果" dialogCloseLabel="关闭">
+  {#if importResult}
+    <div class="import-report">
+      <p>成功 {importResult.imported.length} 项，失败 {importResult.failures.length} 项</p>
+      {#each importResult.failures as item}
+        <p><bdi>{item.name}</bdi>：{importFailureMessage(item.code)}</p>
+      {/each}
+      {#each importResult.imported as name}
+        <p>已导入：<bdi>{name}</bdi></p>
+      {/each}
+    </div>
+  {/if}
+</Overlay>
+
 <Overlay bind:open={groupDialogOpen} size="small"
   label={groupDialog === "create" ? "新建分组" : groupDialog === "manage" ? "管理分组" : "书籍分组"}
   headline={groupDialog === "create" ? "新建分组" : groupDialog === "manage" ? "管理分组" : "书籍分组"}
@@ -1350,6 +1369,7 @@
 />
 
 <style>
+  .import-report { overflow-wrap: anywhere; }
   .library-shell {
     padding: 36px 40px 96px;
     max-width: 1480px;

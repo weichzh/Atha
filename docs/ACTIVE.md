@@ -1,5 +1,6 @@
 # 当前工作
 
+- `change`：保留笔记草稿与阅读上下文 → `docs/changes/reader-continuity.md`
 - `change`：整合阅读界面与本地可靠性修复 → `docs/changes/reader-integration.md`
 - `change`：记忆检索、标注定位与备份反馈 → `docs/changes/reading-memory-reliability.md`
 - `change`：运行时界面风格第一阶段（主导航） → `docs/changes/runtime-navigation-style.md`

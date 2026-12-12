@@ -17,7 +17,7 @@ use atha_backend::{
     },
 };
 use serde::Serialize;
-use tauri::{AppHandle, State, WebviewWindow};
+use tauri::{AppHandle, Manager, State, WebviewWindow};
 use tauri_plugin_dialog::{DialogExt, FilePath};
 
 #[cfg(desktop)]
@@ -34,6 +34,7 @@ pub(crate) const BOOK_EXTENSIONS: [&str; 10] = [
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct ImportFailure {
+    name: String,
     code: &'static str,
 }
 
@@ -42,6 +43,7 @@ struct ImportFailure {
 pub(crate) struct ImportReport {
     books: Vec<LibraryBook>,
     failures: Vec<ImportFailure>,
+    imported: Vec<String>,
 }
 
 pub(crate) struct StagedLibraryFiles {
@@ -232,8 +234,20 @@ pub(crate) fn stage_library_files(
 ) -> Result<StagedLibraryFiles, String> {
     let selected_count = paths.len();
     let mut failures = Vec::new();
+    let mut imported = Vec::new();
     let mut first_opened = None;
-    for selected in paths {
+    for (index, selected) in paths.into_iter().enumerate() {
+        let name = selected
+            .clone()
+            .into_path()
+            .ok()
+            .and_then(|path| {
+                path.file_name()
+                    .map(|name| name.to_string_lossy().into_owned())
+            })
+            .or_else(|| app.path().file_name(&selected.to_string()))
+            .filter(|value| !value.is_empty() && !value.contains(['/', '\\']))
+            .unwrap_or_else(|| format!("文件 {}", index + 1));
         let input = match platform_file::PickerInput::open_book(app, selected, MAX_SOURCE_BYTES) {
             Ok(input) => input,
             Err(_) => {
@@ -242,6 +256,7 @@ pub(crate) fn stage_library_files(
                     "operation=import stage=picker-input outcome=failed code=invalid-library-source"
                 );
                 failures.push(ImportFailure {
+                    name,
                     code: "invalid-library-source",
                 });
                 continue;
@@ -250,6 +265,7 @@ pub(crate) fn stage_library_files(
         match library.stage_with_title_hint(input.path(), input.title_hint()) {
             Ok(book) => match library.open_book(&book.id) {
                 Ok(opened) => {
+                    imported.push(name);
                     first_opened.get_or_insert(opened);
                 }
                 Err(error) => {
@@ -258,7 +274,10 @@ pub(crate) fn stage_library_files(
                         "operation=import stage=prepare outcome=failed code={}",
                         error.code()
                     );
-                    failures.push(ImportFailure { code: error.code() });
+                    failures.push(ImportFailure {
+                        name,
+                        code: error.code(),
+                    });
                 }
             },
             Err(error) => {
@@ -267,7 +286,10 @@ pub(crate) fn stage_library_files(
                     "operation=import stage=backend outcome=failed code={}",
                     error.code()
                 );
-                failures.push(ImportFailure { code: error.code() });
+                failures.push(ImportFailure {
+                    name,
+                    code: error.code(),
+                });
                 continue;
             }
         };
@@ -290,7 +312,11 @@ pub(crate) fn stage_library_files(
         started.elapsed().as_millis()
     );
     Ok(StagedLibraryFiles {
-        report: ImportReport { books, failures },
+        report: ImportReport {
+            books,
+            failures,
+            imported,
+        },
         first_opened,
     })
 }

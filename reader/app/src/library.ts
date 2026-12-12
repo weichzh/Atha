@@ -32,10 +32,12 @@ export interface BookOrganization {
 }
 
 export interface ImportFailure {
+  name: string;
   code: string;
 }
 
 export interface ImportReport {
+  imported: string[];
   books: LibraryBook[];
   failures: ImportFailure[];
 }
@@ -1141,6 +1143,10 @@ export function coverUrl(id: string, revision = 0): string {
 
 export function importFailureMessage(code: string): string {
   switch (code) {
+    case "library-read-failed":
+      return "无法读取书籍，请检查文件是否存在且可读";
+    case "library-write-failed":
+      return "无法保存书籍，请检查可用空间和写入权限";
     case "invalid-library-source":
       return "无法读取所选文件";
     case "epub-source-too-large":

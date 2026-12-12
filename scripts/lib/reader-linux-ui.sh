@@ -933,6 +933,12 @@ return {section: JSON.parse(state?.locator || "null")?.start?.section, locator: 
         ".section == \"$chapter_one\" and .locator != null" 'TOC did not navigate to Chapter 1')
       reader_chrome
       webdriver_click_element 'button[aria-label="进度"]' || die 'could not open reading progress'
+      click_label '.reader-progress-panel button' '返回上一处'
+      wait_for_script 'return {section: JSON.parse(JSON.parse(localStorage.getItem("atha.reader.progress." + new URL(location.href).searchParams.get("state") + ".v1")).locator).start.section};' \
+        ".section != \"$chapter_one\"" 'jump back did not leave chapter one' >/dev/null
+      click_label '.reader-progress-panel button' '前往下一处'
+      wait_for_script 'return {locator: JSON.parse(localStorage.getItem("atha.reader.progress." + new URL(location.href).searchParams.get("state") + ".v1")).locator};' \
+        ".locator == $(jq -c .locator <<<"$before")" 'jump forward did not restore the exact position' >/dev/null
       webdriver_click_element 'button[aria-label="下一页"]' || die 'could not navigate forward'
       wait_for_script '
 const key = "atha.reader.progress." + new URL(location.href).searchParams.get("state") + ".v1";
@@ -1309,13 +1315,29 @@ return {source: document.querySelector(".pane-c .source-quote p")?.textContent,
   # the actual Markdown input; the source selection remains a trusted drag.
   open_markdown_editor
   set_text_input '.pane-c .markdown-textarea' "$marker"
+  wait_for_script 'return {saved: Object.keys(localStorage).some(key => key.startsWith("atha.draft.v1.") && key.includes(".source:"))};' '.saved' 'source draft was not persisted' >/dev/null
+  webdriver_value POST "/session/$session_id/refresh" '{}' >/dev/null
+  reader_ready
+  webdriver_key n || die 'could not reopen notes after reload'
+  click_label '.pane-b button' '未发送的原文草稿（1）'
+  click_label 'dialog[open] button' "$marker · $original_source_anchor"
+  wait_for_script '
+return {quote: document.querySelector(".source-quote p")?.textContent,
+  restored: document.querySelector(".markdown-textarea")?.value === arguments[0]};' \
+    ".restored and .quote == $anchor_json" 'draft body or original anchor lost across reload' "$(jq -cn --arg marker "$marker" '[$marker]')" >/dev/null
   click_label_or_aria_send '创建对话'
   wait_for_script '
 return {messages: document.querySelectorAll(".pane-c .message-node").length,
   editor: Boolean(document.querySelector(".pane-c .ProseMirror"))};' \
     '.messages == 1 and .editor' 'source-linked note did not save' >/dev/null
+  wait_for_script 'return {gone: !Object.keys(localStorage).some(key => key.startsWith("atha.draft.v1."))};' '.gone' 'successful send retained a draft' >/dev/null
   open_markdown_editor
   set_text_input '.pane-c .markdown-textarea' "$reply"
+  webdriver_click_element '.pane-c button[aria-label="关闭笔记工作区"]' || die 'could not close reply draft'
+  webdriver_key n || die 'could not reopen reply draft'
+  wait_for_script 'return {ready:!!document.querySelector(".note-index-row")?.getClientRects().length};' '.ready' 'notes list did not appear' >/dev/null
+  webdriver_click_element ".note-index-row" || die "could not resume reply"
+  wait_for_script 'return {restored:document.querySelector(".pane-c .markdown-textarea")?.value === arguments[0]};' '.restored' 'long draft did not survive close' "$(jq -cn --arg reply "$reply" '[$reply]')" >/dev/null
   click_label_or_aria_send '发送'
   wait_for_script '
 const messages = [...document.querySelectorAll(".pane-c .msg-content")];
@@ -1435,6 +1457,9 @@ const draft = document.querySelector(".pane-c .markdown-textarea");
 return {restored:draft?.value === arguments[0] && draft.getClientRects().length > 0};' \
         '.restored' 'quote jump did not preserve the unsent Markdown reply' \
         "$(jq -cn --arg draft "$unsent_quote_reply" '[$draft]')" >/dev/null
+      click_label '.format-tools button' '放弃草稿'
+      wait_for_script 'return {cleared: !Object.keys(localStorage).some(key => key.startsWith("atha.draft.v1.")) &&
+        !document.querySelector(".pane-c .ProseMirror").textContent.trim()};' '.cleared' 'discard did not clear the saved draft' >/dev/null
       webdriver_click_element '.pane-c button[aria-label="关闭笔记工作区"]' || die 'could not close the resumed conversation'
       wait_for_script "$reader_highlight_script" "$visible_source_highlight" \
         'closing the resumed conversation hid the original text' "$note_args" >/dev/null
@@ -1506,6 +1531,31 @@ return {sent: [...document.querySelectorAll(".pane-c .msg-content")].some(el => 
     "$(jq -cn --arg followup "$followup" '[$followup]')" >/dev/null
   say 'a single long native reply fit the medium conversation and a follow-up was sent'
   verify_native_notes_search "$old_reply"
+  webdriver_click_element '.pane-b .search-result' || die 'could not reopen a reference target'
+  click_label '.message-node[data-notes-match] button' '消息操作'
+  click_label '[role=menuitem]' '引用此消息'
+  open_markdown_editor
+  set_text_input '.pane-c .markdown-textarea' '参考前文'
+  click_label_or_aria_send '发送'
+  wait_for_script 'return {ref:!!document.querySelector(".message-node:last-child .reply-jump")};' '.ref' 'saved reference was not actionable' >/dev/null
+  webdriver_click_element '.message-node:last-child .reply-jump' || die 'could not jump to a reference'
+  wait_for_script 'return {text: document.activeElement?.querySelector(".msg-content")?.textContent};' \
+    ".text == $(jq -cn --arg text "$old_reply" '$text')" 'reference did not focus the target' >/dev/null
+  click_label '.pane-c button' '更多原文操作'
+  click_label '[role=menuitem]' '重新选择原文'
+  local range
+  range=$(wait_for_script "$reader_highlight_script" "($visible_source_highlight) and .point != null" \
+    'reselect did not reveal the source' "$(jq -cn --arg anchor "$original_source_anchor" '[["atha-annotations"],$anchor]')" |
+    jq -ce '.point | .endX = ((.x + .endX) / 2)')
+  perform_pointer_action "$range" drag || die 'could not select a shorter passage'
+  click_label '.selection-capsule button' '关联到此处'
+  wait_for_script 'return {text: document.querySelector(".pane-c .quote-jump span")?.textContent};' \
+    '.text == "青铜钟下" or .text == "青铜钟下的"' 'source was not updated to the shorter selection' >/dev/null
+  click_label '.pane-c button' '更多原文操作'
+  click_label '[role=menuitem]' '历史快照'
+  wait_for_script 'return {count:document.querySelectorAll("dialog[open] .snapshot-shadow-host").length};' \
+    '.count == 2' 'reselect did not retain both snapshots' >/dev/null
+  capture_public_ui reselected-quote
 }
 
 verify_native_notes_search() {

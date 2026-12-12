@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { readDraft, type DraftContext, type NoteDraft } from "../data/note-drafts.ts";
   import Overlay from "./ui/Overlay.svelte";
   import MaterialTextField from "./ui/TextField.svelte";
   import MaterialTextArea from "./ui/TextArea.svelte";
@@ -17,6 +18,9 @@
   interface Props {
     placeholder?: string;
     draftKey: string;
+    context: DraftContext;
+    restoreContext: (context: DraftContext) => void;
+    onDraftChange: () => void;
     sealDraftOnSubmit?: boolean;
     initialText?: string;
     initialContentJson?: string;
@@ -31,7 +35,7 @@
   }
 
   let {
-    draftKey,
+    draftKey, context, restoreContext, onDraftChange,
     sealDraftOnSubmit = false,
     placeholder = "写下笔记或回复…",
     initialText = "",
@@ -60,6 +64,10 @@
   let activeFormats = $state<string[]>([]);
   let submitting = $state(false);
   let editingLocked = $state(false);
+  let saved = $state(false);
+  let saveError = $state("");
+  let stored: string | null = null;
+  let activeKey = "";
   let hasContent = $state(false);
 
   // Safe link dialog; use the same URL validation as the editor.
@@ -113,6 +121,43 @@
     }
   }
 
+  function persist() {
+    if (!editor || draftKey !== activeKey) return;
+    const preview = mode === "markdown" ? markdownSource : editor.getText();
+    const next: NoteDraft = {
+      ...context, mode, body: mode === "markdown" ? markdownSource : JSON.stringify(editor.getJSON()),
+      preview: preview.slice(0, 60), savedAt: Date.now(),
+    };
+    try {
+      const row = preview.length ? JSON.stringify(next) : null;
+      if (row) localStorage.setItem(activeKey, row);
+      else localStorage.removeItem(activeKey);
+      stored = row;
+      saved = !!row;
+      saveError = "";
+      onDraftChange();
+    } catch {
+      saveError = "草稿未保存到本机，请先复制正文或发送。";
+    }
+  }
+
+  function discard() {
+    try {
+      localStorage.removeItem(activeKey);
+      stored = null;
+      saved = false;
+      saveError = "";
+      markdownSource = "";
+      mode = "visual";
+      editor?.commands.setContent(parseInitialDoc(), { emitUpdate: false });
+      restoreContext({ reply: null, references: [], source: null });
+      updateHasContent();
+      onDraftChange();
+    } catch {
+      saveError = "未能清除本机草稿。";
+    }
+  }
+
   function handleSubmitKey(event: KeyboardEvent, composing = false) {
     if (event.key !== "Enter" || event.isComposing || composing || event.keyCode === 229) return false;
     const shortcut = event.metaKey || event.ctrlKey;
@@ -150,6 +195,7 @@
       },
       onUpdate: () => {
         updateHasContent();
+        persist();
       },
     });
     editor = instance;
@@ -169,8 +215,41 @@
       markdownError = null;
       expanded = false;
       showFormatBar = false;
-      ed.commands.setContent(parseInitialDoc());
+      activeKey = draftKey;
+      stored = null;
+      saveError = "";
+      saved = false;
+      ed.commands.setContent(parseInitialDoc(), { emitUpdate: false });
+      try {
+        const draft = readDraft(activeKey);
+        if (draft) {
+          stored = localStorage.getItem(activeKey);
+          if (draft.mode === "markdown") {
+            markdownSource = draft.body;
+            mode = "markdown";
+          } else {
+            const doc = ed.schema.nodeFromJSON(JSON.parse(draft.body));
+            doc.check();
+            if (doc.type !== ed.schema.topNodeType) throw new Error("invalid-document");
+            ed.commands.setContent(doc.toJSON(), { emitUpdate: false });
+          }
+          restoreContext(draft);
+          saved = true;
+        }
+      } catch {
+        saveError = "无法读取本机草稿，请检查本地存储。";
+      }
       updateHasContent();
+    });
+  });
+
+  $effect(() => {
+    const current = context;
+    const key = draftKey;
+    untrack(() => {
+      if (!saved || !stored || activeKey !== key || submitting) return;
+      const prior = JSON.parse(stored) as NoteDraft;
+      if (JSON.stringify([prior.reply, prior.references]) !== JSON.stringify([current.reply, current.references])) persist();
     });
   });
 
@@ -192,13 +271,14 @@
     } else {
       try {
         const parsed = codec.parse(markdownSource);
-        editor.commands.setContent(parsed);
+        editor.commands.setContent(parsed, { emitUpdate: false });
         mode = "visual";
         updateHasContent();
       } catch {
         markdownError = "仅支持段落、三级以内标题、列表、引用、粗体、斜体和 http(s):// 安全链接。";
       }
     }
+    persist();
   }
 
   function openLinkModal() {
@@ -218,6 +298,7 @@
     if (mode === "markdown") {
       markdownSource = `${markdownSource}${markdownSource ? " " : ""}[${trimmed}](${trimmed})`;
       updateHasContent();
+      persist();
       linkDialogOpen = false;
       return;
     }
@@ -261,7 +342,7 @@
     }
 
     if (!plainText) return;
-    const sent = { editor, doc: editor.state.doc, mode, markdown: markdownSource, key: draftKey };
+    const sent = { editor, doc: editor.state.doc, mode, markdown: markdownSource, key: draftKey, stored };
     submitting = true;
     editingLocked = sealDraftOnSubmit;
     if (editingLocked) sent.editor.setEditable(false, false);
@@ -271,9 +352,21 @@
         document: documentJson as Record<string, unknown>,
       };
       if (!(await onSubmit({ text: plainText, richText }))) return;
+      try {
+        if (sent.stored && localStorage.getItem(sent.key) === sent.stored) {
+          localStorage.removeItem(sent.key);
+          if (activeKey === sent.key) {
+            saved = false;
+            stored = null;
+          }
+          onDraftChange();
+        }
+      } catch {
+        saveError = "消息已保存，本机草稿未清除。";
+      }
       if (editor !== sent.editor || editor.isDestroyed || draftKey !== sent.key || mode !== sent.mode ||
         markdownSource !== sent.markdown || !editor.state.doc.eq(sent.doc)) return;
-      editor.commands.clearContent();
+      editor.commands.clearContent(false);
       markdownSource = "";
       mode = "visual";
       expanded = false;
@@ -290,6 +383,7 @@
 </script>
 
 <div class="composer-card" class:expanded aria-busy={submitting}>
+  {#if saveError}<div role="alert">{saveError}</div>{/if}
   {#if editingLabel || replyChipLabel || referenceChipLabels.length > 0}
     <div class="composer-chips">
       {#if editingLabel}
@@ -327,7 +421,7 @@
         {#if mode === "markdown"}
           <MaterialTextArea class="markdown-textarea" label="Markdown 源码" rows={3}
             readonly={editingLocked} bind:value={markdownSource}
-            oninput={updateHasContent} onkeydown={(event) => handleSubmitKey(event)}
+            oninput={() => { updateHasContent(); persist(); }} onkeydown={(event) => handleSubmitKey(event)}
             placeholder="支持 **粗体**、*斜体*、> 引用、## 标题、[链接](https://...)…" />
         {/if}
       </div>
@@ -340,6 +434,9 @@
 
   <div id="message-format-tools" class="composer-toolbar" inert={editingLocked} hidden={!showFormatBar}>
     <div class="format-tools">
+      {#if saved && !context.source}
+        <MaterialButton variant="text" disabled={submitting} onclick={discard}>放弃草稿</MaterialButton>
+      {/if}
       <MaterialButton kind="icon" variant={formatActive("heading") ? "tonal" : "standard"} class={["tool-btn", (formatActive("heading")) ? "active" : ""].filter(Boolean).join(" ")} type="button" aria-pressed={formatActive("heading")} disabled={mode === "markdown"} aria-label="标题" title="标题" onclick={() => editor?.chain().focus().toggleHeading({ level: 2 }).run()}
       >
         <FluentIcon name="text-header-2" size={15} />

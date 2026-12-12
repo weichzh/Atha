@@ -208,7 +208,7 @@ export async function importLibraryBooks(): Promise<ImportReport | null> {
   };
   const updated = [newBook, ...existing];
   saveDemoBooks(updated);
-  return { books: updated, failures: [] };
+  return { books: updated, failures: [], imported: [newBook.title] };
 }
 
 export async function updateLibraryBookOrganization(

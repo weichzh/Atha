@@ -695,6 +695,9 @@ window.__TAURI_INTERNALS__.invoke('delete_library_book_data', { id: '$public_id'
     ".cards == $expected_books and .overlay == false and .working == false and .status == \"无法读取所选文件\" and .privateName == false" \
     'unsupported drop did not fail without changing the library' >/dev/null
 
+  wait_for_script 'const report = document.querySelector(".import-report")?.textContent;
+return {identified: report?.includes("unsupported.pdf") && report.includes("无法读取所选文件"),
+  privatePath: report?.includes("/")};' '.identified and (.privatePath | not)' 'file and reason missing from private import details' >/dev/null
   execute_sync 'location.reload(); return true;' >/dev/null || die 'could not reset the library after drop checks'
   wait_for_script \
     'const events = ["tauri://drag-enter", "tauri://drag-over", "tauri://drag-drop", "tauri://drag-leave"]; const listeners = globalThis.__internal_unstable_listeners_object_id__ || {}; return { ready: document.readyState, cards: document.querySelectorAll(".shelf-catalog [data-shelf-open]").length, listeners: events.map((event) => Object.getOwnPropertyNames(listeners[event] || {}).length), pathInUrl: location.href.includes("fb2-gate") };' \

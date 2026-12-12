@@ -392,6 +392,57 @@ export class ReaderEngine {
   private interaction!: ReturnType<typeof createInteraction>;
   private searchEngine!: ReturnType<typeof createSearch>;
   private readerState!: ReturnType<typeof createReaderState>;
+  private reading = false;
+  private previousLocations = $state.raw<string[]>([]);
+  private nextLocations = $state.raw<string[]>([]);
+  private historyBusy = $state(false);
+  canGoBack = $derived(!this.historyBusy && !!this.previousLocations.length);
+  canGoForward = $derived(!this.historyBusy && !!this.nextLocations.length);
+
+  setReading(reading: boolean) {
+    this.reading = reading;
+    this.statistics?.setReading(reading);
+    if (!reading) this.syncStatistics();
+  }
+
+  private position() {
+    return this.locator.serialize(this.session.describe(), this.navigation.current());
+  }
+
+  private async jump<T>(navigate: () => Promise<T>) {
+    const origin = this.position();
+    const result = await navigate();
+    if (!this.disposed && this.position() !== origin) {
+      if (this.previousLocations.at(-1) !== origin) this.previousLocations = [...this.previousLocations.slice(-99), origin];
+      this.nextLocations = [];
+    }
+    this.syncSnapshots();
+    return result;
+  }
+
+  async visitHistory(direction: -1 | 1) {
+    const stack = direction < 0 ? this.previousLocations : this.nextLocations;
+    const target = stack.at(-1);
+    if (!target || this.historyBusy) return;
+    const current = this.position();
+    this.historyBusy = true;
+    try {
+      if (!await this.navigation.goTo(target) || this.disposed) return;
+      if (direction < 0) {
+        this.previousLocations = stack.slice(0, -1);
+        this.nextLocations = [...this.nextLocations, current];
+      } else {
+        this.nextLocations = stack.slice(0, -1);
+        this.previousLocations = [...this.previousLocations, current];
+      }
+      this.searchHighlightRange = null;
+      this.syncHighlights();
+      this.syncSnapshots();
+    } finally {
+      this.historyBusy = false;
+    }
+  }
+
   private statistics?: ReturnType<typeof createReadingStatistics>;
   private bookmarksEngine!: ReturnType<typeof createBookmarks>;
   private messageStore!: ReturnType<typeof createMessageStore>;
@@ -514,12 +565,13 @@ export class ReaderEngine {
     this.bookmarksEngine?.syncCurrent();
     this.isBookmarked = this.bridgeRefs.bookmarkAdd.getAttribute("aria-pressed") === "true";
     this.bookmarks = [...(this.readerState?.snapshot().bookmarks ?? [])];
-    this.stats = {
-      todayMs: this.statistics?.snapshot().todayMs ?? 0,
-      weekMs: this.statistics?.snapshot().weekMs ?? 0,
-      bookMs: this.statistics?.snapshot().bookMs ?? 0,
-      streakDays: this.statistics?.snapshot().streakDays ?? 0,
-    };
+    this.syncStatistics();
+  }
+
+  private syncStatistics() {
+    if (!this.statistics) return;
+    const { todayMs, weekMs, bookMs, streakDays } = this.statistics.snapshot();
+    this.stats = { todayMs, weekMs, bookMs, streakDays };
   }
 
   private mountReaderEl: HTMLElement | null = null;
@@ -873,7 +925,7 @@ export class ReaderEngine {
         }
         if (this.footnotePending) this.dismissFootnote();
         if (info.kind === "internal") {
-          void this.navigation.goToHref(info.href).then(() => this.syncSnapshots());
+          void this.jump(() => this.navigation.goToHref(info.href));
         } else {
           this.showToast(`外部链接已安全拦截：${info.href}`);
         }
@@ -921,6 +973,7 @@ export class ReaderEngine {
       this.captureDomBindings(() => this.interaction.bind(), true);
       this.captureDomBindings(() => this.readerState.bind());
       this.captureDomBindings(() => this.statistics!.bind());
+      this.statistics.setReading(this.reading);
       this.searchEngine.bind();
 
       await this.readerState.restore(() => this.disposed);
@@ -1279,8 +1332,7 @@ export class ReaderEngine {
     const current = this.activeFootnote;
     this.dismissFootnote();
     if (this.disposed || !current) return;
-    await this.navigation.goToHref(current.href);
-    this.syncSnapshots();
+    await this.jump(() => this.navigation.goToHref(current.href));
   }
 
   private isFootnoteReference(anchor: HTMLAnchorElement, hash: string): boolean {
@@ -1338,9 +1390,9 @@ export class ReaderEngine {
     return content.textContent.trim();
   }
 
-  async reselectHighlight(rootId: string): Promise<boolean> {
+  async reselectHighlight(rootId: string, sourceId: string): Promise<boolean> {
     const root = this.annotations?.root(rootId);
-    if (!root) return false;
+    if (!root || root.source.id !== sourceId) return false;
     const draft = await this.captureSelectionDraft();
     if (!draft) return false;
     try {
@@ -1383,8 +1435,7 @@ export class ReaderEngine {
   }
 
   async jumpToLocator(canonicalLocator: string): Promise<boolean> {
-    const ok = await this.navigation.goTo(canonicalLocator);
-    this.syncSnapshots();
+    const ok = await this.jump(() => this.navigation.goTo(canonicalLocator));
     if (ok) {
       try {
         const parsed = this.locator.inspect(canonicalLocator);
@@ -1410,24 +1461,23 @@ export class ReaderEngine {
   }
 
   async goToToc(index: number) {
-    await this.navigation.goToToc(index);
-    this.syncSnapshots();
+    await this.jump(() => this.navigation.goToToc(index));
   }
 
   async goToAdjacentSection(direction: -1 | 1) {
     const index = this.session.snapshot().currentIndex + direction;
     const target = this.session.describe().sections[index];
     if (!target) return;
-    await this.navigation.goToHref(target.url);
-    this.syncSnapshots();
+    await this.jump(() => this.navigation.goToHref(target.url));
   }
 
   async goToProgressPercent(pct: number) {
     const val = Math.max(0, Math.min(1000, Math.round((pct / 100) * 1000)));
     this.bridgeRefs.progressRange.value = String(val);
-    this.bridgeRefs.progressRange.dispatchEvent(new Event("change", { bubbles: true }));
-    await this.navigation.idle();
-    this.syncSnapshots();
+    await this.jump(async () => {
+      this.bridgeRefs.progressRange.dispatchEvent(new Event("change", { bubbles: true }));
+      await this.navigation.idle();
+    });
   }
 
   async toggleBookmark() {
@@ -1439,8 +1489,7 @@ export class ReaderEngine {
   }
 
   async jumpToBookmark(id: string) {
-    await this.bookmarksEngine.go(id);
-    this.syncSnapshots();
+    await this.jump(() => this.bookmarksEngine.go(id));
   }
 
   async removeBookmarkById(id: string) {

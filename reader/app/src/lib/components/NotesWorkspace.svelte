@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { draftKey, selectionDrafts, type SelectionDraft } from "../data/note-drafts.ts";
   import Overlay from "./ui/Overlay.svelte";
   import TabStrip from "./ui/TabStrip.svelte";
   import { tabIdFor, tabPanelIdFor } from "material/components/tabs";
@@ -45,6 +46,8 @@
     onClose: () => void;
     onJumpToSource: (canonicalLocator: string) => void;
     onToggleFocusThread: () => void;
+    onResumeDraft: (source: SelectionDraft) => void;
+    onReselect: (rootId: string, sourceId: string) => void;
     onCancelDraft: () => void;
   }
 
@@ -62,7 +65,7 @@
     onClose,
     onJumpToSource,
     onToggleFocusThread,
-    onCancelDraft,
+    onResumeDraft, onReselect, onCancelDraft,
   }: Props = $props();
 
   type NotesHit = MessageSearchHit & { target: MessageSearchTarget };
@@ -273,10 +276,31 @@
     const root = c.messages[0];
     return c.editionId === editionId && root?.id === activeRootId && !root.deleted && Boolean(root.source);
   }) ?? null : null);
+  let draftListOpen = $state(false);
+  let draftVersion = $state(0);
+  const pendingSelections = $derived.by(() => {
+    if (!showPaneB || !editionId) return [];
+    void draftVersion;
+    try { return selectionDrafts(editionId); } catch { return []; }
+  });
+  function discardSelection() {
+    try {
+      localStorage.removeItem(composerKey);
+      draftVersion++;
+      onCancelDraft();
+    } catch {
+      engine.showToast("无法清除本机草稿");
+    }
+  }
+
   const missingSelectedThread = $derived(selectedRootId !== null && !activeConversation);
   const editingMessage = $derived(
     !pendingDraft && editingTarget?.rootId === activeRootId ? editingTarget?.message ?? null : null,
   );
+  const composerKey = $derived(draftKey(editionId, pendingDraft
+    ? "source:" + pendingDraft.anchor.canonicalLocator
+    : editingMessage ? "edit:" + editingMessage.id + ":" + editingMessage.revisionId : "reply:" + activeRootId));
+
   const activeReply = $derived(
     !pendingDraft && replyTarget?.rootId === activeRootId ? replyTarget : null,
   );
@@ -320,8 +344,11 @@
     if (!searchTerm && paneBEl) savedListScrollTop = paneBEl.scrollTop;
     focusedHit = undefined;
     threadScope = "current";
-    replyTarget = null;
-    editingTarget = null;
+    if (rootId !== activeRootId || pendingDraft) {
+      referenceItems = [];
+      replyTarget = null;
+      editingTarget = null;
+    }
     onSelectRoot(rootId);
   }
 
@@ -413,6 +440,7 @@
         searchScroll = { queryKey: key, top: paneBEl.scrollTop };
       }
       if (hit.target.rootMessageId !== oldRoot || oldDraft) {
+        referenceItems = [];
         editingTarget = null;
         replyTarget = null;
       }
@@ -528,6 +556,22 @@
 
   function activateMessageThread(rootId: string) {
     if (rootId !== activeRootId || threadScope !== "current") openRootFromList(rootId);
+  }
+
+  async function jumpToMessage(id: string) {
+    const conv = engine.conversations.find(item => item.messages.some(msg => msg.id === id && !msg.deleted));
+    const root = conv?.messages[0];
+    if (!root || root.deleted) {
+      engine.showToast("未找到引用的消息");
+      return;
+    }
+    if (root.id !== activeRootId) openRootFromList(root.id);
+    else threadScope = "current";
+    await tick();
+    const target = [...threadScrollEl?.querySelectorAll<HTMLElement>("[data-thread-message], [data-source-root]") ?? []]
+      .find(el => el.dataset.threadMessage === id || el.dataset.sourceRoot === id);
+    target?.scrollIntoView({ block: "center" });
+    target?.focus({ preventScroll: true });
   }
 
   async function openSnapshotForRoot(rootMessageId: string) {
@@ -646,6 +690,9 @@
           </div>
         </div>
 
+        {#if pendingSelections.length}
+          <MaterialButton onclick={() => (draftListOpen = true)}>未发送的原文草稿（{pendingSelections.length}）</MaterialButton>
+        {/if}
         <div class="pane-b-controls">
           <div class="pane-search">
             <MaterialTextField
@@ -848,7 +895,7 @@
             <div class="editorial-quote-box">
               <div class="quote-head">
                 <span class="quote-badge">新建对话 · 原文</span>
-                <MaterialButton variant="text" class="clear-draft-link" type="button" onclick={onCancelDraft}>放弃草稿</MaterialButton>
+                <MaterialButton variant="text" class="clear-draft-link" type="button" onclick={discardSelection}>放弃草稿</MaterialButton>
               </div>
               <blockquote class="source-quote">
                 <p>{pendingDraft.text}</p>
@@ -881,6 +928,7 @@
                         <button
                           type="button"
                           class="quote-jump"
+                          data-source-root={rootMsg.kind === "source-only" ? rootMsg.id : undefined}
                           aria-label={`跳回原文：${source.selectedText}`}
                           title="跳回原文"
                           onclick={() => onJumpToSource(source.canonicalLocator)}
@@ -890,7 +938,7 @@
                         </button>
                       </p>
                     </blockquote>
-                    <QuoteAction id={quoteMenuTriggerId(rootMsg.id)} openSnapshot={() => void openSnapshotForRoot(rootMsg.id)} />
+                    <QuoteAction id={quoteMenuTriggerId(rootMsg.id)} reselect={() => onReselect(rootMsg.id, source.id)} openSnapshot={() => void openSnapshotForRoot(rootMsg.id)} />
                   </div>
 
                   {#if textMessages.length === 0}
@@ -928,9 +976,11 @@
                               {/if}
                             {/if}
                             {#each msg.referencePreviews as ref (ref.id)}
-                              <div class="provenance-chip">
-                                引用：{ref.deleted ? "已删除消息" : ref.text}
-                              </div>
+                              {#if ref.deleted}
+                                <div class="provenance-chip">引用：已删除消息</div>
+                              {:else}
+                                <button class="provenance-chip reply-jump" type="button" onclick={() => void jumpToMessage(ref.id)}>引用：{ref.text}</button>
+                              {/if}
                             {/each}
                             <div class="msg-content atha-tiptap-body">
                               {@html renderSafeMessageHtml(msg.contentJson, msg.text)}
@@ -964,26 +1014,44 @@
 
         {#if pendingDraft || activeConversation}
           <div class="composer-dock">
-            <MessageComposer
-              draftKey={pendingDraft?.anchor.canonicalLocator ?? editingMessage?.id ?? activeRootId ?? ""}
-              sealDraftOnSubmit={Boolean(pendingDraft || editingMessage)}
-              initialText={editingMessage?.text ?? ""}
-              initialContentJson={editingMessage?.contentJson ?? ""}
-              editingLabel={editingMessage ? editingMessage.text.slice(0, 18) : null}
-              replyChipLabel={editingMessage ? null : activeReply?.preview ?? null}
-              referenceChipLabels={pendingDraft || editingMessage ? [] : referenceItems}
-              submitLabel={editingMessage ? "保存修订" : pendingDraft ? "创建对话" : "发送"}
-              onClearReply={() => (replyTarget = null)}
-              onRemoveReference={(id) => (referenceItems = referenceItems.filter((r) => r.id !== id))}
-              onCancelEdit={() => (editingTarget = null)}
-              onSubmit={handleComposerSubmit}
-            />
+            {#key composerKey}
+              <MessageComposer
+                draftKey={composerKey}
+                context={{ source: pendingDraft, reply: editingMessage ? null : activeReply,
+                  references: editingMessage || pendingDraft ? [] : referenceItems }}
+                restoreContext={(draft) => {
+                  if (pendingDraft || editingMessage) return;
+                  replyTarget = draft.reply?.rootId === activeRootId ? draft.reply : null;
+                  referenceItems = draft.references;
+                }}
+                onDraftChange={() => { draftVersion++; }}
+                sealDraftOnSubmit={Boolean(pendingDraft || editingMessage)}
+                initialText={editingMessage?.text ?? ""}
+                initialContentJson={editingMessage?.contentJson ?? ""}
+                editingLabel={editingMessage ? editingMessage.text.slice(0, 18) : null}
+                replyChipLabel={editingMessage ? null : activeReply?.preview ?? null}
+                referenceChipLabels={pendingDraft || editingMessage ? [] : referenceItems}
+                submitLabel={editingMessage ? "保存修订" : pendingDraft ? "创建对话" : "发送"}
+                onClearReply={() => (replyTarget = null)}
+                onRemoveReference={(id) => (referenceItems = referenceItems.filter((r) => r.id !== id))}
+                onCancelEdit={() => (editingTarget = null)}
+                onSubmit={handleComposerSubmit}
+              />
+            {/key}
           </div>
         {/if}
       </section>
     {/if}
   </div>
 {/if}
+
+<Overlay bind:open={draftListOpen} label="未发送的原文草稿" headline="未发送的原文草稿" dialogCloseLabel="关闭">
+  {#each pendingSelections as draft (draft.source?.anchor.canonicalLocator)}
+    <MaterialButton onclick={() => { draftListOpen = false; if (draft.source) onResumeDraft(draft.source); }}>
+      {draft.preview} · {draft.source?.text.slice(0, 24)}
+    </MaterialButton>
+  {/each}
+</Overlay>
 
 {#if activeMenu}
   {@const menuState = activeMenu}

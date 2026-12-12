@@ -10,6 +10,7 @@
 
   interface Props {
     selection: ActiveSelectionState;
+    onReassociate?: () => void;
     onHighlight: () => void;
     onDiscuss: () => void;
     onLookup: () => void;
@@ -20,7 +21,7 @@
 
   let {
     selection,
-    onHighlight,
+    onReassociate, onHighlight,
     onDiscuss,
     onLookup,
     onTranslate,
@@ -72,6 +73,9 @@
 >
   <Toolbar variant="floating" color="vibrant" aria-label="选区操作">
   <div class="selection-actions">
+  {#if onReassociate}
+    <MaterialButton variant="filled" onpointerdown={preserveSelectionOnPress} onclick={onReassociate}>关联到此处</MaterialButton>
+  {:else}
   {#if !selection.existingRootId}
     <MaterialButton kind="icon" variant="standard" class="cap-btn" type="button" aria-label="标注" title="标注" onclick={onHighlight}>
       <FluentIcon name="highlight" size={18} />
@@ -96,6 +100,7 @@
     <MaterialButton kind="icon" variant="standard" class="cap-btn" type="button" aria-label="复制" title="复制" onclick={onCopy} onpointerdown={preserveSelectionOnPress}>
       <FluentIcon name="copy" size={18} />
     </MaterialButton>
+  {/if}
   {/if}
   </div>
   </Toolbar>

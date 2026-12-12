@@ -161,6 +161,30 @@
   const showRunningMatter = $derived(engine.firstScreenReady && !engine.error &&
     !chromeOpen && !readerOverlayOpen && !notesVisible);
   const quiet = $derived(!entryBlocked && showRunningMatter);
+  let reassociation = $state<{ rootId: string; sourceId: string } | null>(null);
+  let associating = $state(false);
+
+  async function associateSelection() {
+    const target = reassociation;
+    if (!target || associating) return;
+    associating = true;
+    try {
+      if (!await engine.reselectHighlight(target.rootId, target.sourceId)) {
+        engine.showToast("未能更新原文，请重新选择或检查笔记版本");
+      } else if (reassociation === target) {
+        reassociation = null;
+        selectedRootId = target.rootId;
+        notesMode = "thread";
+      }
+    } finally {
+      associating = false;
+    }
+  }
+
+  $effect(() => {
+    engine.setReading(quiet && !engine.selection && !reassociation);
+  });
+
   const pullArmed = $derived(swipeY >= pullThreshold);
   const swipeUpArmed = $derived(-swipeY >= notesThreshold);
   const lampOn = $derived(engine.isBookmarked !== pullArmed);
@@ -555,6 +579,8 @@
       return true;
     } else if (engine.selection) {
       engine.clearSelection();
+    } else if (reassociation) {
+      reassociation = null;
     } else if (notesVisible) {
       if (notesMode === "thread" && (isCompact || notesSearchThread)) {
         notesMode = "list";
@@ -719,6 +745,12 @@
             <MaterialButton kind="icon" variant="standard" type="button" aria-label="关闭阅读进度" onclick={() => { progressOpen = false; finishProgress(); }}><FluentIcon name="dismiss" size={18} /></MaterialButton>
           </div>
           {@render progressControls(false)}
+          {#if engine.canGoBack || engine.canGoForward}
+            <div>
+              <MaterialButton disabled={!engine.canGoBack} onclick={() => void engine.visitHistory(-1)}>返回上一处</MaterialButton>
+              <MaterialButton disabled={!engine.canGoForward} onclick={() => void engine.visitHistory(1)}>前往下一处</MaterialButton>
+            </div>
+          {/if}
           <div class="stats-strip tabular">
             <span>{engine.progressPosition} <span class="dot-sep" aria-hidden="true">·</span> {engine.percent ?? 0}%</span>
             <span>今日 {formatShortDuration(engine.stats.todayMs)}</span>
@@ -836,6 +868,16 @@
       onToggleFocusThread={() => {
         focusThread = !focusThread;
       }}
+      onResumeDraft={(source) => {
+        pendingDraft = source;
+        selectedRootId = null;
+        notesMode = "thread";
+      }}
+      onReselect={(rootId, sourceId) => {
+        closeNotesWorkspace();
+        engine.clearSelection();
+        reassociation = { rootId, sourceId };
+      }}
       onCancelDraft={() => {
         pendingDraft = null;
         engine.clearSelection();
@@ -849,9 +891,17 @@
   </div>
 
   <!-- Floating Selection Capsule -->
+  {#if reassociation}
+    <div class="reselect-controls">
+      <MaterialButton variant="tonal" disabled={associating} onclick={() => { reassociation = null; engine.clearSelection(); }}>
+        取消重新选择原文
+      </MaterialButton>
+    </div>
+  {/if}
   {#if engine.selection && !pendingDraft && !translationOpen}
     <SelectionPill
       selection={engine.selection}
+      onReassociate={reassociation ? associateSelection : undefined}
       onHighlight={() => void handleHighlightOnly()}
       onDiscuss={() => void handleDiscussSelection()}
       onLookup={() => void handleLookupSelection()}
@@ -1037,6 +1087,13 @@
 </main>
 
 <style>
+  .reselect-controls {
+    position: fixed;
+    z-index: 64;
+    top: var(--safe-area-top);
+    inset-inline-start: var(--safe-area-left);
+  }
+
   .reader-shell {
     width: 100%;
     height: 100vh;
