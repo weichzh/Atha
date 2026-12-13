@@ -3,6 +3,9 @@ import test from "node:test";
 import type { RestoreSummary } from "../src/library.ts";
 import {
   backupLibrary,
+  backupLibraryResult,
+  loadLibraryShelfResult,
+  restoreLibraryResult,
   createRestoreConfirmation,
   restoreLibrary,
 } from "../src/lib/data/library-maintenance.ts";
@@ -37,4 +40,29 @@ test("浏览器存储不可用时清除旧缺源列表，备份和恢复均报�
   const confirmation = createRestoreConfirmation(() => assert.fail("未完成预检"));
   const result = await restoreLibrary(null, confirmation.request);
   assert.deepEqual(result, { ok: false, label: "恢复尚未确认，请返回书架重试。" });
+});
+
+test("新的恢复确认取消上一项，决定只作用于当前项", async () => {
+  const shown: RestoreSummary[] = [];
+  const confirmation = createRestoreConfirmation(value => shown.push(value));
+  const first = confirmation.request(summary);
+  const next = { ...summary, books: 5 };
+  const second = confirmation.request(next);
+  confirmation.decide(true);
+  assert.deepEqual(await Promise.all([first, second]), [false, true]);
+  assert.deepEqual(shown, [summary, next]);
+});
+
+test("书架取消和存储失败可直接从结果区分", async () => {
+  assert.deepEqual(await loadLibraryShelfResult(false, () => false), { ok: false, reason: "cancelled" });
+  const shelf = await loadLibraryShelfResult(true, () => true);
+  assert.ok(!shelf.ok);
+  assert.equal(shelf.reason, "list");
+  const backup = await backupLibraryResult();
+  assert.ok(!backup.ok && backup.reason === "export-failed");
+  assert.equal(backup.error, "browser-storage-unavailable");
+  assert.deepEqual(backup.missing, []);
+  const restore = await restoreLibraryResult(null, async () => false);
+  assert.ok(!restore.ok && restore.reason === "restore-failed");
+  assert.equal(restore.error, "browser-storage-unavailable");
 });

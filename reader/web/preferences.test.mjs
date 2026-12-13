@@ -69,10 +69,8 @@ for (const host of ["production", "legacy"]) {
         },
       },
       locator, preferences,
-      toc: {}, chapterLabel: {}, progressChapter: {}, progressBook: {}, progressPosition: {},
-      progressRange: Object.assign(new EventTarget(), { max: 100 }), previous: {}, next: {},
       onPreferences() { writes++; return saved; }, onStable() {},
-      onFallback: assert.fail, assert: assert.ok, fail: assert.fail,
+      onFallback: assert.fail, assert: assert.ok,
     });
     return {
       navigation, preferences, styles, reflows, controls, point: offset => locator.point(book, "one", offset),

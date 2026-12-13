@@ -46,14 +46,15 @@ export function createReaderState({
   let bookmarks = [];
   let available = true;
   let restoring = false;
+  let lifecycle = new AbortController();
   let restored = false;
-  let scheduled = false;
+  let scheduled = null;
   let pendingProgress = null;
   let readingMoment = null;
   let readingCompleted = false;
   let writtenReading = null;
   let lastFallback = null;
-  let bound = false;
+  let cleanup = null;
 
   function discard(key) {
     try {
@@ -181,7 +182,7 @@ export function createReaderState({
   }
 
   function flushProgress() {
-    scheduled = false;
+    scheduled = null;
     if (!pendingProgress) return true;
     const { progress, reading } = pendingProgress;
     pendingProgress = null;
@@ -203,7 +204,7 @@ export function createReaderState({
   }
 
   function scheduleProgress(advancesReading = false, reachedEnd = false, observedAt = null, refreshScroll = false) {
-    if (restoring || session.snapshot().state !== "layout-stable") return;
+    if (lifecycle.signal.aborted || restoring || session.snapshot().state !== "layout-stable") return;
     const book = session.describe();
     const progress = {
       schema: READER_STATE_SCHEMA,
@@ -229,8 +230,11 @@ export function createReaderState({
       },
     };
     if (scheduled) return;
-    scheduled = true;
-    queueMicrotask(flushProgress);
+    const flush = () => {
+      if (scheduled === flush) flushProgress();
+    };
+    scheduled = flush;
+    queueMicrotask(flush);
   }
 
   function activateShelfReading() {
@@ -335,6 +339,8 @@ export function createReaderState({
   }
 
   async function restore(isCanceled = () => false) {
+    const { signal } = lifecycle;
+    if (signal.aborted) return;
     restoring = true;
     const applicationPreferences = restoreApplication();
     const book = bookRecord();
@@ -353,6 +359,7 @@ export function createReaderState({
     }
     const state = preferences.restore({ application: applicationPreferences, book: bookPreferences });
     await pagination.setFontSize(state.effective.fontSize);
+    if (signal.aborted) return;
     if (isCanceled()) {
       restoring = false;
       return;
@@ -363,6 +370,7 @@ export function createReaderState({
       discard(keys.progress);
     } else if (progress) {
       const located = await navigation.goTo(progress.locator);
+      if (signal.aborted) return;
       if (isCanceled()) {
         restoring = false;
         return;
@@ -378,12 +386,22 @@ export function createReaderState({
   }
 
   function bind() {
-    if (bound) return;
-    bound = true;
-    window.addEventListener("pagehide", flushOnExit);
+    if (cleanup) return cleanup;
+    if (lifecycle.signal.aborted) lifecycle = new AbortController();
+    const { signal } = lifecycle;
+    window.addEventListener("pagehide", flushOnExit, { signal });
     document.addEventListener("visibilitychange", () => {
       if (document.visibilityState === "hidden") flushOnExit();
-    });
+    }, { signal });
+    cleanup = () => {
+      if (signal.aborted) return;
+      lifecycle.abort();
+      cleanup = null;
+      restoring = false;
+      scheduled = null;
+      pendingProgress = null;
+    };
+    return cleanup;
   }
 
   function clearRecords() {
@@ -400,14 +418,19 @@ export function createReaderState({
   }
 
   async function verifyPersistence(mode) {
+    const { signal } = lifecycle;
+    if (signal.aborted) return;
     assert(durable && available, "state-persistence");
     if (mode === "write") {
       assert(clearRecords(), "state-persistence");
       bookmarks = [];
       const state = preferences.update("application", { theme: "dark", fontSize: 24 });
       await pagination.setFontSize(state.effective.fontSize);
+      if (signal.aborted) return;
       assert(savePreferences("application") && writeBook(), "state-persistence");
-      assert(await navigation.next(), "state-persistence");
+      const advanced = await navigation.next();
+      if (signal.aborted) return;
+      assert(advanced, "state-persistence");
       const bookmark = addBookmark("host-persistence-probe");
       assert(bookmark.ok && bookmark.created, "state-persistence");
       scheduleProgress();
@@ -426,11 +449,13 @@ export function createReaderState({
   }
 
   async function verify() {
+    const { signal } = lifecycle;
     const progressWrites = writes.progress;
     scheduleProgress();
     scheduleProgress();
     scheduleProgress();
     await Promise.resolve();
+    if (signal.aborted) return;
     assert(writes.progress === progressWrites + 1 && !scheduled, "sample-boundary");
 
     scheduleProgress();
@@ -660,7 +685,7 @@ export function createReadingStatistics({
   let reading = true;
   let visible = true;
   let focused = true;
-  let bound = false;
+  let cleanup = null;
   let lastTick = Number(now());
   let lastWall = Number(wallNow());
   let lastActivity = lastTick;
@@ -847,27 +872,38 @@ export function createReadingStatistics({
   }
 
   function bind() {
-    if (bound || typeof document === "undefined" || typeof window === "undefined") return;
-    bound = true;
+    if (cleanup) return cleanup;
+    if (typeof document === "undefined" || typeof window === "undefined") return () => {};
+    const controller = new AbortController();
+    const { signal } = controller;
     visible = document.visibilityState === "visible";
     focused = document.hasFocus();
     reading = !document.documentElement.hasAttribute("data-reader-tools");
     lastTick = Number(now());
     lastWall = Number(wallNow());
     lastActivity = lastTick;
-    document.addEventListener("visibilitychange", () =>
-      setState("visible", document.visibilityState === "visible"),
-    );
-    window.addEventListener("focus", () => setState("focused", true));
-    window.addEventListener("blur", () => setState("focused", false));
-    window.addEventListener("pagehide", () => setState("visible", false));
-    new MutationObserver(() =>
+    document.addEventListener("visibilitychange", () => {
+      setState("visible", document.visibilityState === "visible");
+    }, { signal });
+    window.addEventListener("focus", () => setState("focused", true), { signal });
+    window.addEventListener("blur", () => setState("focused", false), { signal });
+    window.addEventListener("pagehide", () => setState("visible", false), { signal });
+    const observer = new MutationObserver(() =>
       setState("reading", !document.documentElement.hasAttribute("data-reader-tools")),
-    ).observe(document.documentElement, { attributeFilter: ["data-reader-tools"] });
+    );
+    observer.observe(document.documentElement, { attributeFilter: ["data-reader-tools"] });
     for (const event of ["keydown", "pointerdown", "wheel"]) {
-      document.addEventListener(event, () => activity(), { capture: true, passive: true });
+      document.addEventListener(event, () => activity(), { signal, capture: true, passive: true });
     }
-    window.setInterval(() => tick(), STATISTICS_HEARTBEAT_MS);
+    const heartbeat = window.setInterval(() => tick(), STATISTICS_HEARTBEAT_MS);
+    cleanup = () => {
+      if (signal.aborted) return;
+      controller.abort();
+      observer.disconnect();
+      window.clearInterval(heartbeat);
+      cleanup = null;
+    };
+    return cleanup;
   }
 
   function benchmark(samples = 20) {

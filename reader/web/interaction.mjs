@@ -56,7 +56,7 @@ function scrollSwipeDirection(startY, endY, atStart, atEnd) {
  *   assert: (condition: boolean, code: string) => void, fail: (code: string) => void}} options
  */
 export function createInteraction({ reader, content, navigation, pagination, onCenter, onTextTap, beginVerticalSwipe, assert, fail }) {
-  const wheel = createWheelDetector();
+  let wheel = createWheelDetector();
   const counts = {
     keyboard: 0,
     wheel: 0,
@@ -72,7 +72,7 @@ export function createInteraction({ reader, content, navigation, pagination, onC
   let cancelledTouch = null;
   let suppressedClick = null;
   let inputSequence = 0;
-  const insideEvents = new WeakSet();
+  let cleanup = null;
 
   function matchingPath(event, selector) {
     return (
@@ -118,11 +118,12 @@ export function createInteraction({ reader, content, navigation, pagination, onC
   }
 
   function run(direction, kind) {
+    const binding = cleanup;
     const sequence = ++inputSequence;
     counts[kind] += 1;
     Promise.resolve(direction < 0 ? navigation.previous() : navigation.next())
       .catch((error) => {
-        if (!document.documentElement.dataset.error) {
+        if (binding === cleanup && !document.documentElement.dataset.error) {
           try {
             fail(error instanceof Error ? error.message : "section-load");
           } catch {
@@ -169,12 +170,17 @@ export function createInteraction({ reader, content, navigation, pagination, onC
     applyOverflow(pointerState);
   }
 
+  function clearPointerTimers(pointerState) {
+    if (pointerState?.holdTimer) clearTimeout(pointerState.holdTimer);
+    if (pointerState?.endTimer) clearTimeout(pointerState.endTimer);
+    if (pointerState?.cancelTimer) clearTimeout(pointerState.cancelTimer);
+  }
+
   function cancelPointer(pointerState = pointer) {
     pointer = null;
-    cancelVerticalSwipe(pointerState);
-    if (pointerState?.holdTimer) clearTimeout(pointerState.holdTimer);
-    if (pointerState?.cancelTimer) clearTimeout(pointerState.cancelTimer);
+    clearPointerTimers(pointerState);
     if (pointerState?.scrollFrame) cancelAnimationFrame(pointerState.scrollFrame);
+    cancelVerticalSwipe(pointerState);
     pagination.cancelSwipe();
   }
 
@@ -358,6 +364,7 @@ export function createInteraction({ reader, content, navigation, pagination, onC
       deltaX: 0,
       scrollFrame: 0,
       cancelTimer: 0,
+      endTimer: 0,
       holdTimer: 0,
       wasCancelled: false,
       touchFallback: false,
@@ -423,8 +430,7 @@ export function createInteraction({ reader, content, navigation, pagination, onC
     protectHold();
     const start = pointer;
     pointer = null;
-    if (start.holdTimer) clearTimeout(start.holdTimer);
-    if (start.cancelTimer) clearTimeout(start.cancelTimer);
+    clearPointerTimers(start);
     if (
       start.owner === "selection" ||
       start.owner === "hold" ||
@@ -555,7 +561,8 @@ export function createInteraction({ reader, content, navigation, pagination, onC
       const path = event.composedPath();
       const clientX = point?.clientX ?? orphan.x + orphan.deltaX;
       const clientY = point?.clientY ?? orphan.y;
-      setTimeout(() => {
+      if (orphan.endTimer) clearTimeout(orphan.endTimer);
+      orphan.endTimer = setTimeout(() => {
         if (pointer !== orphan) return;
         onPointerUp({ pointerId: orphan.id, clientX, clientY, composedPath: () => path });
       }, 0);
@@ -616,12 +623,20 @@ export function createInteraction({ reader, content, navigation, pagination, onC
     cancelledTouch = start;
     suppressCompatibilityClick(event, true);
     start.touchFallback = true;
+    if (start.cancelTimer) clearTimeout(start.cancelTimer);
     start.cancelTimer = setTimeout(() => {
       if (pointer === start && start.touchFallback) cancelPointer(start);
     }, 250);
   }
 
-  function bind() {
+  function bind(allowKeyboard = (_event) => true) {
+    if (cleanup) return cleanup;
+    const controller = new AbortController();
+    const { signal } = controller;
+    const insideEvents = new WeakSet();
+    const keydown = (event) => {
+      if (allowKeyboard(event) && !signal.aborted) onKeydown(event);
+    };
     const inside = (handler) => (event) => {
       insideEvents.add(event);
       handler(event);
@@ -637,27 +652,36 @@ export function createInteraction({ reader, content, navigation, pagination, onC
       }
       if (pointer?.type === "touch") cancelPointer();
     };
-    content.book.addEventListener("keydown", inside(onKeydown));
-    document.addEventListener("selectionchange", protectSelection);
-    document.addEventListener("keydown", outside(onKeydown));
-    content.book.addEventListener("wheel", inside(onWheel), { passive: false });
-    reader.addEventListener("wheel", outside(onWheel), { passive: false });
-    content.book.addEventListener("pointerdown", inside(onPointerDown));
-    reader.addEventListener("pointerdown", outside(onPointerDown));
-    content.book.addEventListener("click", onCompatibilityEventCapture, true);
-    content.book.addEventListener("dblclick", onCompatibilityEventCapture, true);
-    content.book.addEventListener("touchstart", inside(onTouchStart), { passive: true });
-    reader.addEventListener("touchstart", outside(onTouchStart), { passive: true });
-    content.book.addEventListener("touchmove", inside(onTouchMove), { passive: false });
-    reader.addEventListener("touchmove", outside(onTouchMove), { passive: false });
-    content.book.addEventListener("touchend", inside(onTouchEnd), { passive: true });
-    reader.addEventListener("touchend", outside(onTouchEnd), { passive: true });
-    content.book.addEventListener("touchcancel", inside(cancelTouch), { passive: true });
-    reader.addEventListener("touchcancel", outside(cancelTouch), { passive: true });
-    window.addEventListener("pointermove", onPointerMove, { passive: false });
-    content.book.addEventListener("pointerup", inside(onPointerUp));
-    window.addEventListener("pointerup", outside(onPointerUp));
-    window.addEventListener("pointercancel", onPointerCancel);
+    const paired = (type, target, handler, options) => {
+      content.book.addEventListener(type, inside(handler), options);
+      target.addEventListener(type, outside(handler), options);
+    };
+    paired("keydown", document, keydown, { signal });
+    document.addEventListener("selectionchange", protectSelection, { signal });
+    paired("wheel", reader, onWheel, { signal, passive: false });
+    paired("pointerdown", reader, onPointerDown, { signal });
+    content.book.addEventListener("click", onCompatibilityEventCapture, { signal, capture: true });
+    content.book.addEventListener("dblclick", onCompatibilityEventCapture, { signal, capture: true });
+    paired("touchstart", reader, onTouchStart, { signal, passive: true });
+    paired("touchmove", reader, onTouchMove, { signal, passive: false });
+    paired("touchend", reader, onTouchEnd, { signal, passive: true });
+    paired("touchcancel", reader, cancelTouch, { signal, passive: true });
+    window.addEventListener("pointermove", onPointerMove, { signal, passive: false });
+    paired("pointerup", window, onPointerUp, { signal });
+    window.addEventListener("pointercancel", onPointerCancel, { signal });
+
+    cleanup = () => {
+      if (signal.aborted) return;
+      controller.abort();
+      cleanup = null;
+      inputSequence += 1;
+      touch = null;
+      cancelledTouch = null;
+      suppressedClick = null;
+      wheel = createWheelDetector();
+      cancelPointer();
+    };
+    return cleanup;
   }
 
   const testWheel = createWheelDetector();

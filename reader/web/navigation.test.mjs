@@ -24,18 +24,9 @@ test("explicit note targets use the declared URL, including WebView custom schem
         async showOffset(offset) { shownOffset = offset; return true; },
         async show() { assert.fail("Expected an exact offset, not a fallback"); },
       },
-      toc: {},
-      chapterLabel: {},
-      progressChapter: {},
-      progressBook: {},
-      progressPosition: {},
-      progressRange: new EventTarget(),
-      previous: {},
-      next: {},
       onFallback: assert.fail,
       onStable() {},
       assert: assert.ok,
-      fail: assert.fail,
     });
     assert.equal(await navigation.goToHref(`${sections[1].url}#endnote`), true);
     assert.equal(index, 1);
@@ -57,7 +48,6 @@ test("workspace reflow keeps the exact jump until a later page, section, or scro
   let resizeTo = 10;
   let appliedViewport = null;
   let positionBeforeCapture;
-  const progressPosition = {};
   const reflows = [];
   const locator = createLocator({ assert: assert.ok });
   const navigation = createNavigation({
@@ -77,7 +67,7 @@ test("workspace reflow keeps the exact jump until a later page, section, or scro
       async move(delta, onShown) {
         page += delta;
         onShown();
-        positionBeforeCapture = progressPosition.textContent;
+        positionBeforeCapture = navigation.snapshot().progressPosition;
         return true;
       },
       async resizeViewport(offset) {
@@ -91,18 +81,9 @@ test("workspace reflow keeps the exact jump until a later page, section, or scro
     },
     locator,
     canResizeViewport: () => visible,
-    toc: {},
-    chapterLabel: {},
-    progressChapter: {},
-    progressBook: {},
-    progressPosition,
-    progressRange: new EventTarget(),
-    previous: {},
-    next: {},
     onFallback: assert.fail,
     onStable() {},
     assert: assert.ok,
-    fail: assert.fail,
   });
 
   await navigation.goTo(locator.point(book, "one", 43));

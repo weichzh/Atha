@@ -23,17 +23,13 @@ export function buildSearchExcerpt(text, start, end, beforeRadius = 32, afterRad
   return Object.freeze({ before, match, after, text: before + match + after });
 }
 
-export function createSearch({ session, navigation, pagination, locator, controls, assert, emit, onNavigate }) {
+export function createSearch({ session, navigation, locator, parseSafeXhtml, assert, emit }) {
   let active = null;
   let results = [];
   let status = "idle";
   let query = "";
   let truncated = false;
   let lastError = null;
-  let lastJump = null;
-  const field = controls.form.querySelector(".reader-search-field");
-  const submitButton = controls.form.querySelector('button[type="submit"]');
-
   function sectionLabel(description, section, offset = 0, fragments = new Map()) {
     let best = null;
     for (const item of description.toc) {
@@ -122,56 +118,6 @@ export function createSearch({ session, navigation, pagination, locator, control
     return sectionData(source).text;
   }
 
-  function sync() {
-    controls.results.replaceChildren(
-      ...results.map((result) => {
-        const option = document.createElement("option");
-        option.value = result.id;
-        option.textContent = `${result.sectionLabel} · ${result.excerpt}`;
-        return option;
-      }),
-    );
-    controls.go.disabled = results.length === 0;
-    controls.resultList?.replaceChildren(...results.map((result) => {
-      const button = document.createElement("button");
-      button.type = "button";
-      button.dataset.resultId = result.id;
-      const chapter = document.createElement("span");
-      chapter.className = "search-result-chapter";
-      chapter.textContent = result.sectionLabel;
-      const excerpt = document.createElement("span");
-      const { before, match, after } = result.excerptSegments;
-      const mark = document.createElement("mark");
-      mark.className = "search-result-match";
-      mark.textContent = match;
-      excerpt.append(document.createTextNode(before), mark, document.createTextNode(after));
-      button.append(chapter, excerpt);
-      return button;
-    }));
-    const searching = status === "searching";
-    if (field) field.dataset.searching = String(searching);
-    if (searching) {
-      controls.cancel.hidden = false;
-      controls.cancel.disabled = false;
-      if (document.activeElement === submitButton) controls.cancel.focus({ preventScroll: true });
-      // A hidden submit button must remain enabled for implicit Enter submission.
-      if (field && submitButton) submitButton.hidden = true;
-    } else {
-      if (field && submitButton) submitButton.hidden = false;
-      if (document.activeElement === controls.cancel) controls.query?.focus({ preventScroll: true });
-      controls.cancel.hidden = true;
-      controls.cancel.disabled = true;
-    }
-    controls.status.dataset.error = String(status === "error");
-    controls.status.textContent = {
-      idle: "",
-      searching: "正在搜索…",
-      canceled: "已取消",
-      complete: results.length === 0 ? "没有找到匹配内容" : truncated ? `找到 ${results.length} 条，已达上限` : `找到 ${results.length} 条`,
-      error: lastError || "搜索失败",
-    }[status];
-  }
-
   function cancel() {
     if (!active) return false;
     active.abort();
@@ -179,7 +125,6 @@ export function createSearch({ session, navigation, pagination, locator, control
     results = [];
     truncated = false;
     status = "canceled";
-    sync();
     return true;
   }
 
@@ -189,11 +134,9 @@ export function createSearch({ session, navigation, pagination, locator, control
     results = [];
     truncated = false;
     lastError = null;
-    lastJump = null;
     if (!query || query.length > MAX_QUERY_LENGTH || query.includes(HIDDEN_SENTINEL)) {
       status = "error";
       lastError = "请输入 1 至 128 个字符";
-      sync();
       return snapshot();
     }
 
@@ -202,14 +145,15 @@ export function createSearch({ session, navigation, pagination, locator, control
     let sectionsScanned = 0;
     active = controller;
     status = "searching";
-    sync();
     const description = session.describe();
     const pattern = new RegExp(query.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&"), "giu");
     try {
       sections: for (const section of description.sections) {
         const response = await fetch(section.url, { signal: controller.signal });
         if (!response.ok) throw new Error("search-section");
-        const { text, fragments } = sectionData(await response.text());
+        const source = await response.text();
+        if (active !== controller) return Object.freeze({ status: "canceled" });
+        const { text, fragments } = sectionData(source);
         sectionsScanned += 1;
         for (const match of text.matchAll(pattern)) {
           if (controller.signal.aborted) throw new DOMException("aborted", "AbortError");
@@ -221,6 +165,7 @@ export function createSearch({ session, navigation, pagination, locator, control
               id: String(results.length),
               section: section.id,
               sectionLabel: sectionLabel(description, section, start, fragments),
+              matchedText: match[0],
               excerpt: excerptSegments.text,
               excerptSegments,
               locator: locator.serialize(
@@ -243,7 +188,6 @@ export function createSearch({ session, navigation, pagination, locator, control
       if (active !== controller) return Object.freeze({ status: "canceled" });
       active = null;
       status = "complete";
-      sync();
       emit(
         `search|${results.length}|${truncated ? 1 : 0}|${sectionsScanned}|${(performance.now() - started).toFixed(3)}`,
       );
@@ -257,53 +201,9 @@ export function createSearch({ session, navigation, pagination, locator, control
         results = [];
         status = "error";
         lastError = "无法搜索此章节";
-        sync();
       }
       return snapshot();
     }
-  }
-
-  async function go() {
-    const result = results.find((item) => item.id === controls.results.value);
-    if (!result || !(await navigation.goTo(result.locator))) {
-      lastError = "搜索结果位置已失效";
-      status = "error";
-      sync();
-      return false;
-    }
-    const target = locator.parse(session.describe(), result.locator);
-    lastJump = Object.freeze({
-      section: target.start.section,
-      offset: target.start.offset,
-      visible:
-        session.snapshot().currentSection === target.start.section &&
-        pagination.isOffsetVisible(target.start.offset),
-    });
-    if (!lastJump.visible) {
-      lastError = "搜索结果位置已失效";
-      status = "error";
-      sync();
-      return false;
-    }
-    onNavigate();
-    return true;
-  }
-
-  function bind() {
-    controls.form.addEventListener("submit", (event) => {
-      event.preventDefault();
-      void search(controls.query.value);
-    });
-    controls.cancel.addEventListener("click", cancel);
-    controls.go.addEventListener("click", () => void go());
-    controls.results.addEventListener("dblclick", () => void go());
-    controls.resultList?.addEventListener("click", (event) => {
-      const button = event.target.closest("button[data-result-id]");
-      if (!button) return;
-      controls.results.value = button.dataset.resultId;
-      void go();
-    });
-    sync();
   }
 
   async function verify() {
@@ -392,12 +292,11 @@ export function createSearch({ session, navigation, pagination, locator, control
       query,
       truncated,
       lastError,
-      lastJump,
       count: results.length,
       sections: Object.freeze([...new Set(results.map((result) => result.section))]),
       results: Object.freeze(results.map((result) => Object.freeze({ ...result }))),
     });
   }
 
-  return Object.freeze({ bind, cancel, go, search, snapshot, verify });
+  return Object.freeze({ cancel, search, snapshot, verify });
 }

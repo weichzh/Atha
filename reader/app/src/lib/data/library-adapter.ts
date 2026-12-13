@@ -36,6 +36,7 @@ import {
   resetReaderApplicationPreferences,
   rollbackLocalDataRestore,
   shelfRegistration,
+  validateLocalDataState,
   updateBookOrganization as tauriUpdateBookOrganization,
   type BatchRemoveResult,
   type BookOrganization,
@@ -118,13 +119,18 @@ export async function listLibraryShelf(): Promise<LibraryShelf> {
   return { books, grouping: loadDemoGrouping(books) };
 }
 
+function validGroupName(name: string) {
+  return typeof name === "string" && name.length > 0 && name === name.trim() && [...name].length <= 60 &&
+    !/[\u0000-\u001f\u007f-\u009f]/.test(name);
+}
+
 export async function changeLibraryShelfGroups(change: ShelfGroupChange): Promise<ShelfGrouping> {
   if (isTauriRuntime() && libraryAvailable) return tauriChangeShelfGroups(change);
   const books = loadDemoBooks();
   const state = loadDemoGrouping(books);
   const creates = change.kind === "create" || change.kind === "createAndMove";
   const name = creates || change.kind === "rename" ? change.name.trim() : undefined;
-  if (name !== undefined && (!name || [...name].length > 60 || /[\u0000-\u001f\u007f-\u009f]/.test(name) ||
+  if (name !== undefined && (!validGroupName(name) ||
     state.groups.some((group) => group.name === name && (change.kind !== "rename" || group.id !== change.id)))) {
     throw "invalid-shelf-group";
   }
@@ -330,18 +336,23 @@ export async function readLocalStorageUsage(): Promise<StorageUsage> {
   };
 }
 
-export async function exportFullLocalDataBackup(): Promise<{ ok: boolean; label: string }> {
+export async function exportFullLocalDataBackup(): Promise<
+  { ok: true; label: string } | { ok: false; reason: "cancelled"; label: string }
+> {
   const state = captureLocalDataState();
   if (isTauriRuntime() && libraryAvailable) {
     const ok = await tauriBackupLocalData(state);
-    return { ok, label: ok ? "已导出完整 .atha-data 备份" : "已取消备份" };
+    return ok
+      ? { ok, label: "已导出完整 .atha-data 备份" }
+      : { ok, reason: "cancelled", label: "已取消备份" };
   }
+  const books = loadDemoBooks();
   const payload = {
     schema: 1,
     exportedAt: new Date().toISOString(),
     browserState: state,
-    books: loadDemoBooks(),
-    grouping: loadDemoGrouping(loadDemoBooks()),
+    books,
+    grouping: loadDemoGrouping(books),
     dictionaries: loadDemoDictionaries(),
   };
   const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
@@ -398,50 +409,137 @@ export function resumeLibraryLocalDataRestore(): Promise<void> {
   });
 }
 
-export async function restoreFullLocalDataBackup(file: File | null, confirm: (summary: RestoreSummary) => Promise<boolean>): Promise<{ ok: boolean; label: string }> {
+function validDemoBackup({ books, grouping, dictionaries }: {
+  books?: LibraryBook[];
+  grouping?: ShelfGrouping;
+  dictionaries?: LocalDictionary[];
+}): boolean {
+  const strings = (value: unknown) => Array.isArray(value) && value.every(item => typeof item === "string");
+  const count = (value: number) => Number.isSafeInteger(value) && value >= 0;
+  const validItem = (item: LibraryBook | LocalDictionary) => item &&
+    typeof item.id === "string" && /^[a-f0-9]{64}$/.test(item.id) &&
+    typeof item.title === "string" && count(item.importedAt);
+  if (dictionaries !== undefined && (!Array.isArray(dictionaries) ||
+    !dictionaries.every(item => validItem(item) && ["mdict", "kindle-mobi6"].includes(item.format) &&
+      count(item.entryCount) && count(item.resourceCount)) ||
+    new Set(dictionaries.map(item => item.id)).size !== dictionaries.length)) return false;
+  if (books === undefined) return grouping === undefined;
+  if (!Array.isArray(books) || !books.every(book => validItem(book) && strings(book.authors) &&
+    typeof book.hasCover === "boolean" && typeof book.hasCustomCover === "boolean" &&
+    typeof book.prepared === "boolean" && (book.favorite === undefined || typeof book.favorite === "boolean") &&
+    (book.registration === undefined || typeof book.registration === "string") &&
+    [book.series, book.subjects, book.tags].every(items => items === undefined || strings(items)))) return false;
+  const registrations = new Map(books.map(book => [book.id, shelfRegistration(book).registration]));
+  if (registrations.size !== books.length) return false;
+  if (grouping === undefined) return true;
+  if (!grouping || !Array.isArray(grouping.groups) || !Array.isArray(grouping.members)) return false;
+  const { groups, members } = grouping;
+  if (groups.length > 256 || members.length > 20_000 ||
+      !groups.every(group => group && typeof group.id === "string" && /^[a-f0-9]{32}$/.test(group.id) &&
+        validGroupName(group.name))) return false;
+  const ids = new Set(groups.map(group => group.id));
+  return ids.size === groups.length && new Set(groups.map(group => group.name)).size === groups.length &&
+    members.every(member => member && ids.has(member.groupId) && registrations.has(member.id) &&
+      registrations.get(member.id) === member.registration) &&
+    new Set(members.map(member => member.id)).size === members.length;
+}
+
+export type RestoreResult =
+  | { ok: true; label: string }
+  | { ok: false; reason: "cancelled" | "invalid-backup"; label: string }
+  | {
+      ok: false;
+      reason: "write-failed" | "rollback-failed" | "abort-failed" | "finish-failed" | "restore-failed";
+      error: unknown;
+      label: string;
+    };
+
+export async function restoreFullLocalDataBackup(
+  file: File | null,
+  confirm: (summary: RestoreSummary) => Promise<boolean>,
+): Promise<RestoreResult> {
   if (isTauriRuntime() && libraryAvailable) {
-    return serializeLocalDataRestore(async () => {
+    return serializeLocalDataRestore<RestoreResult>(async () => {
       const pending = await prepareLocalDataRestore(captureLocalDataState());
-      if (!pending) return { ok: false, label: "已取消恢复" };
+      const cancelled = { ok: false, reason: "cancelled", label: "已取消恢复" } as const;
+      if (!pending) return cancelled;
       let approved = false;
+      let confirmationFailure: { error: unknown } | undefined;
       try {
         if (!pending.summary) throw new Error("missing-restore-summary");
         approved = await confirm(pending.summary);
-      } finally {
-        if (!approved) await abortLocalDataRestore(pending.token);
+      } catch (error) {
+        confirmationFailure = { error };
       }
-      if (!approved) return { ok: false, label: "已取消恢复" };
+      if (!approved) {
+        try {
+          await abortLocalDataRestore(pending.token);
+        } catch (error) {
+          return { ok: false, reason: "abort-failed", error, label: "取消恢复未完成，请返回书架重试。" };
+        }
+        if (confirmationFailure) throw confirmationFailure.error;
+        return cancelled;
+      }
       try {
         const committed = await commitLocalDataRestore(pending.token);
         replaceLocalDataState(committed.browserState);
-      } catch {
-        await rollBackBrowserRestore(pending.token);
-        return { ok: false, label: "恢复失败，已还原原有资料库" };
+      } catch (error) {
+        try {
+          await rollBackBrowserRestore(pending.token);
+        } catch (rollbackError) {
+          return { ok: false, reason: "rollback-failed", error: rollbackError, label: "还原尚未完成，请返回书架重试。" };
+        }
+        return { ok: false, reason: "write-failed", error, label: "恢复失败，已还原原有资料库" };
       }
       // A lost finish response is not a failed browser write. Leave the
       // matched dataset in place; reopening can replay a pending confirmation.
-      await finishLocalDataRestore(pending.token);
+      try {
+        await finishLocalDataRestore(pending.token);
+      } catch (error) {
+        return { ok: false, reason: "finish-failed", error, label: "恢复尚未确认，请返回书架重试。" };
+      }
       return { ok: true, label: "已从 .atha-data 备份完整恢复" };
     });
   }
+  const text = file ? await file.text() : null;
   const current = captureLocalDataState();
-  if (!file) return { ok: false, label: "请选择备份文件" };
+  if (text === null) return { ok: false, reason: "cancelled", label: "请选择备份文件" };
+  let parsed;
   try {
-    const parsed = JSON.parse(await file.text());
-    if (parsed?.schema !== 1 || !parsed.browserState) {
-      return { ok: false, label: "无效的备份格式" };
+    parsed = JSON.parse(text);
+    if (parsed?.schema !== 1 || !parsed.browserState || !validateLocalDataState(parsed.browserState) ||
+        !validDemoBackup(parsed)) {
+      return { ok: false, reason: "invalid-backup", label: "无效的备份格式" };
     }
+  } catch {
+    return { ok: false, reason: "invalid-backup", label: "备份文件损坏，已保持原数据" };
+  }
+  const previous = new Map<string, string | null>();
+  try {
     replaceLocalDataState(parsed.browserState);
     if (Array.isArray(parsed.books)) {
+      previous.set(DEMO_BOOKS_KEY, localStorage.getItem(DEMO_BOOKS_KEY));
       saveDemoBooks(parsed.books);
-      if (parsed.grouping) window.localStorage.setItem(DEMO_GROUPING_KEY, JSON.stringify(parsed.grouping));
-      else window.localStorage.removeItem(DEMO_GROUPING_KEY);
+      previous.set(DEMO_GROUPING_KEY, localStorage.getItem(DEMO_GROUPING_KEY));
+      if (parsed.grouping) localStorage.setItem(DEMO_GROUPING_KEY, JSON.stringify(parsed.grouping));
+      else localStorage.removeItem(DEMO_GROUPING_KEY);
     }
-    if (Array.isArray(parsed.dictionaries)) saveDemoDictionaries(parsed.dictionaries);
+    if (Array.isArray(parsed.dictionaries)) {
+      previous.set(DEMO_DICT_KEY, localStorage.getItem(DEMO_DICT_KEY));
+      saveDemoDictionaries(parsed.dictionaries);
+    }
     return { ok: true, label: "已从备份恢复本地书房数据" };
-  } catch {
-    replaceLocalDataState(current);
-    return { ok: false, label: "备份文件损坏，已保持原数据" };
+  } catch (error) {
+    try {
+      for (const [key, value] of [...previous].reverse()) {
+        if (value === null) localStorage.removeItem(key);
+        else localStorage.setItem(key, value);
+      }
+      replaceLocalDataState(current);
+    } catch (rollbackError) {
+      return { ok: false, reason: "rollback-failed", error: rollbackError, label: "恢复失败，未能还原全部本地数据。" };
+    }
+    return { ok: false, reason: "write-failed", error, label: "恢复失败，已还原原有资料库" };
   }
 }
 
