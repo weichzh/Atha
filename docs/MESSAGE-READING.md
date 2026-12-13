@@ -24,7 +24,7 @@
 
 ## 查询与恢复
 
-- [MessageStore](../codebase/DATABASE.md) 用 SQLite 保存消息及关系。遗留标注通过迁移凭据原子、幂等导入。搜索和高亮都是投影，不另存一份消息。
+- [MessageStore](DATABASE.md) 用 SQLite 保存消息及关系。遗留标注通过迁移凭据原子、幂等导入。搜索和高亮都是投影，不另存一份消息。
 - 按 Edition 限定书籍，跨书查询包含已离架版本。原文按当前根 Anchor 去重，回复可单独命中正文。查询先过滤再分页。全书定位使用完整位置索引和对应章节的引文，不能截取第一页摘要代替。
 - [原文回跳](READER-CORE.md#locator-与导航)核对目标消息、修订或 Anchor 和实际可见正文。回放快照时只用存档的样式、呈现参数和登记资源，拒绝活动内容、外部 URL 和未登记资源。
 - 恢复删除时核对版本、当前修订及删除时间，先恢复根，再处理单独删除的回复。可见性、搜索索引和未投递删除事件在同一事务中更新。
@@ -33,7 +33,4 @@
 
 - Markdown 保留书名、作者、章节、引文、消息、时间和回复关系。书籍内容按字面转义。消息链接格式为 `atha://message/<64 位十六进制版本 ID>/<32 位十六进制消息 ID>`，按两项身份精确解析。
 - 按 Edition 或单 Conversation 导出的 `.zip` 是自包含交换制品，只覆盖所选业务范围，不包含完整数据库状态，也没有恢复语义；
-- `.atha-backup` 是 schema 1 的完整 MessageStore 恢复制品，只包含 Online Backup API 生成的一致 `Messages.sqlite3`、严格 manifest 和该快照引用的全部且仅有内容寻址资产；
-- 恢复是全量替换，不做 merge。backend 在正式写入前校验 entry 集合与容量、哈希、当前 database schema 精确签名、SQLite / 外键完整性、消息关系、Edition / 修订 / Locator / Snapshot 内容、Outbox、旧迁移凭据、FTS NULL-safe 精确投影和资产引用集合；未完成的数据库 copy 由 SQLite 回滚，完成后立即清理新数据库未引用的旧资产；
-- `MessageStore::validate_backup` 让应用级恢复在触碰正式消息事实前复用同一完整校验；schema 2 `.atha-data` 把一份 `.atha-backup` 作为唯一消息成员，与书架、耐久书源、词典和浏览器状态一起协调发布；
-- 两种备份均未加密，恢复会整套替换。具体范围和中断处理见[消息备份](../decisions/ADR-0006-message-store-backup-restore.md)和[资料库恢复](../decisions/ADR-0010-local-data-lifecycle.md)。
+- [消息备份](DATABASE.md#消息备份)覆盖完整消息库和引用资源。[整库备份](DATA-RECOVERY.md)还覆盖书架、书源、词典和允许备份的浏览器状态。未发送的草稿留在本机。

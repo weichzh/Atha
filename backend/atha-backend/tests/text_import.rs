@@ -129,8 +129,7 @@ fn imports_repository_markdown_as_a_readable_book() {
 #[test]
 fn imports_existing_architecture_markdown_without_a_generated_book_fixture() {
     let root = TestRoot::new();
-    let source =
-        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../docs/architecture/READER-CORE.md");
+    let source = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../docs/READER-CORE.md");
     let library = LocalLibrary::open(root.0.join("library")).expect("open library");
 
     let imported = library
