@@ -15,4 +15,4 @@ proposed / accepted / superseded
 ## 相关文档
 
 - 对应事实所有者：
-- 相关 change、Issue 或 PR（如有）：
+- 相关 Issue 或 PR（如有）：

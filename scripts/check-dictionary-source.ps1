@@ -1,13 +1,8 @@
-# Description: Verify bounded offline dictionaries with private samples and optional real GUI gates.
-
 [CmdletBinding()]
 param(
     [string]$PrivateFixtures,
-    [switch]$VerifyLinuxGui,
     [switch]$VerifyAndroid,
-    [string]$Device,
-    [string]$Application,
-    [string]$CandidateFixtures
+    [string]$Device
 )
 
 $ErrorActionPreference = 'Stop'
@@ -21,23 +16,11 @@ function Invoke-Checked {
     $output
 }
 
-if (($VerifyLinuxGui -or $VerifyAndroid) -and [string]::IsNullOrWhiteSpace($PrivateFixtures)) {
-    throw 'GUI dictionary verification requires PrivateFixtures.'
+if ($VerifyAndroid -and [string]::IsNullOrWhiteSpace($PrivateFixtures)) {
+    throw 'VerifyAndroid requires PrivateFixtures.'
 }
 if ($VerifyAndroid -and [string]::IsNullOrWhiteSpace($Device)) {
     throw 'VerifyAndroid requires an explicit physical Device serial.'
-}
-
-if ($VerifyLinuxGui) {
-    if (-not $IsLinux) { throw 'VerifyLinuxGui requires Linux.' }
-    if ([string]::IsNullOrWhiteSpace($Application)) {
-        throw 'VerifyLinuxGui requires -Application from linux:run --build-only --dictionary-fixtures.'
-    }
-    $arguments = @('dictionary', '--application', $Application, '--private-fixtures', $PrivateFixtures)
-    if ($CandidateFixtures) { $arguments += @('--fixtures', $CandidateFixtures) }
-    & bash (Join-Path $PSScriptRoot 'check-reader-linux.sh') @arguments
-    if ($LASTEXITCODE -ne 0) { throw 'Dictionary Linux GUI gate failed.' }
-    if (-not $VerifyAndroid) { return }
 }
 
 . (Join-Path $PSScriptRoot 'Import-AthaEnvironment.ps1') -RepoRoot $repoRoot

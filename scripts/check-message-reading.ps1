@@ -1,5 +1,3 @@
-# Description: Verify message-reading contracts and the compiled Tauri frontend.
-
 [CmdletBinding()]
 param()
 

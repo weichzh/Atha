@@ -1,11 +1,11 @@
 use std::time::Instant;
 
 use atha_backend::messages::{
-    ConversationView, CreatedMessage, CreatedRevision, CreatedRoot, CreatedSource, EditionInput,
-    LegacyImport, LegacyImportResult, MessageError, MessageRelationships, MessageSearch,
-    MessageSearchHit, ReadingMemoryFilter, ReadingMemoryHit, ReadingMemorySort, ReplyDraft,
-    ReselectDraft, RevisionView, RichTextInput, RootMessageDraft, RootMessageView,
-    SnapshotResourceData, SourceCaptureView,
+    ConversationView, CreatedMessage, CreatedRevision, CreatedRoot, CreatedSource, DeletedMessage,
+    EditionInput, LegacyImport, LegacyImportResult, MessageError, MessageLink,
+    MessageRelationships, MessageSearch, MessageSearchHit, ReadingMemoryFilter, ReadingMemoryHit,
+    ReadingMemorySort, ReadingReview, ReplyDraft, ReselectDraft, RevisionView, RichTextInput,
+    RootIndexEntry, RootMessageDraft, RootMessageView, SnapshotResourceData, SourceCaptureView,
 };
 use tauri::{AppHandle, State, WebviewWindow};
 use tauri_plugin_dialog::DialogExt;
@@ -23,16 +23,20 @@ pub(crate) async fn reading_memory_search(
     filter: Option<ReadingMemoryFilter>,
     sort: Option<ReadingMemorySort>,
     edition_id: Option<String>,
+    offset: Option<u32>,
+    review: Option<ReadingReview>,
 ) -> Result<Vec<ReadingMemoryHit>, String> {
     require_library_window(&window)?;
     let _operation = begin_local_data_operation(&runtime)?;
     runtime
         .messages
-        .reading_memory_search_scoped(
+        .reading_review_page(
             &query,
             filter.unwrap_or_default(),
             sort.unwrap_or_default(),
             edition_id.as_deref(),
+            offset.unwrap_or_default(),
+            review,
         )
         .map_err(message_error("reading-memory-search"))
 }
@@ -67,18 +71,81 @@ pub(crate) async fn reading_memory_snapshot_resource(
 }
 
 #[tauri::command]
+pub(crate) async fn message_root_index(
+    window: WebviewWindow,
+    runtime: State<'_, ReaderRuntime>,
+    edition_id: String,
+    section: Option<String>,
+) -> Result<Vec<RootIndexEntry>, String> {
+    require_reader_window(&window)?;
+    let _operation = begin_local_data_operation(&runtime)?;
+    runtime
+        .messages
+        .root_index(&edition_id, section.as_deref())
+        .map_err(message_error("root-index"))
+}
+
+#[tauri::command]
+pub(crate) async fn message_conversation_id(
+    window: WebviewWindow,
+    runtime: State<'_, ReaderRuntime>,
+    edition_id: String,
+    message_id: String,
+) -> Result<String, String> {
+    require_reader_window(&window)?;
+    let _operation = begin_local_data_operation(&runtime)?;
+    runtime
+        .messages
+        .message_conversation_id(&edition_id, &message_id)
+        .map_err(message_error("conversation-id"))
+}
+
+#[tauri::command]
+pub(crate) async fn message_trash(
+    window: WebviewWindow,
+    runtime: State<'_, ReaderRuntime>,
+    edition_id: String,
+) -> Result<Vec<DeletedMessage>, String> {
+    require_reader_window(&window)?;
+    let _operation = begin_local_data_operation(&runtime)?;
+    runtime
+        .messages
+        .trash(&edition_id)
+        .map_err(message_error("trash"))
+}
+
+#[tauri::command]
+pub(crate) async fn message_restore_deleted(
+    window: WebviewWindow,
+    runtime: State<'_, ReaderRuntime>,
+    edition_id: String,
+    item: DeletedMessage,
+) -> Result<(), String> {
+    require_reader_window(&window)?;
+    let _operation = begin_local_data_operation(&runtime)?;
+    runtime
+        .messages
+        .restore_deleted(&edition_id, &item)
+        .map_err(message_error("restore-deleted"))
+}
+
+#[tauri::command]
 pub(crate) async fn message_roots(
     window: WebviewWindow,
     runtime: State<'_, ReaderRuntime>,
     edition_id: String,
     section: Option<String>,
+    offset: Option<u32>,
 ) -> Result<Vec<RootMessageView>, String> {
     require_reader_window(&window)?;
     let _operation = begin_local_data_operation(&runtime)?;
-    runtime
-        .messages
-        .roots(&edition_id, section.as_deref())
-        .map_err(message_error("roots"))
+    match offset {
+        Some(start) => runtime
+            .messages
+            .roots_page(&edition_id, section.as_deref(), start),
+        None => runtime.messages.roots(&edition_id, section.as_deref()),
+    }
+    .map_err(message_error("roots"))
 }
 
 #[tauri::command]
@@ -208,15 +275,34 @@ pub(crate) async fn message_search(
     runtime: State<'_, ReaderRuntime>,
     search: MessageSearch,
     match_targets: Option<bool>,
+    offset: Option<u32>,
 ) -> Result<Vec<MessageSearchHit>, String> {
     require_reader_window(&window)?;
     let _operation = begin_local_data_operation(&runtime)?;
     if match_targets == Some(true) {
-        runtime.messages.search_note_targets(search)
+        runtime
+            .messages
+            .search_note_targets_page(search, offset.unwrap_or_default())
     } else {
         runtime.messages.search(search)
     }
     .map_err(message_error("search"))
+}
+
+#[tauri::command]
+pub(crate) async fn message_links(
+    window: WebviewWindow,
+    runtime: State<'_, ReaderRuntime>,
+    edition_id: String,
+    message_id: String,
+    offset: u32,
+) -> Result<Vec<MessageLink>, String> {
+    require_reader_window(&window)?;
+    let _operation = begin_local_data_operation(&runtime)?;
+    runtime
+        .messages
+        .message_links(&edition_id, &message_id, offset)
+        .map_err(message_error("links"))
 }
 
 #[tauri::command]
@@ -318,6 +404,49 @@ pub(crate) async fn message_import_legacy(
         .messages
         .import_legacy_annotations(input)
         .map_err(message_error("import-legacy"))
+}
+
+#[tauri::command]
+pub(crate) async fn message_save_markdown(
+    app: AppHandle,
+    window: WebviewWindow,
+    markdown: String,
+) -> Result<bool, String> {
+    use std::io::Write;
+    require_reader_window(&window)?;
+    let Some(selected) = app
+        .dialog()
+        .file()
+        .add_filter("Markdown", &["md"])
+        .set_file_name("Atha-笔记.md")
+        .blocking_save_file()
+    else {
+        return Ok(false);
+    };
+    tauri::async_runtime::spawn_blocking(move || -> std::io::Result<()> {
+        let output = PickerOutput::new(&app, selected, "md")?;
+        if output
+            .path()
+            .extension()
+            .is_none_or(|ext| !ext.eq_ignore_ascii_case("md"))
+        {
+            return Err(std::io::ErrorKind::InvalidInput.into());
+        }
+        let mut file = std::fs::File::create_new(output.path())?;
+        let write = file
+            .write_all(markdown.as_bytes())
+            .and_then(|()| file.sync_all());
+        drop(file);
+        if let Err(error) = write {
+            let _ = std::fs::remove_file(output.path());
+            return Err(error);
+        }
+        output.commit()
+    })
+    .await
+    .map_err(|_| "message-export".to_owned())?
+    .map_err(|_| "message-export".to_owned())?;
+    Ok(true)
 }
 
 #[tauri::command]

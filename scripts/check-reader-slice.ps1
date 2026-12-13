@@ -5,8 +5,6 @@ param(
     [string]$BookRoot,
     [string]$Entry = 'EPUB/text/ch012.xhtml',
     [string]$Manifest,
-    [string]$HostPackage = 'atha-reader-host',
-    [string]$HostPath,
     [switch]$BenchmarkOnly,
     [switch]$VerifyImportOnly,
     [ValidateSet('default', 'formula-heavy')]
@@ -57,10 +55,7 @@ else {
 . (Join-Path $PSScriptRoot 'Import-AthaEnvironment.ps1') -RepoRoot $repoRoot
 $cargoPath = $env:ATHA_CARGO
 $manifestPath = Join-Path $repoRoot 'Cargo.toml'
-if ([string]::IsNullOrWhiteSpace($HostPath)) {
-    $HostPath = 'target/debug/atha-reader-host.exe'
-}
-$hostPath = [IO.Path]::GetFullPath((Join-Path $repoRoot $HostPath))
+$hostPath = Join-Path $repoRoot 'target/debug/atha-reader-host.exe'
 $runId = '{0}-{1}' -f [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds(), $PID
 $benchmarkRoot = Join-Path $repoRoot 'artifacts/local/benchmarks'
 $p95Limits = @{
@@ -131,14 +126,14 @@ try {
         & $cargoPath fmt --manifest-path $manifestPath --all --check
         if ($LASTEXITCODE -ne 0) { throw 'Reader formatting check failed.' }
 
-        & $cargoPath clippy --manifest-path $manifestPath --package $HostPackage --lib --locked -- -D warnings
+        & $cargoPath clippy --manifest-path $manifestPath --package atha-reader-host --lib --locked -- -D warnings
         if ($LASTEXITCODE -ne 0) { throw 'Reader clippy check failed.' }
 
-        & $cargoPath test --manifest-path $manifestPath --package $HostPackage --lib --locked
+        & $cargoPath test --manifest-path $manifestPath --package atha-reader-host --lib --locked
         if ($LASTEXITCODE -ne 0) { throw 'Reader Rust tests failed.' }
     }
 
-    & $cargoPath build --manifest-path $manifestPath --package $HostPackage --locked
+    & $cargoPath build --manifest-path $manifestPath --package atha-reader-host --locked
     if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $hostPath -PathType Leaf)) {
         throw 'Reader host build failed.'
     }

@@ -10,14 +10,14 @@ accepted
 
 ## 背景
 
-书籍内置封面可能缺失、不合适或在首次准备前暂不可用。封面是书架元数据而不是书内正文，不能由 Svelte 直接持有路径或绕过不可信图片边界，也不能只存在 WebView 缓存而被完整资料备份遗漏。
+书籍内置封面可能缺失、不合适或在首次准备前暂不可用。自定义封面属于书架元数据。后端负责路径和图片校验，整库备份须包含原文件。
 
 ## 决定
 
 1. `LocalLibrary` 在既有 `Library/` 内保存按完整书籍身份命名的自定义封面，只接受 JPEG、PNG 或 WebP，并复用 16 MiB、8192 单边和 20000000 像素边界。
 2. 自定义封面优先于 importer 发布的内置封面；恢复操作只移除自定义版本并回退内置封面，不改书源或导入缓存。
 3. 列表 DTO 只增加 `hasCustomCover`，资源仍由 `atha-cover` 协议返回；Tauri picker 不把路径、图片字节或书籍身份写入日志。
-4. 自定义封面随书架记录进入 schema 1 `.atha-data`；旧备份仍可恢复，新备份只能由理解该严格 entry 的版本恢复。移出书架或删除本地数据均清理该封面。
+4. 自定义封面随书架记录进入 [.atha-data](ADR-0010-local-data-lifecycle.md)；旧备份仍可恢复，新备份只能由理解该严格 entry 的版本恢复。移出书架或删除本地数据均清理该封面。
 
 ## 后果
 
@@ -30,5 +30,4 @@ accepted
 - `backend/atha-backend/src/reader/library.rs`；
 - `backend/atha-backend/src/local_data.rs`；
 - `backend/atha-backend/tests/local_data.rs`；
-- `reader/app/src-tauri/src/lib.rs`；
-- `reader/app/src/components/LibraryView.svelte`。
+- `reader/app/src-tauri/src/lib.rs`。

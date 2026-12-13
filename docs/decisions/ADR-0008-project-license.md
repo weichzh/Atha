@@ -14,13 +14,13 @@ Atha 即将进入 Android 分发、多格式解析、词典和 CSS 社区阶段�
 
 ## 驱动因素与场景
 
-`A-LIC-01` 的刺激源、刺激、环境、制品、响应与度量记录在活动 change；最高优先目标是所有第一方许可投影唯一一致，同时不把项目许可误当作第三方内容授权。Android 分发、依赖接入和 CSS 社区贡献规则都消费这一决定。
+最高优先目标是所有第一方许可投影唯一一致，同时不把项目许可误当作第三方内容授权。Android 分发、依赖接入和 CSS 社区贡献规则都消费这一决定。
 
 ## 决策
 
 1. Atha 第一方代码采用 GNU Affero General Public License v3.0 or later，精确 SPDX 表达式为 `AGPL-3.0-or-later`。
 2. 仓库根 `LICENSE` 保存未经修改的 GNU AGPL v3 官方英文全文；不维护内容重复的 `COPYING`。
-3. Cargo workspace、独立 P0 crate 与 npm package 显式声明同一 SPDX。README 面向用户说明，`CONTEXT.md` 拥有长期法律 / 分发约束。
+3. Cargo workspace、独立 P0 crate 与 npm package 显式声明同一 SPDX。许可文本见根目录 `LICENSE`。
 4. 第三方代码、生成物、字体、书籍、词典、fixture 和用户内容保留各自许可或权利状态；根许可证不重新许可这些对象。仓库已复制第三方资产的版权与许可文本集中保存在 `THIRD_PARTY_NOTICES.md`。
 5. 引入依赖时核对精确 `-only` / `-or-later`、与实际链接和分发方式的兼容性，并履行版权、修改说明、源码、NOTICE 或重新链接义务。仅仅“也是 GPL / AGPL”不构成批准。
 
@@ -46,7 +46,7 @@ Atha 即将进入 Android 分发、多格式解析、词典和 CSS 社区阶段�
 
 ## 风险与缓解
 
-- `mdict-rs` 为 `AGPL-3.0-only OR 商业许可`：`-only` 与项目整体的 `-or-later` 表达需要专门兼容性判断，未解决前不进入产品。
+- `mdict-rs` 为 `AGPL-3.0-only OR 商业许可`：`-only` 与项目整体的 `-or-later` 表达需要专门兼容性判断，分发前须复核。
 - `libmobi` 的 LGPL-3.0-or-later 义务不会被 AGPL 吸收：Android 静态链接前必须设计可重新链接材料或采用可合规的链接 / 替代方案。
 - 第三方资产可能缺少再分发权：书籍、词典、字体和 fixture 默认只允许本机 opt-in 测试，除非逐文件证明来源与授权。
 - 未来改为双许可或其他许可证可能受既有贡献与已分发版本约束：任何变化都需要新的批准、法律审查与取代 ADR，不能只改一个 manifest 字段。
@@ -64,9 +64,8 @@ Atha 即将进入 Android 分发、多格式解析、词典和 CSS 社区阶段�
 - 根许可：`LICENSE`；
 - 已复制第三方资产：`THIRD_PARTY_NOTICES.md`；
 - package 元数据：根 / member Cargo manifest、P0 manifest 与 `reader/app/package.json`；
-- 稳定事实：`README.md`、`CONTEXT.md`；
-- 依赖规则：`docs/architecture/DESIGN-GUIDE.md`；
-- 历史证据与 review：Git 历史和 `project-workflow` 关闭收据。
+- 许可说明：[README](../../README.md#许可证)；
+- 依赖规则：[DESIGN-GUIDE](../architecture/DESIGN-GUIDE.md)。
 
 ## 相关资料
 

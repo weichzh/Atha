@@ -41,7 +41,6 @@ function validateBook(value: unknown): ReaderBookPreferences {
   const pageMargin = v.pageMargin ?? "standard";
   const paragraphIndent = v.paragraphIndent === "book" ? "none" : (v.paragraphIndent ?? "none");
   const paragraphSpacing = v.paragraphSpacing ?? "book";
-  const rawModules = Array.isArray(v.styleModules) ? v.styleModules : [];
   if (
     typeof sourceStyles !== "boolean" ||
     typeof userStylesEnabled !== "boolean" ||
@@ -52,7 +51,9 @@ function validateBook(value: unknown): ReaderBookPreferences {
   ) {
     throw new Error("invalid-book-preferences");
   }
-  const modules = [...stylePackageCodec.validateModules(rawModules, true)] as StyleModule[];
+  const modules = Object.hasOwn(v, "userStylesheet")
+    ? stylePackageCodec.migrateStylesheet(v.userStylesheet)
+    : stylePackageCodec.validateModules(v.styleModules ?? [], true);
   return {
     sourceStyles,
     userStylesEnabled,
@@ -154,6 +155,7 @@ export function createReaderPreferences({
       );
       reader.dataset.readingMode = nextBook.readingMode;
       reader.dataset.theme = theme;
+      reader.dataset.themePalette = nextPalette;
       host.dataset.theme = theme;
       for (const element of [host, content.book]) {
         element.dataset.fontFamily = nextApplication.fontFamily;

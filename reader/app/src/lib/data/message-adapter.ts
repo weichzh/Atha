@@ -13,6 +13,8 @@ import {
   type ReadingMemoryFilter,
   type ReadingMemoryHit,
   type ReadingMemorySort,
+  type ReadingReview,
+  type MessageLink,
   type ReplyDraft,
   type ReselectDraft,
   type RevisionView,
@@ -22,6 +24,7 @@ import {
   type SourceCaptureView,
 } from "../../messages.ts";
 import { buildDemoMessageSeed, type DemoMessageStoreSeed } from "./demo-seed.ts";
+import { indexConversations } from "../engine/reader-annotations.ts";
 import { isTauriRuntime } from "./runtime.ts";
 
 const DEMO_MSG_KEY = "atha.demo.messages.v1";
@@ -100,13 +103,47 @@ const demoMessageClient: MessageClient = {
     );
   },
 
-  async roots(editionId: string, section: string | null = null): Promise<RootMessageView[]> {
+  async roots(editionId: string, section: string | null = null, offset?: number): Promise<RootMessageView[]> {
     const store = loadStore();
     return store.conversations
       .filter((conv) => conv.editionId === editionId)
       .map((conv) => toRootView(store, conv))
       .filter((root): root is RootMessageView => Boolean(root))
-      .filter((root) => !section || root.source.section === section);
+      .filter((root) => !section || root.source.section === section)
+      .sort((a, b) => b.updatedAt - a.updatedAt || a.messageId.localeCompare(b.messageId))
+      .slice(offset ?? 0, offset === undefined ? 1000 : offset + 100);
+  },
+
+  async rootIndex(editionId, section) {
+    return indexConversations(loadStore().conversations, editionId)
+      .filter(item => !section || item.section === section);
+  },
+
+  async conversationId(editionId, messageId) {
+    const found = findMessage(loadStore(), messageId);
+    if (!found || found.conv.editionId !== editionId || found.msg.deleted || found.conv.messages[0].deleted)
+      throw new Error("conversation-missing");
+    return found.conv.id;
+  },
+
+  async trash(editionId) {
+    return loadStore().conversations.filter(c => c.editionId === editionId).flatMap(c =>
+      c.messages.filter(m => m.deleted && (m === c.messages[0] || !c.messages[0].deleted)).map(m => ({
+        id: m.id, revisionId: m.revisionId, deletedAt: m.updatedAt, root: m === c.messages[0],
+        preview: (m.text || m.source?.selectedText || "").slice(0, 100),
+      }))).sort((a,b) => b.deletedAt - a.deletedAt);
+  },
+
+  async restoreDeleted(editionId, item) {
+    const store = loadStore();
+    const found = findMessage(store, item.id);
+    if (!found || found.conv.editionId !== editionId || !found.msg.deleted ||
+      found.msg.revisionId !== item.revisionId || found.msg.updatedAt !== item.deletedAt ||
+      (found.conv.messages[0].deleted && found.msg !== found.conv.messages[0])) throw new Error("revision-conflict");
+    found.msg.deleted = false;
+    found.msg.kind = found.msg.text ? "text" : "source-only";
+    found.msg.updatedAt = Date.now();
+    saveStore(store);
   },
 
   async conversation(conversationId: string): Promise<ConversationView> {
@@ -224,7 +261,7 @@ const demoMessageClient: MessageClient = {
     const kind = clean ? "text" : "source-only";
     const revisionId = randomHex32();
     const now = Date.now();
-    const contentJson = richText ? JSON.stringify(richText.document) : found.msg.contentJson;
+    const contentJson = richText ? JSON.stringify(richText.document) : JSON.stringify({ text: clean });
     found.msg.revisionId = revisionId;
     found.msg.kind = kind;
     found.msg.text = clean;
@@ -287,7 +324,7 @@ const demoMessageClient: MessageClient = {
     saveStore(store);
   },
 
-  async search(editionId: string, text: string, section: string | null = null, matchTargets?: true): Promise<MessageSearchHit[]> {
+  async search(editionId: string, text: string, section: string | null = null, matchTargets?: true, offset = 0): Promise<MessageSearchHit[]> {
     const store = loadStore();
     const q = text.trim().toLocaleLowerCase();
     if (!q) return [];
@@ -328,7 +365,25 @@ const demoMessageClient: MessageClient = {
       b.target!.updatedAt - a.target!.updatedAt ||
       a.messageId.localeCompare(b.messageId) ||
       a.target!.kind.localeCompare(b.target!.kind)
-    ).slice(0, 200);
+    ).slice(offset, offset + 200);
+  },
+
+  async links(editionId, messageId, offset) {
+    const store = loadStore();
+    const origin = findMessage(store, messageId);
+    if (!origin || origin.conv.editionId !== editionId || origin.msg.deleted || origin.conv.messages[0].deleted) return [];
+    const links: MessageLink[] = [];
+    for (const conv of store.conversations) {
+      if (conv.editionId !== editionId || conv.messages[0].deleted) continue;
+      for (const msg of conv.messages) {
+        if (msg.deleted) continue;
+        const incoming = msg.replyToMessageId === messageId || msg.referenceIds.includes(messageId);
+        if (!incoming && origin.msg.replyToMessageId !== msg.id && !origin.msg.referenceIds.includes(msg.id)) continue;
+        links.push({ id: msg.id, incoming, reply: incoming ? msg.replyToMessageId === messageId : origin.msg.replyToMessageId === msg.id,
+          preview: (msg.text || msg.source?.selectedText || "").slice(0, 120), updatedAt: msg.updatedAt });
+      }
+    }
+    return links.sort((a,b) => Number(a.incoming) - Number(b.incoming) || b.updatedAt - a.updatedAt || a.id.localeCompare(b.id)).slice(offset, offset + 100);
   },
 
   async relationships(messageId: string) {
@@ -465,7 +520,7 @@ const demoMessageClient: MessageClient = {
 };
 
 const demoReadingMemoryClient: ReadingMemoryClient = {
-  async search(query: string, filter?: ReadingMemoryFilter, sort?: ReadingMemorySort, editionId?: string): Promise<ReadingMemoryHit[]> {
+  async search(query: string, filter?: ReadingMemoryFilter, sort?: ReadingMemorySort, editionId?: string, offset = 0, review?: ReadingReview): Promise<ReadingMemoryHit[]> {
     const store = loadStore();
     const recentQuery = isReadingMemoryRecentQuery(query);
     const sourceProjection = filter === "source";
@@ -475,6 +530,8 @@ const demoReadingMemoryClient: ReadingMemoryClient = {
     const hits: ReadingMemoryHit[] = [];
     for (const conv of store.conversations) {
       if (editionId !== undefined && conv.editionId !== editionId) continue;
+      if (review?.kind === "related" && conv.editionId === review.exclude) continue;
+      if (review?.kind === "message" && conv.editionId !== review.edition) continue;
       const root = conv.messages[0];
       if (!root || root.deleted || !root.source) continue;
       const edition = store.editions[conv.editionId] ?? {
@@ -484,6 +541,10 @@ const demoReadingMemoryClient: ReadingMemoryClient = {
       };
       for (const msg of sourceProjection ? [root] : conv.messages) {
         if (msg.deleted) continue;
+        if (review?.kind === "message" && msg.id !== review.id) continue;
+        if (review?.kind === "anniversary" && (msg.createdAt < review.start || msg.createdAt >= review.end)) continue;
+        if (review?.kind === "unanswered" && (!/[?？]/u.test(msg.text) || conv.messages.some(m => !m.deleted && m.replyToMessageId === msg.id))) continue;
+        if (review?.kind === "revisited" && msg === root && (store.revisions[msg.id]?.length ?? 0) < 2) continue;
         if (filter === "annotation" && (msg.id !== root.id || msg.kind !== "source-only")) continue;
         if (filter === "conversation" && msg.kind !== "text") continue;
         const haystack = (sourceProjection
@@ -491,6 +552,8 @@ const demoReadingMemoryClient: ReadingMemoryClient = {
           : `${edition.title}\n${edition.authors.join(" ")}\n${root.source.selectedText}\n${msg.text}`).toLocaleLowerCase();
         if (recentQuery || (q.length > 0 && haystack.includes(q))) {
           hits.push({
+            createdAt: msg.createdAt,
+            revisedAt: store.revisions[msg.id]?.find(r => r.id === msg.revisionId)?.createdAt ?? msg.createdAt,
             messageId: msg.id,
             rootMessageId: root.id,
             conversationId: conv.id,
@@ -506,11 +569,19 @@ const demoReadingMemoryClient: ReadingMemoryClient = {
         }
       }
     }
+    const seen = new Set<string>();
     return hits.sort((a, b) => {
-      const byTime = b.updatedAt - a.updatedAt;
+      const byTime = review?.kind === "timeline" ? a.createdAt - b.createdAt :
+        review?.kind === "anniversary" ? b.createdAt - a.createdAt :
+        review?.kind === "revisited" ? b.revisedAt - a.revisedAt : b.updatedAt - a.updatedAt;
       if (byTime || (!sourceProjection && !recentQuery && sort !== "recent") || a.messageId === b.messageId) return byTime;
       return a.messageId < b.messageId ? -1 : 1;
-    }).slice(0, 200);
+    }).filter(hit => {
+      if (review?.kind !== "revisited") return true;
+      if (seen.has(hit.conversationId)) return false;
+      seen.add(hit.conversationId);
+      return true;
+    }).slice(offset, offset + 200);
   },
 
   async sourceCaptures(rootMessageId: string): Promise<SourceCaptureView[]> {

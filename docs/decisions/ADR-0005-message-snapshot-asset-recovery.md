@@ -58,14 +58,13 @@ Rust 标准库文档确认 `create_new` 是避免 TOCTOU 的原子独占创建�
 - 误删用户文件：只删除 Atha 临时前缀或 64 位小写哈希且未被数据库引用的文件 / symlink；未知名称和目录保留。
 - 链接越过数据根：清理前拒绝作为 symlink / junction / reparse point 的 `Assets` 根；资源读取和导出也拒绝 symlink，即使目标字节匹配。
 - 已引用损坏被误当孤儿：引用集合优先于文件内容；已引用项不清理，由读取和 `health` 明确报损坏。
-- 断电后 rename 目录项耐久性：写入前执行 `sync_all`，但不把本轮本地验证提升为硬件保证；完整备份 / 恢复仍是独立 P0 场景。
+- 断电后 rename 目录项耐久性：发布前同步文件，Unix 在提交引用前还要同步资产目录；完整恢复见[消息备份](ADR-0006-message-store-backup-restore.md)。
 
 ## 实施与检查位置
 
 - 实施：`backend/atha-backend/src/messages/store.rs`、`backend/atha-backend/src/messages/write.rs`、`backend/atha-backend/src/messages/query.rs`、`backend/atha-backend/src/messages/export.rs`；
 - 失败注入：`backend/atha-backend/tests/message_reading.rs`；
-- 事实：`docs/codebase/DATABASE.md`、`docs/architecture/MESSAGE-READING.md`、`docs/architecture/OVERVIEW.md`；
-- 正式检查：`scripts/check-message-reading.ps1` 与 required `docs` gate。
+- 事实：[DATABASE](../codebase/DATABASE.md)、[MESSAGE-READING](../architecture/MESSAGE-READING.md)、[OVERVIEW](../architecture/OVERVIEW.md)。
 
 ## 回滚与替代
 
@@ -84,8 +83,8 @@ Rust 标准库文档确认 `create_new` 是避免 TOCTOU 的原子独占创建�
 
 ## 相关文档
 
-- 系统架构：`docs/architecture/OVERVIEW.md`
-- 消息架构：`docs/architecture/MESSAGE-READING.md`
-- 数据库事实：`docs/codebase/DATABASE.md`
+- 系统架构：[OVERVIEW](../architecture/OVERVIEW.md)
+- 消息架构：[MESSAGE-READING](../architecture/MESSAGE-READING.md)
+- 数据库事实：[DATABASE](../codebase/DATABASE.md)
 - SQLite 官方恢复说明：<https://sqlite.org/howtocorrupt.html>
 - Rust 标准文件接口：<https://doc.rust-lang.org/std/fs/>

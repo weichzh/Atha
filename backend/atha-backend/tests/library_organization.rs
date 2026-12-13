@@ -700,3 +700,52 @@ impl Drop for TestRoot {
         let _ = fs::remove_dir_all(&self.0);
     }
 }
+
+#[test]
+#[ignore]
+fn measure_large_shelf_and_batch_favorites() {
+    use atha_backend::reader::library::ShelfRegistration;
+    use std::time::Instant;
+    let root = TestRoot::new();
+    let library = LocalLibrary::open(&root.0).unwrap();
+    let path = root.0.join("book.txt");
+    let mut targets = Vec::new();
+    for n in 1..=5000 {
+        fs::write(&path, format!("第 {n} 本书\n\n合成书库")).unwrap();
+        let book = library.stage_with_title_hint(&path, None).unwrap();
+        if n <= 100 {
+            targets.push(ShelfRegistration {
+                id: book.id,
+                registration: book.registration,
+            });
+        }
+        if n == 1000 || n == 5000 {
+            let start = Instant::now();
+            assert_eq!(library.list().unwrap().len(), n);
+            eprintln!("{n} books {:?}", start.elapsed());
+        }
+    }
+    let start = Instant::now();
+    assert_eq!(library.set_favorites(&targets, true).unwrap(), 100);
+    assert_eq!(
+        library
+            .list()
+            .unwrap()
+            .iter()
+            .filter(|book| book.favorite)
+            .count(),
+        100
+    );
+    eprintln!("100 favorites + refresh {:?}", start.elapsed());
+    targets[7].registration.push('x');
+    assert_eq!(library.set_favorites(&targets, false).unwrap(), 7);
+    assert_eq!(
+        library
+            .list()
+            .unwrap()
+            .iter()
+            .filter(|book| book.favorite)
+            .count(),
+        93
+    );
+}

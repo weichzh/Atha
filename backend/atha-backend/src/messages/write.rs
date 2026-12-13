@@ -450,6 +450,34 @@ impl MessageStore {
         transaction.commit().map_err(|_| MessageError::Database)
     }
 
+    pub fn restore_deleted(
+        &self,
+        edition_id: &str,
+        item: &DeletedMessage,
+    ) -> Result<(), MessageError> {
+        let edition = decode_hex::<32>(edition_id)?;
+        let id = decode_hex::<16>(&item.id)?;
+        let revision = decode_hex::<16>(&item.revision_id)?;
+        let mut connection = self.connect()?;
+        let tx = connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(|_| MessageError::Database)?;
+        let now = now_millis()?;
+        let changed = tx.execute(
+            "UPDATE message SET deleted_at_ms = NULL, updated_at_ms = max(updated_at_ms, deleted_at_ms, ?4)
+             WHERE id = ?1 AND current_revision_id = ?2 AND deleted_at_ms = ?3
+               AND conversation_id IN (SELECT c.id FROM conversation c JOIN message root ON root.id = c.root_message_id
+                 WHERE c.edition_id = ?5 AND (root.id = ?1 OR root.deleted_at_ms IS NULL))",
+             params![id,revision,item.deleted_at,now,edition]).map_err(|_| MessageError::Database)?;
+        if changed != 1 {
+            return Err(MessageError::RevisionConflict);
+        }
+        tx.execute("UPDATE conversation SET updated_at_ms = max(updated_at_ms, ?2) WHERE id = (SELECT conversation_id FROM message WHERE id = ?1)", params![id,now]).map_err(|_| MessageError::Database)?;
+        tx.execute("DELETE FROM outbox_event WHERE aggregate_type = 'message' AND aggregate_id = ?1 AND event_type = 'message-deleted'", params![id]).map_err(|_| MessageError::Database)?;
+        refresh_search(&tx, &id)?;
+        tx.commit().map_err(|_| MessageError::Database)
+    }
+
     pub fn delete(&self, message_id: &str, expected_revision_id: &str) -> Result<(), MessageError> {
         let message = decode_hex::<16>(message_id)?;
         let expected = decode_hex::<16>(expected_revision_id)?;

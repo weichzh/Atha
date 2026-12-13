@@ -5,9 +5,7 @@ param(
     [ValidateSet('Sample', 'Search', 'Memory', 'Recovery', 'Performance')]
     [string]$Scenario,
     [string]$SampleId,
-    [string]$LargeEpub = 'fixtures/local/数学及其历史 (2026).epub',
-    [ValidateRange(1024, 65530)]
-    [int]$BasePort = 21200
+    [string]$LargeEpub = 'fixtures/local/数学及其历史 (2026).epub'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -22,9 +20,6 @@ if ($Scenario -eq 'Sample') {
 }
 elseif ($PSBoundParameters.ContainsKey('SampleId')) {
     throw '-SampleId is only valid with Sample.'
-}
-if ($Scenario -notin @('Sample', 'Search') -and $PSBoundParameters.ContainsKey('BasePort')) {
-    throw '-BasePort is only valid with Sample or Search.'
 }
 if ($Scenario -ne 'Sample' -and [string]::IsNullOrWhiteSpace($LargeEpub)) {
     throw "$Scenario requires a large EPUB path."
@@ -43,21 +38,6 @@ function Invoke-Checked {
 
     if ($Quiet) { & $FilePath @Arguments | Out-Null } else { & $FilePath @Arguments }
     if ($LASTEXITCODE -ne 0) { throw "$FilePath failed with exit code $LASTEXITCODE." }
-}
-
-function Invoke-AgentBrowser {
-    param([string[]]$Arguments)
-
-    & agent-browser @Arguments
-    if ($LASTEXITCODE -ne 0) { throw "agent-browser failed with exit code $LASTEXITCODE." }
-}
-
-function Get-AgentBrowserScriptValue {
-    param([string]$Session, [string]$Script)
-
-    $output = @($Script | & agent-browser --session $Session eval --stdin)
-    if ($LASTEXITCODE -ne 0) { throw "agent-browser eval failed with exit code $LASTEXITCODE." }
-    return [string]::Join("`n", $output).Trim()
 }
 
 function Start-ReaderHost {
@@ -186,65 +166,6 @@ function Test-CrashRecovery {
     Wait-ReaderHost (Start-ReaderHost @('--verify-sample', '--state-probe', 'read'))
 }
 
-function Test-LargeBookSearch {
-    param([int]$Port)
-
-    $session = "atha-r8-large-$PID"
-    $startInfo = [Diagnostics.ProcessStartInfo]::new('pwsh')
-    $startInfo.UseShellExecute = $false
-    $startInfo.CreateNoWindow = $true
-    foreach ($argument in @(
-        '-NoProfile',
-        '-File', (Join-Path $PSScriptRoot 'Serve-ReaderValidation.ps1'),
-        '-BookRoot', $largeRoot,
-        '-Port', [string]$Port
-    )) {
-        [void]$startInfo.ArgumentList.Add($argument)
-    }
-    $server = [Diagnostics.Process]::Start($startInfo)
-    try {
-        $ready = $false
-        for ($attempt = 0; $attempt -lt 50; $attempt += 1) {
-            try {
-                $response = Invoke-WebRequest -UseBasicParsing "http://127.0.0.1:$Port/reader/atha-reader.html"
-                if ($response.StatusCode -eq 200) {
-                    $ready = $true
-                    break
-                }
-            }
-            catch { Start-Sleep -Milliseconds 100 }
-        }
-        if (-not $ready) { throw 'Large-book validation server did not become ready.' }
-        $url = "http://127.0.0.1:$Port/reader/atha-reader.html?manifest=%2Fbook%2F.atha-reader.json&search-probe=1&state=math-history-r8"
-        Invoke-AgentBrowser @('--session', $session, '--allowed-domains', '127.0.0.1', 'open', $url)
-        Invoke-AgentBrowser @('--session', $session, 'wait', '--fn', "document.documentElement.dataset.status === 'pass' || Boolean(document.documentElement.dataset.error)")
-        $pageState = Get-AgentBrowserScriptValue -Session $session -Script "({ status: document.documentElement.dataset.status, error: document.documentElement.dataset.error })" | ConvertFrom-Json
-        if ($pageState.status -ne 'pass' -or $pageState.error) {
-            throw "Large-book page failed: $($pageState | ConvertTo-Json -Compress)"
-        }
-        $readerPoint = Get-AgentBrowserScriptValue -Session $session -Script "(() => { const rect = document.querySelector('.reader').getBoundingClientRect(); return [Math.round(rect.left + rect.width / 2), Math.round(rect.top + 20)]; })()" | ConvertFrom-Json
-        Invoke-AgentBrowser @('--session', $session, 'mouse', 'move', [string]$readerPoint[0], [string]$readerPoint[1])
-        Invoke-AgentBrowser @('--session', $session, 'mouse', 'down', 'left')
-        Invoke-AgentBrowser @('--session', $session, 'mouse', 'up', 'left')
-        Invoke-AgentBrowser @('--session', $session, 'wait', '--fn', "document.documentElement.hasAttribute('data-reader-tools')")
-        Invoke-AgentBrowser @('--session', $session, 'click', '.search > summary')
-        Invoke-AgentBrowser @('--session', $session, 'fill', '#search-query', '数学')
-        Invoke-AgentBrowser @('--session', $session, 'click', '#search-form button[type=submit]')
-        Invoke-AgentBrowser @('--session', $session, 'wait', '--fn', "globalThis.__athaReaderDiagnostics.snapshot().search.status === 'complete'")
-        $search = Get-AgentBrowserScriptValue -Session $session -Script 'globalThis.__athaReaderDiagnostics.snapshot().search' | ConvertFrom-Json
-        if ($search.count -ne 288 -or @($search.sections).Count -ne 104 -or $search.truncated -or $search.lastError) {
-            throw "Large-book search oracle changed: $($search | ConvertTo-Json -Compress -Depth 4)"
-        }
-    }
-    finally {
-        try { Invoke-AgentBrowser @('--session', $session, 'close') } catch { Write-Warning $_ }
-        if ($server -and -not $server.HasExited) {
-            $server.Kill($true)
-            $server.WaitForExit()
-        }
-    }
-}
-
 function Initialize-LargeBook {
     $path = (Resolve-Path -LiteralPath ([IO.Path]::GetFullPath($LargeEpub, $repoRoot))).Path
     Invoke-Checked 'python' @(
@@ -277,15 +198,15 @@ function Build-WindowsReaderHost {
 function Invoke-ReaderScenario {
     if ($Scenario -eq 'Sample') {
         Invoke-Checked 'pwsh' @('-NoProfile', '-File', 'scripts/check-reader-samples.ps1',
-            '-SampleId', $SampleId, '-BasePort', [string]$BasePort)
+            '-SampleId', $SampleId)
         return
     }
 
     $fixture = Initialize-LargeBook
     switch ($Scenario) {
         'Search' {
-            $env:AGENT_BROWSER_DEFAULT_TIMEOUT = '120000'
-            Test-LargeBookSearch $BasePort
+            Invoke-Checked 'pnpm' @('--dir', 'reader/app', 'build')
+            Invoke-Checked 'pnpm' @('--dir', 'reader/app', 'exec', 'node', 'tests/kernel.browser.mjs', '--large-search')
             $fixture | Add-Member -NotePropertyName search -NotePropertyValue '288 results / 104 sections'
         }
         'Memory' {

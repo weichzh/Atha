@@ -16,6 +16,8 @@ commands.allow = [
   "set_library_book_cover",
   "reset_library_book_cover",
   "update_library_book_organization",
+  "update_library_favorites",
+  "missing_library_sources",
   "remove_library_book",
   "delete_library_book_data",
   "pending_library_book_deletions",
@@ -56,6 +58,10 @@ identifier = "allow-message-commands"
 description = "允许主阅读窗口管理当前书籍的标注、笔记和引用。"
 commands.allow = [
   "message_roots",
+  "message_root_index",
+  "message_conversation_id",
+  "message_trash",
+  "message_restore_deleted",
   "message_edition_context",
   "message_conversation",
   "message_conversations",
@@ -64,6 +70,7 @@ commands.allow = [
   "message_reply",
   "message_delete",
   "message_search",
+  "message_links",
   "message_relationships",
   "message_revisions",
   "message_source_captures",
@@ -71,11 +78,6 @@ commands.allow = [
   "message_reselect",
   "message_reanchor",
   "message_import_legacy",
+  "message_save_markdown",
   "message_export",
 ]
-
-[[permission]]
-identifier = "allow-linux-page-curl-frame"
-description = "仅 Linux 主阅读窗可为卷页取当前可见阅读框。"
-platforms = ["linux"]
-commands.allow = ["page_curl_frame"]

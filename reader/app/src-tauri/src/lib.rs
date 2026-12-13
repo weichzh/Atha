@@ -31,8 +31,6 @@ mod desktop_files;
 mod desktop_open;
 mod dictionary_commands;
 mod library_commands;
-#[cfg(target_os = "linux")]
-mod page_curl_capture;
 mod local_data_maintenance;
 mod message_commands;
 mod message_maintenance;
@@ -125,6 +123,14 @@ pub fn run() {
 }
 
 fn try_run() -> Result<(), Box<dyn Error>> {
+    let context = tauri::generate_context!();
+    if context.assets().get(&"index.html".into()).is_none() {
+        eprintln!("当前构建仅包含阅读内核，缺少应用入口 index.html");
+        #[cfg(desktop)]
+        std::process::exit(1);
+        #[cfg(mobile)]
+        return Ok(());
+    }
     let startup = Instant::now();
     #[cfg(desktop)]
     let mut associated_paths = associated_book_paths(env::args_os().skip(1));
@@ -161,7 +167,6 @@ fn try_run() -> Result<(), Box<dyn Error>> {
     let mut current_edition = launch.edition;
     let mut diagnostics = launch.diagnostics;
 
-    let context = tauri::generate_context!();
     let builder = tauri::Builder::default();
     #[cfg(any(windows, target_os = "linux"))]
     let (builder, endpoint_startup) = desktop_open::register_first(builder, &context)?;
@@ -188,8 +193,6 @@ fn try_run() -> Result<(), Box<dyn Error>> {
         })
         .invoke_handler(tauri::generate_handler![
             telemetry::reader_event,
-            #[cfg(target_os = "linux")]
-            page_curl_capture::page_curl_frame,
             library_commands::list_library_books,
             library_commands::list_library_shelf,
             library_commands::change_shelf_groups,
@@ -201,6 +204,8 @@ fn try_run() -> Result<(), Box<dyn Error>> {
             library_commands::set_library_book_cover,
             library_commands::reset_library_book_cover,
             library_commands::update_library_book_organization,
+            library_commands::update_library_favorites,
+            library_commands::missing_library_sources,
             library_commands::remove_library_book,
             library_commands::delete_library_book_data,
             library_commands::pending_library_book_deletions,
@@ -223,6 +228,10 @@ fn try_run() -> Result<(), Box<dyn Error>> {
             message_commands::reading_memory_source_captures,
             message_commands::reading_memory_snapshot_resource,
             message_commands::message_roots,
+            message_commands::message_root_index,
+            message_commands::message_conversation_id,
+            message_commands::message_trash,
+            message_commands::message_restore_deleted,
             message_commands::message_edition_context,
             message_commands::message_conversation,
             message_commands::message_conversations,
@@ -231,6 +240,7 @@ fn try_run() -> Result<(), Box<dyn Error>> {
             message_commands::message_reply,
             message_commands::message_delete,
             message_commands::message_search,
+            message_commands::message_links,
             message_commands::message_relationships,
             message_commands::message_revisions,
             message_commands::message_source_captures,
@@ -238,6 +248,7 @@ fn try_run() -> Result<(), Box<dyn Error>> {
             message_commands::message_reselect,
             message_commands::message_reanchor,
             message_commands::message_import_legacy,
+            message_commands::message_save_markdown,
             message_commands::message_export
         ])
         .setup(move |app| {
@@ -522,9 +533,7 @@ fn build_main_window(
         window
     };
 
-    let _window = window.build()?;
-    #[cfg(target_os = "linux")]
-    page_curl_capture::install(&_window)?;
+    window.build()?;
     Ok(())
 }
 

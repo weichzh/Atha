@@ -32,10 +32,12 @@ export interface BookOrganization {
 }
 
 export interface ImportFailure {
+  name: string;
   code: string;
 }
 
 export interface ImportReport {
+  imported: string[];
   books: LibraryBook[];
   failures: ImportFailure[];
 }
@@ -65,7 +67,15 @@ export interface BrowserState {
   records: BrowserStateRecord[];
 }
 
+export interface RestoreSummary {
+  books: number;
+  files: number;
+  bytes: number;
+  messageArchiveBytes: number;
+}
+
 export interface PendingLocalDataRestore {
+  summary?: RestoreSummary;
   token: string;
   browserState: BrowserState;
   rollback: boolean;
@@ -643,8 +653,34 @@ export function restoreMessages(): Promise<boolean> {
   return invoke<boolean>("restore_message_store");
 }
 
+export function updateFavorites(targets: ShelfRegistration[], favorite: boolean) {
+  return invoke<{ books: LibraryBook[] | null; completed: number }>("update_library_favorites", { targets, favorite });
+}
+
+export function missingLibrarySources() {
+  return invoke<string[]>("missing_library_sources");
+}
+
 export function backupLocalData(browserState: BrowserState): Promise<boolean> {
   return invoke<boolean>("backup_local_data", { browserState });
+}
+
+export function backupFailureMessage(error: unknown): string {
+  switch (error instanceof Error ? error.message : error) {
+    case "missing-book-source":
+      return "备份失败：部分书籍缺少源文件。请重新导入对应版本的原书后重试。";
+    case "invalid-browser-state":
+      return "备份失败：阅读记录或设置未通过校验。请保留现有数据，检查最近修改的记录和设置。";
+    case "browser-storage-unavailable":
+      return "备份失败：无法读取本地阅读记录。请重新打开应用后重试。";
+    case "local-data-busy":
+      return "资料库正在使用中，请稍后重试备份。";
+    case "unsafe-local-data":
+    case "invalid-local-data-root":
+      return "备份失败：资料库目录或文件异常。请检查资料库位置和访问权限。";
+    default:
+      return "备份失败。请检查可用空间，在可写的文件夹中使用新文件名重试。";
+  }
 }
 
 export function prepareLocalDataRestore(
@@ -1096,24 +1132,6 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value && typeof value === "object" && !Array.isArray(value));
 }
 
-// Generated covers show one seal-like glyph instead of repeating the title printed below.
-export function coverGlyph(title: string): string {
-  const text = title.normalize("NFC").replace(/^[\s\p{P}\p{S}]+/u, "");
-  const first = typeof Intl.Segmenter === "function"
-    ? new Intl.Segmenter(undefined, { granularity: "grapheme" }).segment(text)[Symbol.iterator]().next().value?.segment ?? ""
-    : Array.from(text)[0] ?? "";
-  if (!/^[\p{L}\p{N}]/u.test(first)) return "书";
-  const upper = first.toLocaleUpperCase();
-  return Array.from(upper).length === Array.from(first).length ? upper : first;
-}
-
-// Stable per book, so sorting or filtering never repaints a cover.
-export function coverTone(id: string, tones = 4): number {
-  let hash = 0;
-  for (const char of id) hash = (hash * 31 + char.codePointAt(0)!) >>> 0;
-  return hash % tones;
-}
-
 export function coverUrl(id: string, revision = 0): string {
   const root = globalThis.location?.protocol === "tauri:"
     ? "atha-cover://localhost/"
@@ -1123,6 +1141,10 @@ export function coverUrl(id: string, revision = 0): string {
 
 export function importFailureMessage(code: string): string {
   switch (code) {
+    case "library-read-failed":
+      return "无法读取书籍，请检查文件是否存在且可读";
+    case "library-write-failed":
+      return "无法保存书籍，请检查可用空间和写入权限";
     case "invalid-library-source":
       return "无法读取所选文件";
     case "epub-source-too-large":

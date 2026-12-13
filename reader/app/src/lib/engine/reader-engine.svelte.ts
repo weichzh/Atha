@@ -13,13 +13,13 @@ import { createSearch } from "../../../../web/search.mjs";
 import { annotationTextHash, createAnnotationStore } from "../../../../web/annotation-store.mjs";
 import formulaPlaceholderUrl from "../../assets/formula-placeholder.svg?no-inline";
 import type { ReadingMemoryTarget } from "../../library.ts";
-import type { ConversationView, RichTextInput, SourceAnchorInput, SourceSnapshotInput } from "../../messages.ts";
+import type { ConversationView, RootIndexEntry, RichTextInput, SourceAnchorInput, SourceSnapshotInput } from "../../messages.ts";
+import "../../styles/viewport.css";
 import bookReaderCssUrl from "../../styles/book-reader.css?url";
 import bookThemeCssUrl from "../../styles/book-theme.css?url";
 import { ANNOTATION_HIGHLIGHT_CSS } from "./annotation-highlight-style.ts";
-import type PageTurnStage from "../components/PageTurnStage.svelte";
+import { ReaderAnnotations } from "./reader-annotations.ts";
 import { copyAppText } from "../data/desktop-clipboard.ts";
-import { uiPrefs } from "../data/ui-prefs.svelte.ts";
 import { docHasRichFormatting } from "../data/message-doc.ts";
 import { getMessageClient } from "../data/message-adapter.ts";
 import { installDemoFetchBridge, isTauriRuntime, isWebKitGtkRuntime } from "../data/runtime.ts";
@@ -28,7 +28,6 @@ import type {
   FootnotePreview,
   PreferencesSnapshot,
   ReaderBookmarkItem,
-  RootNoteItem,
   SearchHit,
   TocEntry,
 } from "../types.ts";
@@ -37,13 +36,16 @@ import { DEFAULT_APPLICATION_PREFS } from "../data/reader-application-preference
 import { createReaderPreferences, DEFAULT_BOOK_PREFS } from "./preferences.ts";
 
 export interface ReaderEngineCallbacks {
-  getPageTurnStage?: () => Pick<PageTurnStage, "preview" | "commit" | "captureNativeSpread" | "cancel" | "stop"> | undefined;
-  allowsPageTurnEffect: () => boolean;
   wantsFacingPages?: () => boolean;
   beginVerticalSwipe?: () => ((phase: "move" | "end" | "cancel", deltaY: number) => void) | undefined;
   onToggleChrome: () => void;
-  onOpenNoteThread: (rootId: string) => void;
   onOpenLightbox: (target: HTMLElement) => void;
+}
+
+function rawStylesheetHref(url: string): string {
+  const href = new URL(url, location.href);
+  if (import.meta.env.DEV) href.searchParams.set("direct", "");
+  return href.href;
 }
 
 interface TextSegment {
@@ -266,16 +268,17 @@ function clearReaderHighlights() {
 function hasActiveModalOverlay(event?: Event): boolean {
   if (typeof document === "undefined") return false;
   if (
-    document.querySelector(
-      'dialog[open], [role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"], .atha-lightbox',
-    )
+    Array.from(document.querySelectorAll<HTMLElement>(
+      'dialog[open], [role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]',
+    )).some((element) => !element.closest("dialog:not([open]), [inert], [hidden], [aria-hidden=true]") &&
+      element.getClientRects().length && getComputedStyle(element).visibility === "visible")
   ) {
     return true;
   }
   const target = event?.target;
   if (
     target instanceof Element &&
-    target.closest("input, textarea, select, [contenteditable], .cm-editor, .ProseMirror")
+    target.closest("input, textarea, select, [contenteditable]")
   ) {
     return true;
   }
@@ -338,8 +341,11 @@ export class ReaderEngine {
   toc = $state<TocEntry[]>([]);
   tocIndex = $state(0);
   bookmarks = $state<ReaderBookmarkItem[]>([]);
-  roots = $state<RootNoteItem[]>([]);
-  conversations = $state<ConversationView[]>([]);
+  roots = $state.raw<RootIndexEntry[]>([]);
+  conversations = $state.raw<ConversationView[]>([]);
+  private sectionAnnotations?: ReaderAnnotations;
+  private highlightSection = "";
+  private highlightRequest = 0;
   searchStatus = $state<"idle" | "searching" | "canceled" | "complete" | "error">("idle");
   searchQuery = $state("");
   searchResults = $state<SearchHit[]>([]);
@@ -366,6 +372,10 @@ export class ReaderEngine {
 
   private disposed = false;
   private cleanups: (() => void)[] = [];
+  private annotations?: ReaderAnnotations;
+  private messageRequest = 0;
+  private threadRequest = 0;
+  private cacheRevision = 0;
   private activeSectionRanges: { rootId: string; range: Range }[] = [];
   private searchHighlightRange: Range | null = null;
   private activeRootHighlightId: string | null = null;
@@ -382,6 +392,57 @@ export class ReaderEngine {
   private interaction!: ReturnType<typeof createInteraction>;
   private searchEngine!: ReturnType<typeof createSearch>;
   private readerState!: ReturnType<typeof createReaderState>;
+  private reading = false;
+  private previousLocations = $state.raw<string[]>([]);
+  private nextLocations = $state.raw<string[]>([]);
+  private historyBusy = $state(false);
+  canGoBack = $derived(!this.historyBusy && !!this.previousLocations.length);
+  canGoForward = $derived(!this.historyBusy && !!this.nextLocations.length);
+
+  setReading(reading: boolean) {
+    this.reading = reading;
+    this.statistics?.setReading(reading);
+    if (!reading) this.syncStatistics();
+  }
+
+  private position() {
+    return this.locator.serialize(this.session.describe(), this.navigation.current());
+  }
+
+  private async jump<T>(navigate: () => Promise<T>) {
+    const origin = this.position();
+    const result = await navigate();
+    if (!this.disposed && this.position() !== origin) {
+      if (this.previousLocations.at(-1) !== origin) this.previousLocations = [...this.previousLocations.slice(-99), origin];
+      this.nextLocations = [];
+    }
+    this.syncSnapshots();
+    return result;
+  }
+
+  async visitHistory(direction: -1 | 1) {
+    const stack = direction < 0 ? this.previousLocations : this.nextLocations;
+    const target = stack.at(-1);
+    if (!target || this.historyBusy) return;
+    const current = this.position();
+    this.historyBusy = true;
+    try {
+      if (!await this.navigation.goTo(target) || this.disposed) return;
+      if (direction < 0) {
+        this.previousLocations = stack.slice(0, -1);
+        this.nextLocations = [...this.nextLocations, current];
+      } else {
+        this.nextLocations = stack.slice(0, -1);
+        this.previousLocations = [...this.previousLocations, current];
+      }
+      this.searchHighlightRange = null;
+      this.syncHighlights();
+      this.syncSnapshots();
+    } finally {
+      this.historyBusy = false;
+    }
+  }
+
   private statistics?: ReturnType<typeof createReadingStatistics>;
   private bookmarksEngine!: ReturnType<typeof createBookmarks>;
   private messageStore!: ReturnType<typeof createMessageStore>;
@@ -504,15 +565,15 @@ export class ReaderEngine {
     this.bookmarksEngine?.syncCurrent();
     this.isBookmarked = this.bridgeRefs.bookmarkAdd.getAttribute("aria-pressed") === "true";
     this.bookmarks = [...(this.readerState?.snapshot().bookmarks ?? [])];
-    this.stats = {
-      todayMs: this.statistics?.snapshot().todayMs ?? 0,
-      weekMs: this.statistics?.snapshot().weekMs ?? 0,
-      bookMs: this.statistics?.snapshot().bookMs ?? 0,
-      streakDays: this.statistics?.snapshot().streakDays ?? 0,
-    };
+    this.syncStatistics();
   }
 
-  private mountReaderEl: HTMLElement | null = null;
+  private syncStatistics() {
+    if (!this.statistics) return;
+    const { todayMs, weekMs, bookMs, streakDays } = this.statistics.snapshot();
+    this.stats = { todayMs, weekMs, bookMs, streakDays };
+  }
+
 
   async mount(elements: {
     frame: HTMLElement;
@@ -536,7 +597,6 @@ export class ReaderEngine {
     };
 
     const { frame, reader, page, host, bridgeRoot, isBodyVisible, manifestPath, initialJump } = elements;
-    this.mountReaderEl = reader;
     // After a failed memory jump, merely opening/resizing the fallback reader
     // must not record a new position. Normal saves resume when the user reads.
     let preserveProgress = Boolean(initialJump);
@@ -624,8 +684,8 @@ export class ReaderEngine {
       projectSvgColorScheme: webKitGtk,
       // WebKitGTK does not resolve @counter-style defined in the reading shadow.
       projectShadowCounters: webKitGtk,
-      themeStyleSource: { href: new URL(bookThemeCssUrl, location.href).href },
-      readerStyleSource: { href: new URL(bookReaderCssUrl, location.href).href },
+      themeStyleSource: { href: rawStylesheetHref(bookThemeCssUrl) },
+      readerStyleSource: { href: rawStylesheetHref(bookReaderCssUrl) },
       formulaPlaceholderUrl: new URL(formulaPlaceholderUrl, location.href).href,
       onLateLayout: (anchor: { offset: number; pageIndex: number | null; scrollTop: number | null }) => {
         if (this.disposed) return;
@@ -648,35 +708,7 @@ export class ReaderEngine {
       },
     });
 
-    const stage = () => this.callbacks.getPageTurnStage?.();
-    const reducePageMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
     this.pagination = createPagination({
-      pageTurn: {
-        effect: () => {
-          const style = uiPrefs.state.pageTurnStyle;
-          return stage() && this.callbacks.allowsPageTurnEffect() && (style === "cover" || style === "curl") &&
-              !reducePageMotion.matches
-            ? style : null;
-        },
-        preview: (pageStep: number, from: number, pages: number, dx: number, style: "cover" | "curl", y?: number) =>
-          stage()?.preview({ frame, reader, page, book: this.content.book, pageStep }, from, pages, dx, style, y),
-        commit: (pageStep: number, from: number, dir: 1 | -1, style: "cover" | "curl") =>
-          stage()?.commit({ frame, reader, page, book: this.content.book, pageStep }, from, dir, style),
-        captureNativeSpread: isWebKitGtkRuntime()
-          ? (pageStep: number, from: number, dir: 1 | -1, advance: () => Promise<void>) => {
-            const active = stage();
-            return active
-              ? active.captureNativeSpread({ frame, reader, page, book: this.content.book, pageStep }, from, dir, async () => {
-                await advance();
-                // Capture the destination with its own running head, bookmark and folio.
-                this.syncSnapshots();
-              })
-              : advance();
-          }
-          : undefined,
-        cancel: () => stage()?.cancel(),
-        stop: () => stage()?.stop(),
-      },
       book: this.content.book,
       measureViewportHeight: () => frame.clientHeight,
       wantsFacingPages: this.callbacks.wantsFacingPages,
@@ -808,6 +840,8 @@ export class ReaderEngine {
       preferences: this.prefController,
       locator: this.locator,
       assert,
+      canSampleProgress: () => this.firstScreenReady && isBodyVisible() &&
+        reader.clientWidth > 0 && reader.clientHeight > 0 && this.content.book.getClientRects().length > 0,
       recordShelfReading: true,
     });
 
@@ -863,7 +897,7 @@ export class ReaderEngine {
         }
         if (this.footnotePending) this.dismissFootnote();
         if (info.kind === "internal") {
-          void this.navigation.goToHref(info.href).then(() => this.syncSnapshots());
+          void this.jump(() => this.navigation.goToHref(info.href));
         } else {
           this.showToast(`外部链接已安全拦截：${info.href}`);
         }
@@ -911,6 +945,7 @@ export class ReaderEngine {
       this.captureDomBindings(() => this.interaction.bind(), true);
       this.captureDomBindings(() => this.readerState.bind());
       this.captureDomBindings(() => this.statistics!.bind());
+      this.statistics.setReading(this.reading);
       this.searchEngine.bind();
 
       await this.readerState.restore(() => this.disposed);
@@ -932,18 +967,22 @@ export class ReaderEngine {
       }
       await this.bookmarksEngine.bind();
       if (this.disposed) return;
-      await this.messageStore.restore();
+      try {
+        await this.messageStore.migrateLegacy();
+      } catch {
+        this.showToast("旧标注导入失败，可重新打开书籍重试");
+      }
       if (this.disposed) return;
       await this.refreshMessages();
       if (this.disposed) return;
 
       if (initialJump) {
-        const root = initialJump.editionId === this.contentVersion
-          ? this.roots.find((candidate) =>
-              candidate.id === initialJump.rootMessageId &&
-              candidate.conversationId === initialJump.conversationId)
-          : null;
-        this.initialJumpLocated = Boolean(root && await this.jumpToInitialSource(root, reader));
+        const signature = this.annotations?.root(initialJump.rootMessageId);
+        const root = signature && (await getMessageClient().rootIndex(this.contentVersion, signature.section))
+          .find(item => item.id === signature.id);
+        this.initialJumpLocated = initialJump.editionId === this.contentVersion &&
+          root?.conversationId === initialJump.conversationId &&
+          await this.jumpToInitialSource(root, reader);
         if (this.disposed) return;
         if (this.initialJumpLocated) {
           preserveProgress = false;
@@ -985,9 +1024,9 @@ export class ReaderEngine {
     for (const { rootId, range } of this.activeSectionRanges) {
       const rect = markedTextRectAt(range, x, y);
       if (!rect) continue;
-      const root = this.roots.find(({ id }) => id === rootId);
+      const root = this.sectionAnnotations?.root(rootId);
       if (!root) continue;
-      this.selection = { text: root.sourceAnchor.selectedText, rect, range, existingRootId: root.id };
+      this.selection = { text: root.selectedText, rect, range, existingRootId: root.id };
       return true;
     }
     return false;
@@ -1060,16 +1099,51 @@ export class ReaderEngine {
 
   async refreshMessages() {
     if (this.disposed) return;
-    await this.messageStore.reload();
-    this.roots = [...this.messageStore.active()];
-    const client = getMessageClient();
-    const convs = await client.conversations(this.session.describe().contentVersion, null);
-    this.conversations = convs;
-    this.syncHighlights();
+    const request = ++this.messageRequest;
+    const book = this.session.describe();
+    const active = this.conversations[0]?.id;
+    this.cacheRevision = 0;
+    try {
+      const roots = await getMessageClient().rootIndex(book.contentVersion, null);
+      if (this.disposed || request !== this.messageRequest) return;
+      const live = active && roots.some(r => r.conversationId === active)
+        ? await getMessageClient().conversation(active) : null;
+      if (this.disposed || request !== this.messageRequest) return;
+      this.annotations = new ReaderAnnotations(book, this.locator, roots);
+      this.conversations = live ? [live] : [];
+      this.cacheRevision = request;
+      this.roots = roots;
+    } catch (error) {
+      if (request === this.messageRequest) this.conversations = [];
+      throw error;
+    }
+    this.highlightSection = "";
+    this.sectionAnnotations = undefined;
+    await this.syncHighlights();
   }
 
-  private async jumpToInitialSource(root: RootNoteItem, reader: HTMLElement): Promise<boolean> {
-    const { canonicalLocator, selectedText } = root.sourceAnchor;
+  async loadConversations(ids: string[]) {
+    const request = ++this.threadRequest;
+    const revision = this.messageRequest;
+    const cached = new Map(this.cacheRevision === revision ? this.conversations.map(c => [c.id, c] as const) : []);
+    const loaded = await Promise.all(ids.map(id => cached.get(id) ?? getMessageClient().conversation(id)));
+    if (this.disposed || revision !== this.messageRequest || request !== this.threadRequest) return;
+    this.cacheRevision = revision;
+    this.conversations = loaded.filter(c => c.editionId === this.contentVersion && !c.messages[0]?.deleted);
+  }
+
+  acceptConversation(live: ConversationView) {
+    this.threadRequest++;
+    if (!this.disposed && live.editionId === this.contentVersion)
+      this.conversations = [live];
+  }
+
+  compareConversationPositions(left: string, right: string) {
+    return this.annotations?.compare(left, right) ?? 0;
+  }
+
+  private async jumpToInitialSource(source: RootIndexEntry, reader: HTMLElement): Promise<boolean> {
+    const { canonicalLocator, selectedText } = source;
     let parsed: { start: { section: string; offset: number }; end?: { offset: number } };
     try {
       parsed = this.locator.parse(this.session.describe(), canonicalLocator);
@@ -1093,7 +1167,7 @@ export class ReaderEngine {
     });
   }
 
-  syncHighlights() {
+  async syncHighlights() {
     if (this.disposed || !this.content || !this.session) return;
     let currentSection = "";
     try {
@@ -1102,6 +1176,21 @@ export class ReaderEngine {
       return;
     }
     if (!currentSection) return;
+    if (this.annotations && this.highlightSection !== currentSection) {
+      const request = ++this.highlightRequest;
+      this.highlightSection = currentSection;
+      this.activeSectionRanges = [];
+      this.sectionAnnotations = undefined;
+      try {
+        const index = await getMessageClient().rootIndex(this.contentVersion, currentSection);
+        if (this.disposed || request !== this.highlightRequest) return;
+        this.sectionAnnotations = new ReaderAnnotations(this.session.describe(), this.locator, index);
+      } catch {
+        if (this.disposed || request !== this.highlightRequest) return;
+        this.highlightSection = "";
+        this.showToast("标注暂时无法读取");
+      }
+    }
 
     const noteRanges: Range[] = [];
     const highlightRanges: Range[] = [];
@@ -1109,28 +1198,21 @@ export class ReaderEngine {
     const nextSectionRanges: { rootId: string; range: Range }[] = [];
     let sectionText: ReturnType<typeof collectTextSegments> | undefined;
 
-    for (const root of this.roots) {
-      try {
-        const { canonicalLocator, selectedText } = root.sourceAnchor;
-        const parsed = this.locator.inspect(canonicalLocator);
-        if (parsed.start.section !== currentSection) continue;
-        const range = resolveAnchorRange(
-          sectionText ??= collectTextSegments(this.content.book),
-          selectedText,
-          parsed.start.offset,
-          parsed.end?.offset ?? parsed.start.offset + selectedText.length,
-        );
-        if (!range) continue;
-        nextSectionRanges.push({ rootId: root.id, range });
-        if (root.id === this.activeRootHighlightId) {
-          activeRanges.push(range);
-        } else if (root.type === "note") {
-          noteRanges.push(range);
-        } else {
-          highlightRanges.push(range);
-        }
-      } catch {
-        // Skip invalid locators safely
+    for (const root of this.sectionAnnotations?.inSection(currentSection) ?? []) {
+      const range = resolveAnchorRange(
+        sectionText ??= collectTextSegments(this.content.book),
+        root.selectedText,
+        root.start,
+        root.end,
+      );
+      if (!range) continue;
+      nextSectionRanges.push({ rootId: root.id, range });
+      if (root.id === this.activeRootHighlightId) {
+        activeRanges.push(range);
+      } else if (root.note) {
+        noteRanges.push(range);
+      } else {
+        highlightRanges.push(range);
       }
     }
 
@@ -1238,7 +1320,7 @@ export class ReaderEngine {
       const normalizedNote = noteText.trim();
       const result = await this.messageStore.add(
         anchor, normalizedNote, range, snapshot,
-        richText && docHasRichFormatting(richText.document) ? richText : null,
+        richText && docHasRichFormatting(richText.document) ? richText : null, false,
       );
       if (result.ok && "id" in result && result.id) {
         try {
@@ -1269,8 +1351,7 @@ export class ReaderEngine {
     const current = this.activeFootnote;
     this.dismissFootnote();
     if (this.disposed || !current) return;
-    await this.navigation.goToHref(current.href);
-    this.syncSnapshots();
+    await this.jump(() => this.navigation.goToHref(current.href));
   }
 
   private isFootnoteReference(anchor: HTMLAnchorElement, hash: string): boolean {
@@ -1328,34 +1409,52 @@ export class ReaderEngine {
     return content.textContent.trim();
   }
 
-  async reselectHighlight(rootId: string): Promise<boolean> {
-    const sel = this.selection;
-    if (!sel) return false;
-    const anchor = await this.buildAnchorFromRange(sel.range);
-    const result = await this.messageStore.replaceAnchor(rootId, anchor, sel.range);
-    if (result.ok) {
-      await this.refreshMessages();
-      this.clearSelection();
-      this.showToast("已更新原文选区与快照");
-      return true;
+  async reselectHighlight(rootId: string, sourceId: string): Promise<boolean> {
+    const root = this.annotations?.root(rootId);
+    if (!root || root.sourceId !== sourceId) return false;
+    const draft = await this.captureSelectionDraft();
+    if (!draft) return false;
+    try {
+      await getMessageClient().reselect({
+        messageId: rootId,
+        expectedSourceId: root.sourceId,
+        anchor: draft.anchor,
+        snapshot: draft.snapshot,
+      });
+    } catch {
+      return false;
     }
-    return false;
+    this.clearSelection();
+    try {
+      await this.refreshMessages();
+      this.showToast("已更新原文选区与快照");
+    } catch {
+      this.showToast("已更新，重新打开书籍可查看");
+    }
+    return true;
   }
 
   async deleteRootNote(rootId: string): Promise<boolean> {
-    const result = await this.messageStore.remove(rootId);
-    if (result.ok) {
-      await this.refreshMessages();
-      if (this.selection?.existingRootId === rootId) this.selection = null;
-      this.showToast("已删除标注与对话");
-      return true;
+    const root = this.annotations?.root(rootId);
+    if (!root) return false;
+    try {
+      await getMessageClient().remove(rootId, root.revisionId);
+    } catch {
+      this.showToast("删除失败，请刷新笔记后重试");
+      return false;
     }
-    return false;
+    if (this.selection?.existingRootId === rootId) this.selection = null;
+    try {
+      await this.refreshMessages();
+      this.showToast("已删除标注与对话");
+    } catch {
+      this.showToast("已删除，请重新打开书籍以刷新标注");
+    }
+    return true;
   }
 
   async jumpToLocator(canonicalLocator: string): Promise<boolean> {
-    const ok = await this.navigation.goTo(canonicalLocator);
-    this.syncSnapshots();
+    const ok = await this.jump(() => this.navigation.goTo(canonicalLocator));
     if (ok) {
       try {
         const parsed = this.locator.inspect(canonicalLocator);
@@ -1381,24 +1480,23 @@ export class ReaderEngine {
   }
 
   async goToToc(index: number) {
-    await this.navigation.goToToc(index);
-    this.syncSnapshots();
+    await this.jump(() => this.navigation.goToToc(index));
   }
 
   async goToAdjacentSection(direction: -1 | 1) {
     const index = this.session.snapshot().currentIndex + direction;
     const target = this.session.describe().sections[index];
     if (!target) return;
-    await this.navigation.goToHref(target.url);
-    this.syncSnapshots();
+    await this.jump(() => this.navigation.goToHref(target.url));
   }
 
   async goToProgressPercent(pct: number) {
     const val = Math.max(0, Math.min(1000, Math.round((pct / 100) * 1000)));
     this.bridgeRefs.progressRange.value = String(val);
-    this.bridgeRefs.progressRange.dispatchEvent(new Event("change", { bubbles: true }));
-    await this.navigation.idle();
-    this.syncSnapshots();
+    await this.jump(async () => {
+      this.bridgeRefs.progressRange.dispatchEvent(new Event("change", { bubbles: true }));
+      await this.navigation.idle();
+    });
   }
 
   async toggleBookmark() {
@@ -1410,8 +1508,7 @@ export class ReaderEngine {
   }
 
   async jumpToBookmark(id: string) {
-    await this.bookmarksEngine.go(id);
-    this.syncSnapshots();
+    await this.jump(() => this.bookmarksEngine.go(id));
   }
 
   async removeBookmarkById(id: string) {
@@ -1431,6 +1528,7 @@ export class ReaderEngine {
       this.searchResults = [];
       this.searchError = null;
     }
+    return snap;
   }
 
   async jumpToSearchHit(hit: SearchHit) {
@@ -1496,8 +1594,7 @@ export class ReaderEngine {
   flushOnExit() {
     if (this.disposed) return;
     try {
-      if (this.firstScreenReady && this.mountReaderEl?.isConnected) this.readerState?.flushOnExit();
-      else this.readerState?.flushProgress();
+      this.readerState?.flushOnExit();
       this.statistics?.flush();
     } catch {
       // Storage failure must not block exiting
@@ -1506,12 +1603,10 @@ export class ReaderEngine {
 
   destroy() {
     if (this.disposed) return;
+    this.flushOnExit();
     this.disposed = true;
     if (this.toastTimer) clearTimeout(this.toastTimer);
     try {
-      // The leaving route already sampled its live viewport.
-      this.readerState?.flushProgress();
-      this.statistics?.flush();
       this.session?.close();
     } catch {
       // Ignore cleanup errors

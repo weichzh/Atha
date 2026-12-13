@@ -5,59 +5,6 @@ import type { ConversationView, EditionInput, RevisionView, SourceCaptureView } 
 export const DEMO_PRIMARY_BOOK_ID =
   "a1b2c3d4e5f60718293a4b5c6d7e8f9011223344556677889900aabbccddeeff";
 
-const BOOK_PALETTES = [
-  { bg: "#ECE6DA", fg: "#2C2620", accent: "#A8442C" },
-  { bg: "#DCE2DD", fg: "#1F2A24", accent: "#3B6251" },
-  { bg: "#E5DDD5", fg: "#2F231C", accent: "#8C4A32" },
-  { bg: "#D9DFE6", fg: "#1C242E", accent: "#3B5978" },
-  { bg: "#E7DFD1", fg: "#2D251B", accent: "#916328" },
-  { bg: "#272523", fg: "#EFECE6", accent: "#D9775F" },
-];
-
-function splitCoverTitleLines(title: string): [string, string] {
-  const clean = title.trim();
-  const hasSpaces = /\s/.test(clean) && !/[\u4e00-\u9fff]/.test(clean);
-  if (hasSpaces) {
-    const words = clean.split(/\s+/);
-    let line1 = "";
-    let line2 = "";
-    for (const w of words) {
-      if ((line1 + " " + w).trim().length <= 18 && !line2) {
-        line1 = (line1 + " " + w).trim();
-      } else {
-        line2 = (line2 + " " + w).trim();
-      }
-    }
-    if (line2.length > 18) line2 = line2.slice(0, 17) + "…";
-    return [line1, line2];
-  }
-  const chars = Array.from(clean);
-  if (chars.length <= 10) return [clean, ""];
-  const line1 = chars.slice(0, 10).join("");
-  const rest = chars.slice(10);
-  const line2 = rest.length > 10 ? rest.slice(0, 9).join("") + "…" : rest.join("");
-  return [line1, line2];
-}
-
-export function generateDemoCoverSvg(title: string, author: string, seedIndex: number): string {
-  const palette = BOOK_PALETTES[seedIndex % BOOK_PALETTES.length];
-  const glyph = Array.from(title.trim())[0] ?? "书";
-  const [line1, line2] = splitCoverTitleLines(title);
-  const esc = (s: string) => s.replace(/[<>&"']/g, "");
-  const escapedAuthor = esc(author.slice(0, 22));
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 420" width="300" height="420">
-    <rect width="300" height="420" fill="${palette.bg}"/>
-    <circle cx="150" cy="162" r="62" fill="${palette.accent}" fill-opacity="0.12"/>
-    <circle cx="150" cy="162" r="42" fill="${palette.accent}" fill-opacity="0.16"/>
-    <text x="150" y="180" text-anchor="middle" font-family="Songti SC, Georgia, serif" font-size="50" font-weight="600" fill="${palette.accent}">${esc(glyph)}</text>
-    <text x="150" y="274" text-anchor="middle" font-family="Songti SC, Georgia, serif" font-size="14.5" font-weight="600" fill="${palette.fg}">${esc(line1)}</text>
-    ${line2 ? `<text x="150" y="296" text-anchor="middle" font-family="Songti SC, Georgia, serif" font-size="14.5" font-weight="600" fill="${palette.fg}">${esc(line2)}</text>` : ""}
-    <text x="150" y="${line2 ? 332 : 314}" text-anchor="middle" font-family="PingFang SC, sans-serif" font-size="11.5" fill="${palette.fg}" fill-opacity="0.62">${escapedAuthor}</text>
-    <rect x="0" y="0" width="8" height="420" fill="${palette.fg}" fill-opacity="0.06"/>
-  </svg>`;
-  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
-}
-
 function makeHex64(prefix: string): string {
   return prefix.padEnd(64, "0").slice(0, 64);
 }
@@ -71,7 +18,7 @@ export const DEMO_BOOKS: LibraryBook[] = [
     id: DEMO_PRIMARY_BOOK_ID,
     title: "潮汐与纸页：数字阅读中的对话形态",
     authors: ["林澄", "Arthur Vance"],
-    hasCover: true,
+    hasCover: false,
     hasCustomCover: false,
     importedAt: 1764096000000,
     prepared: true,
@@ -84,7 +31,7 @@ export const DEMO_BOOKS: LibraryBook[] = [
     id: makeHex64("b202"),
     title: "The Elements of Typographic Rhythm",
     authors: ["Eleanor Marsh"],
-    hasCover: true,
+    hasCover: false,
     hasCustomCover: false,
     importedAt: 1764009600000,
     prepared: true,
@@ -97,7 +44,7 @@ export const DEMO_BOOKS: LibraryBook[] = [
     id: makeHex64("c303"),
     title: "宋版书刻与江南纸坊考",
     authors: ["沈怀瑾"],
-    hasCover: true,
+    hasCover: false,
     hasCustomCover: false,
     importedAt: 1763923200000,
     prepared: true,
@@ -110,7 +57,7 @@ export const DEMO_BOOKS: LibraryBook[] = [
     id: makeHex64("d404"),
     title: "建筑的现象学与安静空间",
     authors: ["周砚秋"],
-    hasCover: true,
+    hasCover: false,
     hasCustomCover: false,
     importedAt: 1763836800000,
     prepared: true,
@@ -123,7 +70,7 @@ export const DEMO_BOOKS: LibraryBook[] = [
     id: makeHex64("e505"),
     title: "Margins of the Renaissance",
     authors: ["Marco Bellini", "Clara Lind"],
-    hasCover: true,
+    hasCover: false,
     hasCustomCover: false,
     importedAt: 1763750400000,
     prepared: true,
@@ -136,7 +83,7 @@ export const DEMO_BOOKS: LibraryBook[] = [
     id: makeHex64("f606"),
     title: "软件工具的克制与直觉",
     authors: ["陈默"],
-    hasCover: true,
+    hasCover: false,
     hasCustomCover: false,
     importedAt: 1763664000000,
     prepared: true,
@@ -149,7 +96,7 @@ export const DEMO_BOOKS: LibraryBook[] = [
     id: makeHex64("0707"),
     title: "海风集：二十四节气散文选",
     authors: ["江小舟"],
-    hasCover: true,
+    hasCover: false,
     hasCustomCover: false,
     importedAt: 1763577600000,
     prepared: true,
@@ -162,7 +109,7 @@ export const DEMO_BOOKS: LibraryBook[] = [
     id: makeHex64("1808"),
     title: "Designing Calm Interfaces",
     authors: ["Jonas Lindqvist"],
-    hasCover: true,
+    hasCover: false,
     hasCustomCover: false,
     importedAt: 1763491200000,
     prepared: true,
@@ -175,7 +122,7 @@ export const DEMO_BOOKS: LibraryBook[] = [
     id: makeHex64("2909"),
     title: "长安春深：唐诗地理志",
     authors: ["陆知微"],
-    hasCover: true,
+    hasCover: false,
     hasCustomCover: false,
     importedAt: 1763404800000,
     prepared: true,
@@ -188,7 +135,7 @@ export const DEMO_BOOKS: LibraryBook[] = [
     id: makeHex64("3a10"),
     title: "Notes on Craft & Paper",
     authors: ["Kenji Takahashi"],
-    hasCover: true,
+    hasCover: false,
     hasCustomCover: false,
     importedAt: 1763318400000,
     prepared: true,
@@ -201,7 +148,7 @@ export const DEMO_BOOKS: LibraryBook[] = [
     id: makeHex64("4b11"),
     title: "城市步行者的制图术",
     authors: ["苏未"],
-    hasCover: true,
+    hasCover: false,
     hasCustomCover: false,
     importedAt: 1763232000000,
     prepared: true,
@@ -214,7 +161,7 @@ export const DEMO_BOOKS: LibraryBook[] = [
     id: makeHex64("5c12"),
     title: "Local-First Memory Systems",
     authors: ["Hannah Sato"],
-    hasCover: true,
+    hasCover: false,
     hasCustomCover: false,
     importedAt: 1763145600000,
     prepared: true,
@@ -227,7 +174,7 @@ export const DEMO_BOOKS: LibraryBook[] = [
     id: makeHex64("6d13"),
     title: "晚明小品文选注",
     authors: ["张岱 原著", "顾明远 校注"],
-    hasCover: true,
+    hasCover: false,
     hasCustomCover: false,
     importedAt: 1763059200000,
     prepared: true,
@@ -240,7 +187,7 @@ export const DEMO_BOOKS: LibraryBook[] = [
     id: makeHex64("7e14"),
     title: "色彩与微光：暗色界面声学",
     authors: ["叶安"],
-    hasCover: true,
+    hasCover: false,
     hasCustomCover: false,
     importedAt: 1762972800000,
     prepared: true,

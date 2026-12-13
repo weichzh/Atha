@@ -42,17 +42,6 @@ export function createReadingScrollWitness(
   };
 }
 
-/**
- * @typedef {"cover" | "curl"} PageTurnEffect
- * @typedef {{
- *   effect: () => PageTurnEffect | null,
- *   preview: (step: number, from: number, pages: number, dx: number, effect: PageTurnEffect, y?: number) => void,
- *   commit: (step: number, from: number, direction: 1 | -1, effect: PageTurnEffect) => void,
- *   captureNativeSpread?: (step: number, from: number, direction: 1 | -1, advance: () => Promise<void>) => Promise<void>,
- *   cancel: () => void,
- *   stop: () => void,
- * }} PageTurn
- */
 export function createPagination({
   book,
   reader,
@@ -68,7 +57,6 @@ export function createPagination({
   onLayout = () => {},
   assert,
   fail,
-  pageTurn = /** @type {PageTurn | null} */ (null),
 }) {
   function ensure(condition, code) {
     if (!condition) throw new Error(code);
@@ -424,7 +412,6 @@ export function createPagination({
   function layout() {
     // Section opens and explicit reflows must not inherit a previous resize's result.
     appliedViewportLayout = null;
-    pageTurn?.stop();
     readingScroll.reset();
     offsetCache = null;
     fragmentOffsetCache.clear();
@@ -787,13 +774,12 @@ export function createPagination({
     fontSizeControl.value = "19";
   }
 
-  async function show(index, anchor, operationStage = "翻页与公式加载", preserveTurn = false, includeNext = true) {
-    if (!preserveTurn) pageTurn?.stop();
+  async function show(index, anchor, operationStage = "翻页与公式加载") {
     state.page = Math.max(0, Math.min(index, state.pages - 1));
     showPage();
     await nextFrame();
     let restoreOffset = anchor ?? null;
-    const shown = await onPageShown(includeNext, () => {
+    const shown = await onPageShown(true, () => {
       if (restoreOffset === null) restoreOffset = captureOffset();
       return { offset: restoreOffset, pageIndex: state.page, scrollTop: reader.scrollTop };
     });
@@ -893,27 +879,8 @@ export function createPagination({
       return false;
     }
     const target = state.page + delta;
-    if (target < 0 || target >= state.pages) {
-      pageTurn?.stop();
-      return false;
-    }
-    // Keep the native long-chapter scroll position; only its visual transition is
-    // replaced. An in-progress touch drag still settles in the native scrollport.
-    if (nativePagedScroll && !isScrolled() && Math.abs(delta) === 1 &&
-      reader.hasAttribute("data-reader-spread") && !book.hasAttribute("data-swipe-dragging") &&
-      pageTurn?.captureNativeSpread && pageTurn.effect() === "curl") {
-      await pageTurn.captureNativeSpread(pageStep, state.page, delta, async () => {
-        // The following spread can warm in the background. Only resources on
-        // the destination sheet may hold up the curl.
-        await show(target, undefined, undefined, true, false);
-        onShown();
-      });
-      return true;
-    }
-    const customEffect = turnEffect();
-    const animate = customEffect && Math.abs(delta) === 1;
-    if (animate) pageTurn.commit(pageStep, state.page, delta, customEffect);
-    await show(target, undefined, undefined, Boolean(animate));
+    if (target < 0 || target >= state.pages) return false;
+    await show(target);
     onShown();
     return true;
   }
@@ -949,19 +916,8 @@ export function createPagination({
     }
   }
 
-  function turnEffect() {
-    // Very long chapters use programmatic scrollLeft to avoid WebView transform limits.
-    return !isScrolled() && !nativePagedScroll ? pageTurn?.effect() : null;
-  }
-
-  function previewSwipe(deltaX, clientY) {
+  function previewSwipe(deltaX) {
     if (isScrolled()) return;
-    const effect = turnEffect();
-    if (effect && !book.hasAttribute("data-swipe-dragging")) {
-      pageTurn.preview(pageStep, state.page, state.pages, deltaX, effect, clientY);
-      return;
-    }
-    pageTurn?.stop();
     if (!book.hasAttribute("data-swipe-dragging")) {
       stopSettle();
       swipeOrigin = nativePagedScroll ? page.scrollLeft : state.page * pageStep;
@@ -976,12 +932,8 @@ export function createPagination({
     });
   }
 
-  function finishSwipe(deltaX, clientY) {
-    if (!book.hasAttribute("data-swipe-dragging")) {
-      const effect = turnEffect();
-      if (effect) pageTurn.preview(pageStep, state.page, state.pages, deltaX, effect, clientY);
-      return;
-    }
+  function finishSwipe(deltaX) {
+    if (!book.hasAttribute("data-swipe-dragging")) return;
     swipeDelta = deltaX;
     if (swipeFrame) cancelAnimationFrame(swipeFrame);
     swipeFrame = 0;
@@ -990,7 +942,6 @@ export function createPagination({
   }
 
   function cancelSwipe() {
-    pageTurn?.cancel();
     if (book.hasAttribute("data-swipe-dragging")) showPage();
   }
 

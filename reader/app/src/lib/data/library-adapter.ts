@@ -13,36 +13,30 @@ import {
   type LocalDictionary,
 } from "../../dictionary.ts";
 import {
+  abortLocalDataRestore,
+  updateFavorites,
+  type RestoreSummary,
   applyBookLocalStateDeletion,
   backupLocalData as tauriBackupLocalData,
   captureLocalDataState,
   changeShelfGroups as tauriChangeShelfGroups,
   commitLocalDataRestore,
-  coverUrl,
   deleteBooksSerially,
   finishLocalDataRestore,
   importBooks as tauriImportBooks,
   libraryAvailable,
   listBooks as tauriListBooks,
   listShelf as tauriListShelf,
-  openReadingMemoryHit as tauriOpenReadingMemoryHit,
   pendingLocalDataRestore,
-  prepareBookLaunch as tauriPrepareBookLaunch,
   prepareLocalDataRestore,
-  prepareReadingMemoryLaunch as tauriPrepareReadingMemoryLaunch,
-  readAppTheme,
   readStorageUsage as tauriReadStorageUsage,
   removeBook as tauriRemoveBook,
   removeBooksSerially,
   replaceLocalDataState,
-  resetBookCover as tauriResetBookCover,
   resetReaderApplicationPreferences,
   rollbackLocalDataRestore,
-  setBookCover as tauriSetBookCover,
   shelfRegistration,
   updateBookOrganization as tauriUpdateBookOrganization,
-  writeAppTheme,
-  type AppTheme,
   type BatchRemoveResult,
   type BookOrganization,
   type ImportReport,
@@ -50,7 +44,6 @@ import {
   type LibraryShelf,
   type ShelfGroupChange,
   type ShelfGrouping,
-  type ReadingMemoryJump,
   type StorageUsage,
 } from "../../library.ts";
 import {
@@ -58,15 +51,12 @@ import {
   DEMO_DICTIONARIES,
   DEMO_DICTIONARY_ENTRIES,
   DEMO_PRIMARY_BOOK_ID,
-  generateDemoCoverSvg,
   seedDemoLocalStorageIfEmpty,
 } from "./demo-seed.ts";
 import { isTauriRuntime } from "./runtime.ts";
-import { syncSystemBarsMode } from "./system-bars.ts";
 
 const DEMO_BOOKS_KEY = "atha.demo.books.v1";
 const DEMO_DICT_KEY = "atha.demo.dictionaries.v1";
-const DEMO_COVER_KEY = "atha.demo.custom_covers.v1";
 const DEMO_GROUPING_KEY = "atha.demo.shelf_groups.v1";
 
 function loadDemoGrouping(books: LibraryBook[]): ShelfGrouping {
@@ -113,24 +103,6 @@ function loadDemoDictionaries(): LocalDictionary[] {
 
 function saveDemoDictionaries(dicts: LocalDictionary[]): void {
   window.localStorage.setItem(DEMO_DICT_KEY, JSON.stringify(dicts));
-}
-
-function loadDemoCustomCovers(): Record<string, string> {
-  try {
-    const raw = window.localStorage.getItem(DEMO_COVER_KEY);
-    return raw ? (JSON.parse(raw) as Record<string, string>) : {};
-  } catch {
-    return {};
-  }
-}
-
-export function resolveBookCoverUrl(book: LibraryBook, index: number, revision = 0): string {
-  if (isTauriRuntime() && libraryAvailable) {
-    return coverUrl(book.id, revision);
-  }
-  const custom = loadDemoCustomCovers()[book.id];
-  if (book.hasCustomCover && custom) return custom;
-  return generateDemoCoverSvg(book.title, book.authors.join(" · "), index);
 }
 
 export async function listLibraryBooks(): Promise<LibraryBook[]> {
@@ -208,7 +180,15 @@ export async function importLibraryBooks(): Promise<ImportReport | null> {
   };
   const updated = [newBook, ...existing];
   saveDemoBooks(updated);
-  return { books: updated, failures: [] };
+  return { books: updated, failures: [], imported: [newBook.title] };
+}
+
+export async function updateLibraryFavorites(targets: LibraryBook[], favorite: boolean) {
+  if (isTauriRuntime() && libraryAvailable) return updateFavorites(targets.map(shelfRegistration), favorite);
+  const ids = new Set(targets.map(book => book.id));
+  const books = loadDemoBooks().map(book => ids.has(book.id) ? { ...book, favorite } : book);
+  saveDemoBooks(books);
+  return { books, completed: targets.length };
 }
 
 export async function updateLibraryBookOrganization(
@@ -223,33 +203,6 @@ export async function updateLibraryBookOrganization(
   );
   saveDemoBooks(books);
   return books;
-}
-
-export async function setLibraryBookCover(id: string): Promise<LibraryBook[] | null> {
-  if (isTauriRuntime() && libraryAvailable) {
-    return tauriSetBookCover(id);
-  }
-  const books = loadDemoBooks();
-  const target = books.find((b) => b.id === id);
-  if (!target) return null;
-  const covers = loadDemoCustomCovers();
-  covers[id] = generateDemoCoverSvg(target.title, target.authors.join(" · "), 5);
-  window.localStorage.setItem(DEMO_COVER_KEY, JSON.stringify(covers));
-  const updated = books.map((b) => (b.id === id ? { ...b, hasCover: true, hasCustomCover: true } : b));
-  saveDemoBooks(updated);
-  return updated;
-}
-
-export async function resetLibraryBookCover(id: string): Promise<LibraryBook[]> {
-  if (isTauriRuntime() && libraryAvailable) {
-    return tauriResetBookCover(id);
-  }
-  const covers = loadDemoCustomCovers();
-  delete covers[id];
-  window.localStorage.setItem(DEMO_COVER_KEY, JSON.stringify(covers));
-  const updated = loadDemoBooks().map((b) => (b.id === id ? { ...b, hasCustomCover: false } : b));
-  saveDemoBooks(updated);
-  return updated;
 }
 
 export async function removeLibraryBook(id: string): Promise<LibraryBook[]> {
@@ -277,86 +230,6 @@ async function deleteDemoBookData(id: string): Promise<LibraryBook[]> {
   const updated = loadDemoBooks().filter((b) => b.id !== id);
   saveDemoBooks(updated);
   return updated;
-}
-
-function isAndroidAppShell(): boolean {
-  // Same-document navigation does not require the optional AndroidX WebView bridge.
-  return typeof window !== "undefined" && (Boolean(window.AthaSystemBars) || /\bAndroid\b/.test(window.navigator.userAgent));
-}
-
-function normalizeAppHref(href: string): string {
-  return href.startsWith("/") ? href : `/${href}`;
-}
-
-function manifestFromHref(href: string, fallback = ".atha-reader.json"): string {
-  const idx = href.indexOf("?");
-  if (idx < 0) return fallback;
-  return new URLSearchParams(href.slice(idx + 1)).get("manifest") || fallback;
-}
-
-export function opensShelfReaderInPlace(): boolean {
-  return !isTauriRuntime() || !libraryAvailable || isAndroidAppShell();
-}
-
-export async function prepareShelfReaderHref(id: string): Promise<string> {
-  if (isTauriRuntime() && libraryAvailable) {
-    const launch = await tauriPrepareBookLaunch(id);
-    return normalizeAppHref(launch.href);
-  }
-  return `?manifest=${encodeURIComponent("demo/manifest.json")}&version=${encodeURIComponent(id)}`;
-}
-
-export function activateShelfReader(href: string): string {
-  history.replaceState({ athaReaderSpa: true }, "", href);
-  return manifestFromHref(href);
-}
-
-export async function launchReadingMemoryHit(
-  hit: ReadingMemoryJump,
-  onSpaLaunch: (bookId: string, manifestPath: string, jump: ReadingMemoryJump) => void,
-  canActivate: () => boolean,
-): Promise<void> {
-  if (isTauriRuntime() && libraryAvailable) {
-    if (!isAndroidAppShell()) {
-      await tauriOpenReadingMemoryHit(hit);
-      return;
-    }
-    const href = await tauriPrepareReadingMemoryLaunch(hit);
-    if (!canActivate()) return;
-    const nextHref = normalizeAppHref(href);
-    history.replaceState({ athaReaderSpa: true }, "", nextHref);
-    onSpaLaunch(hit.editionId, manifestFromHref(nextHref), hit);
-    return;
-  }
-  if (!canActivate()) return;
-  history.replaceState(
-    { athaReaderSpa: true },
-    "",
-    `?manifest=${encodeURIComponent("demo/manifest.json")}&version=${encodeURIComponent(hit.editionId)}`,
-  );
-  onSpaLaunch(hit.editionId, "demo/manifest.json", hit);
-}
-
-export function getAppTheme(): AppTheme {
-  return readAppTheme();
-}
-
-export function setAppTheme(theme: AppTheme): void {
-  writeAppTheme(theme);
-  applyAppThemeToDocument(theme);
-}
-
-export function applyAppThemeToDocument(theme: AppTheme): void {
-  if (typeof document === "undefined") return;
-  const resolved =
-    theme === "system"
-      ? window.matchMedia?.("(prefers-color-scheme: dark)").matches
-        ? "dark"
-        : "light"
-      : theme;
-  delete document.documentElement.dataset.openingTheme;
-  document.documentElement.dataset.appTheme = resolved;
-  syncSystemBarsMode(false, resolved === "dark");
 }
 
 export function resetGlobalReaderDefaults(): boolean {
@@ -525,11 +398,19 @@ export function resumeLibraryLocalDataRestore(): Promise<void> {
   });
 }
 
-export async function restoreFullLocalDataBackup(file?: File | null): Promise<{ ok: boolean; label: string }> {
+export async function restoreFullLocalDataBackup(file: File | null, confirm: (summary: RestoreSummary) => Promise<boolean>): Promise<{ ok: boolean; label: string }> {
   if (isTauriRuntime() && libraryAvailable) {
     return serializeLocalDataRestore(async () => {
       const pending = await prepareLocalDataRestore(captureLocalDataState());
       if (!pending) return { ok: false, label: "已取消恢复" };
+      let approved = false;
+      try {
+        if (!pending.summary) throw new Error("missing-restore-summary");
+        approved = await confirm(pending.summary);
+      } finally {
+        if (!approved) await abortLocalDataRestore(pending.token);
+      }
+      if (!approved) return { ok: false, label: "已取消恢复" };
       try {
         const committed = await commitLocalDataRestore(pending.token);
         replaceLocalDataState(committed.browserState);

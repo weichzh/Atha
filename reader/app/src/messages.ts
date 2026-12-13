@@ -122,10 +122,39 @@ export interface MessageSearchTarget {
   updatedAt: number;
 }
 
+export type NotesHit = MessageSearchHit & { target: MessageSearchTarget };
+
+export function matchesTarget(conv: ConversationView | undefined, hit: NotesHit, edition: string): boolean {
+  const root = conv?.messages[0];
+  if (conv?.id !== hit.conversationId || conv.editionId !== edition ||
+      root?.id !== hit.target.rootMessageId || root.deleted || root.source?.section !== hit.section) return false;
+  if (hit.target.kind === "source") {
+    return hit.messageId === root.id && root.source.id === hit.target.versionId;
+  }
+  const message = conv.messages.find((m) => m.id === hit.messageId);
+  return message?.kind === "text" && !message.deleted && message.revisionId === hit.target.versionId;
+}
+
 export type ReadingMemoryFilter = "all" | "source" | "annotation" | "conversation";
 export type ReadingMemorySort = "relevance" | "recent";
 
+export type ReadingReview =
+  | { kind: "revisited" | "unanswered" | "timeline" }
+  | { kind: "anniversary"; start: number; end: number }
+  | { kind: "related"; exclude: string }
+  | { kind: "message"; edition: string; id: string };
+
+export interface MessageLink {
+  id: string;
+  incoming: boolean;
+  reply: boolean;
+  preview: string;
+  updatedAt: number;
+}
+
 export interface ReadingMemoryHit {
+  createdAt: number;
+  revisedAt: number;
   messageId: string;
   rootMessageId: string;
   conversationId: string;
@@ -177,11 +206,38 @@ export interface LegacyImport {
   items: LegacyAnnotationInput[];
 }
 
+export interface RootIndexEntry {
+  id: string;
+  conversationId: string;
+  revisionId: string;
+  sourceId: string;
+  section: string;
+  canonicalLocator: string;
+  selectedText: string;
+  note: boolean;
+  updatedAt: number;
+}
+
+export interface DeletedMessage {
+  id: string;
+  revisionId: string;
+  deletedAt: number;
+  root: boolean;
+  preview: string;
+}
+
 export const messageClient = Object.freeze({
   edition: (contentVersion: string) =>
     invoke<EditionInput>("message_edition_context", { contentVersion }),
-  roots: (editionId: string, section: string | null = null) =>
-    invoke<RootMessageView[]>("message_roots", { editionId, section }),
+  roots: (editionId: string, section: string | null = null, offset?: number) =>
+    invoke<RootMessageView[]>("message_roots", { editionId, section, offset }),
+  rootIndex: (editionId: string, section: string | null) =>
+    invoke<RootIndexEntry[]>("message_root_index", { editionId, section }),
+  conversationId: (editionId: string, messageId: string) =>
+    invoke<string>("message_conversation_id", { editionId, messageId }),
+  trash: (editionId: string) => invoke<DeletedMessage[]>("message_trash", { editionId }),
+  restoreDeleted: (editionId: string, item: DeletedMessage) =>
+    invoke<void>("message_restore_deleted", { editionId, item }),
   conversation: (conversationId: string) =>
     invoke<ConversationView>("message_conversation", { conversationId }),
   conversations: (editionId: string, section: string | null = null) =>
@@ -207,8 +263,10 @@ export const messageClient = Object.freeze({
     invoke<{ messageId: string; revisionId: string }>("message_reply", { draft }),
   remove: (messageId: string, expectedRevisionId: string) =>
     invoke<void>("message_delete", { messageId, expectedRevisionId }),
-  search: (editionId: string, text: string, section: string | null = null, matchTargets?: true) =>
-    invoke<MessageSearchHit[]>("message_search", { search: { editionId, text, section }, matchTargets }),
+  search: (editionId: string, text: string, section: string | null = null, matchTargets?: true, offset?: number) =>
+    invoke<MessageSearchHit[]>("message_search", { search: { editionId, text, section }, matchTargets, offset }),
+  links: (editionId: string, messageId: string, offset: number) =>
+    invoke<MessageLink[]>("message_links", { editionId, messageId, offset }),
   relationships: (messageId: string) =>
     invoke<{ references: string[]; referencedBy: string[] }>("message_relationships", {
       messageId,
@@ -236,8 +294,8 @@ export const messageClient = Object.freeze({
 });
 
 export const readingMemoryClient = Object.freeze({
-  search: (query: string, filter?: ReadingMemoryFilter, sort?: ReadingMemorySort, editionId?: string) =>
-    invoke<ReadingMemoryHit[]>("reading_memory_search", { query, filter, sort, editionId }),
+  search: (query: string, filter?: ReadingMemoryFilter, sort?: ReadingMemorySort, editionId?: string, offset?: number, review?: ReadingReview) =>
+    invoke<ReadingMemoryHit[]>("reading_memory_search", { query, filter, sort, editionId, offset, review }),
   sourceCaptures: (rootMessageId: string) =>
     invoke<SourceCaptureView[]>("reading_memory_source_captures", { rootMessageId }),
   snapshotResource: (sourceId: string, sourcePath: string) =>

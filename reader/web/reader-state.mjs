@@ -19,6 +19,7 @@ export function createReaderState({
   preferences,
   locator,
   assert,
+  canSampleProgress = () => true,
   recordShelfReading = false,
   wallNow = () => Date.now(),
 }) {
@@ -257,7 +258,7 @@ export function createReaderState({
   function flushOnExit() {
     // Scroll settling is asynchronous; capture the visible position even when
     // its idle callback has not yet run.
-    if (readingMoment && pagination.isScrolled()) {
+    if (readingMoment && pagination.isScrolled() && canSampleProgress()) {
       const movedAt = pagination.takeReadingScroll();
       scheduleProgress(movedAt !== null, movedAt !== null, movedAt, true);
     }

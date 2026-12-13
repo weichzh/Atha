@@ -423,6 +423,50 @@ impl LocalLibrary {
         })
     }
 
+    pub fn set_favorites(
+        &self,
+        targets: &[ShelfRegistration],
+        favorite: bool,
+    ) -> Result<usize, LibraryError> {
+        if targets.is_empty() || targets.len() > 20_000 {
+            return Err(LibraryError::InvalidOrganization);
+        }
+        let mut completed = 0;
+        for target in targets {
+            let record = read_record(&self.record_path(&target.id)?);
+            if !record.is_ok_and(|book| book.registration() == target.registration) {
+                break;
+            }
+            if self
+                .update_book_organization(
+                    &target.id,
+                    BookOrganization {
+                        favorite: Some(favorite),
+                        ..BookOrganization::default()
+                    },
+                )
+                .is_err()
+            {
+                break;
+            }
+            completed += 1;
+        }
+        Ok(completed)
+    }
+
+    pub fn missing_book_sources(&self) -> Result<Vec<String>, LibraryError> {
+        let (records, sources, _) = self.durable_state()?;
+        let ids = sources
+            .iter()
+            .filter_map(|(_, name)| name.split_once('.').map(|(id, _)| id))
+            .collect::<HashSet<_>>();
+        Ok(records
+            .into_iter()
+            .filter(|record| !ids.contains(record.id.as_str()))
+            .map(|record| format!("{}（{}）", record.title, &record.id[..8]))
+            .collect())
+    }
+
     pub fn update_book_organization(
         &self,
         id: &str,

@@ -7,7 +7,7 @@ if [[ $# == 1 && ( $1 == --help || $1 == -h ) ]]; then usage; exit 0; fi
 if (($# != 1)); then usage >&2; exit 2; fi
 case "$1" in
   interaction) tests=(reader/web/{interaction,navigation,selection}.test.mjs) ;;
-  messages) tests=(reader/web/{conversations,message-store}.test.mjs reader/app/tests/message-{doc,markdown}.test.ts) ;;
+  messages) tests=(reader/web/{conversations,message-store}.test.mjs reader/app/tests/message-{annotations,doc,markdown}.test.ts reader/app/tests/notes-markdown.test.ts) ;;
   shelf) tests=(reader/app/tests/{library-organization,shelf-browse,shelf-reading,shelf-session}.test.ts) ;;
   *) usage >&2; exit 2 ;;
 esac
