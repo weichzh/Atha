@@ -1,15 +1,16 @@
 <script lang="ts">
-  import type { LibraryBook } from "../../library.ts";
-  import type { ShelfEntry } from "../../shelf-browse.ts";
+  import { itemKey } from "../../shelf-arrangement.ts";
+  import type { ShelfState } from "./shelf-state.svelte.ts";
   import BookItem from "./BookItem.svelte";
-  let { items, current, open }: {
-    items: ShelfEntry[]; current: string | undefined; open: (book: LibraryBook) => void;
-  } = $props();
+
+  let { shelf }: { shelf: ShelfState } = $props();
 </script>
 
 <div class="grid">
-  {#each items as entry (entry.book.id)}
-    <BookItem {entry} current={entry.book.id === current} {open} />
+  {#each shelf.items as item (itemKey(item))}
+    <BookItem {item} pinned={shelf.pinned.has(itemKey(item))} selection={shelf.selection}
+      current={"book" in item && item.book.id === shelf.current?.book.id}
+      open={() => "book" in item ? shelf.open(item.book) : shelf.enterGroup(item.id)} />
   {/each}
 </div>
 

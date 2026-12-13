@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { LibraryBook } from "../src/library.ts";
+import { arrange, itemKey, reconcile, setPinned } from "../src/shelf-arrangement.ts";
 import type { ShelfReading } from "../src/shelf-reading.ts";
 import {
-  browseShelf, chooseShelfSort, indexShelf, parseOrganizationField, recentShelf, shelfInitial, shelfRangeEntries, type ShelfSort,
+  browseShelf, chooseShelfSort, groupShelf, indexShelf, parseOrganizationField, recentShelf, shelfInitial, shelfRangeEntries, type ShelfSort,
 } from "../src/shelf-browse.ts";
 
 const books: LibraryBook[] = [
@@ -78,4 +79,42 @@ test("收藏与查询取交集，沿用当前排序；续读仍保留日期精�
   assert.deepEqual(order("progress", false, "a 2 世界文学"), ["3"]);
   assert.deepEqual(ids(recentShelf(entries)), ["2", "1"]);
   assert.deepEqual(parseOrganizationField(" 小说 \n小说\r\n  \n文学、语言\n"), ["小说", "文学、语言"]);
+});
+
+test("手动分组保留排序，同一登记只显示在组内，失效归属不隐藏书籍", () => {
+  const entries = indexShelf(books, new Map());
+  const ordered = browseShelf(entries, "", { field: "title", reversed: true });
+  const groups = [{ id: "fiction", name: "小说" }, { id: "empty", name: "空分组" }];
+  const members = [
+    { id: "1", registration: "legacy:0", groupId: "fiction" },
+    { id: "3", registration: "legacy:2", groupId: "fiction" },
+    { id: "2", registration: "previous", groupId: "fiction" },
+    { id: "4", registration: "legacy:3", groupId: "missing" },
+  ];
+  const { groups: groupedEntries, loose } = groupShelf(ordered, { groups, members });
+  const grouped = new Set(["1", "3"]);
+  assert.deepEqual(groupedEntries[0].entries, ordered.filter(entry => grouped.has(entry.book.id)));
+  assert.deepEqual(groupedEntries[1].entries, []);
+  assert.deepEqual(loose, ordered.filter(entry => !grouped.has(entry.book.id)));
+  assert.equal(browseShelf(entries, "村上", { field: "title", reversed: false }, true).length, 1);
+});
+
+test("分组和书混排，置顶和取消置顶移至各自首位，重新登记不沿用旧位置", () => {
+  const [a, b, c, d] = entries;
+  const group = { id: "math", name: "数学", entries: [d] };
+  const items = [a, group, b];
+  const moved = reconcile(items, reconcile([b, a, group]));
+  assert.deepEqual(arrange(items, moved), [b, a, group]);
+  const first = setPinned(moved, new Set([itemKey(group)]), true);
+  const both = setPinned(first, new Set([itemKey(a)]), true);
+  assert.deepEqual(arrange(items, both), [a, group, b]);
+  const added = reconcile([c, ...items], both);
+  assert.deepEqual(arrange([c, ...items], added), [a, group, c, b]);
+  assert.deepEqual(arrange([c, ...items], setPinned(added, new Set([itemKey(a)]), false)), [group, a, c, b]);
+  const unpinned = setPinned(added, new Set([itemKey(group)]), false);
+  assert.deepEqual(arrange([c, ...items], unpinned), [a, group, c, b]);
+  const replacement = { ...a, book: { ...a.book, registration: "new" } };
+  const updated = reconcile([group, replacement, b], unpinned);
+  assert.deepEqual(arrange([group, replacement, b], updated), [replacement, group, b]);
+  assert.ok(updated.every(p => !p.pinned));
 });

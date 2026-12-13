@@ -1,4 +1,4 @@
-import type { LibraryBook } from "./library";
+import { shelfRegistration, type LibraryBook, type ShelfGrouping, type ShelfGroup } from "./library.ts";
 import type { ShelfReading } from "./shelf-reading";
 
 // Each option names its default and reversed direction independently of its label.
@@ -13,7 +13,7 @@ export type ShelfSort = (typeof shelfSorts)[number][0];
 export type ShelfOrder = { field: ShelfSort; reversed: boolean };
 export type ShelfLayout = "grid" | "list";
 export const recentReadingSort = ["lastRead", "最近阅读", "由新到旧", "由旧到新"] as const;
-export type ShelfBrowseOrder = { field: ShelfSort | typeof recentReadingSort[0]; reversed: boolean };
+export type ShelfBrowseOrder = { field: "manual" | ShelfSort | typeof recentReadingSort[0]; reversed: boolean };
 export const shelfRanges = [["all", "全部藏书"], ["favorites", "收藏"]] as const;
 export type ShelfRange = (typeof shelfRanges)[number][0];
 
@@ -61,6 +61,22 @@ export function indexShelf(books: LibraryBook[], reading: ReadonlyMap<string, Sh
 }
 export type ShelfEntry = ReturnType<typeof indexShelf>[number];
 
+export type ShelfGroupEntry = ShelfGroup & { entries: ShelfEntry[] };
+
+export function groupShelf(entries: ShelfEntry[], grouping: ShelfGrouping) {
+  const groups = grouping.groups.map<ShelfGroupEntry>(group => ({ ...group, entries: [] }));
+  const byId = new Map(groups.map(group => [group.id, group]));
+  const membership = new Map(grouping.members.map(member => [member.id, member]));
+  const loose: ShelfEntry[] = [];
+  for (const entry of entries) {
+    const member = membership.get(entry.book.id);
+    const group = member && member.registration === shelfRegistration(entry.book).registration
+      ? byId.get(member.groupId) : undefined;
+    (group?.entries ?? loose).push(entry);
+  }
+  return { groups, loose };
+}
+
 export function shelfRangeEntries(entries: ShelfEntry[], range: ShelfRange): ShelfEntry[] {
   return range === "favorites" ? entries.filter(({ book }) => book.favorite) : entries;
 }
@@ -103,6 +119,7 @@ export function browseShelf(entries: ShelfEntry[], query: string, order: ShelfBr
     .sort((left, right) => {
       let primary: number;
       switch (order.field) {
+        case "manual": return 0;
         case "title": primary = titleOrder(left, right); break;
         case "author": {
           const missing = Number(!left.author) - Number(!right.author);

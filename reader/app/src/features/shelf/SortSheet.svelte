@@ -5,7 +5,7 @@
   let { opened, order, choose, close }: {
     opened: boolean; order: ShelfBrowseOrder; choose: (order: ShelfBrowseOrder) => void; close: () => void;
   } = $props();
-  const options = [recentReadingSort, ...shelfSorts];
+  const options = [["manual", "默认排序"], recentReadingSort, ...shelfSorts] as const;
 </script>
 
 <Sheet {opened} style="height:auto" backdrop swipeToClose closeByBackdropClick onSheetClose={close}>

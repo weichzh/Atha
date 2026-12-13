@@ -4,6 +4,8 @@
   import { registerBackHandler } from "../lib/data/back-stack.ts";
   import ShelfPage from "../features/shelf/ShelfPage.svelte";
   import { ShelfState, type EnterReader } from "../features/shelf/shelf-state.svelte.ts";
+  import SelectionBar from "../features/shelf/SelectionBar.svelte";
+  import SelectionSheet from "../features/shelf/SelectionSheet.svelte";
   import NowReadingBar from "../shared/components/NowReadingBar.svelte";
 
   let { enter, reading }: { enter: EnterReader; reading: boolean } = $props();
@@ -24,12 +26,15 @@
 </script>
 
 <svelte:window onpageshow={event => { if (event.persisted) location.reload(); }} />
-<div class="library" inert={state.busy || reading}>
+<div class="library" inert={state.busy || reading || state.selection.saving}>
   <ShelfPage shelf={state} />
-  {#if state.current}
+  {#if state.selection.active}
+    <SelectionBar shelf={state} />
+  {:else if state.current}
     <NowReadingBar entries={state.recent} bind:index={state.recentIndex} open={book => state.open(book)} />
   {/if}
 </div>
+<SelectionSheet selection={state.selection} />
 {#if state.busy && !reading}
   <div class="overlay">
     <Preloader />

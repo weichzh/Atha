@@ -40,7 +40,7 @@ test("从书架搜索样书，翻页后返回并在刷新后续读", async t => 
   await page.evaluate(() => document.documentElement.style.removeProperty("--app-safe-area-top"));
   await sort.tap();
   await sheet.waitFor();
-  assert.equal(await sheet.getByLabel("最近阅读").isChecked(), true);
+  assert.equal(await sheet.getByLabel("默认排序").isChecked(), true);
   await sheet.getByText("书名", { exact: true }).tap();
   await sheet.waitFor({ state: "hidden" });
   await page.getByLabel("搜索", { exact: true }).tap();
@@ -155,5 +155,81 @@ test("从书架搜索样书，翻页后返回并在刷新后续读", async t => 
     assert.ok(await metadata.locator(".author").evaluate(node => node.scrollWidth > node.clientWidth));
     assert.ok(await metadata.locator(".percent").evaluate(node => node.scrollWidth === node.clientWidth));
   }
+  assert.deepEqual(errors, []);
+});
+
+test("选择模式替换续读栏，搜索、详情和返回操作保留上下文", async t => {
+  const server = await preview({ preview: { host: "127.0.0.1", port: 0 } });
+  t.after(() => server.close());
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage({ viewport: { width: 360, height: 720 }, hasTouch: true, isMobile: true });
+  page.setDefaultTimeout(5000);
+  const errors = [];
+  page.on("pageerror", error => errors.push(error.message));
+  await page.goto(server.resolvedUrls.local[0]);
+  const button = name => page.getByRole("button", { name, exact: true });
+  const book = page.locator("main button").first();
+  const actions = page.getByRole("group", { name: "书籍操作", exact: true });
+  const gesture = await page.context().newCDPSession(page);
+  const rect = await book.boundingBox();
+  await gesture.send("Input.dispatchTouchEvent", {
+    type: "touchStart", touchPoints: [{ x: rect.x + 25, y: rect.y + 40 }],
+  });
+  await actions.waitFor();
+  await gesture.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: 90, y: 245 }] });
+  assert.deepEqual(await book.boundingBox(), rect);
+  await gesture.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  assert.equal(await book.getAttribute("aria-pressed"), "true");
+  await button("退出选择").tap();
+  await button("选择书籍").tap();
+  await actions.waitFor();
+  assert.ok(await button("详情").isDisabled());
+  const count = await page.getByText("已选 0 本").boundingBox();
+  const selectAll = await button("全选").boundingBox();
+  assert.ok(count.height <= 48 && count.x + count.width < selectAll.x);
+  assert.ok(selectAll.x + selectAll.width >= 340);
+  await book.tap();
+  assert.equal(await book.getAttribute("aria-pressed"), "true");
+  await button("置顶").tap();
+  await actions.waitFor({ state: "hidden" });
+  await page.reload();
+  await book.getByLabel("已置顶").waitFor();
+  await button("选择书籍").tap();
+  await book.tap();
+  await button("取消置顶").tap();
+  await actions.waitFor({ state: "hidden" });
+  assert.equal(await book.getByLabel("已置顶").count(), 0);
+  await button("选择书籍").tap();
+  await book.tap();
+  await button("详情").tap();
+  await button("关闭").waitFor();
+  await page.keyboard.press("Escape");
+  await button("关闭").waitFor({ state: "hidden" });
+  await button("取消全选").tap();
+  assert.equal(await book.getAttribute("aria-pressed"), "false");
+  await button("全选").tap();
+  await button("退出选择").tap();
+  await actions.waitFor({ state: "hidden" });
+  await book.tap();
+  await button("下一页").waitFor();
+  await page.keyboard.press("Escape");
+  const resume = page.getByRole("button", { name: /继续阅读/ });
+  await resume.waitFor();
+  await button("搜索").tap();
+  await page.getByRole("searchbox").fill("vance");
+  const box = await book.boundingBox();
+  const touch = await page.context().newCDPSession(page);
+  await touch.send("Input.dispatchTouchEvent", {
+    type: "touchStart", touchPoints: [{ x: box.x + 20, y: box.y + 25 }],
+  });
+  await actions.waitFor();
+  await touch.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  await page.getByText("已选 1 本").waitFor();
+  assert.equal(await resume.count(), 0);
+  assert.equal(await book.getAttribute("aria-pressed"), "true");
+  await page.keyboard.press("Escape");
+  await resume.waitFor();
+  assert.equal(await page.getByRole("searchbox").inputValue(), "vance");
   assert.deepEqual(errors, []);
 });

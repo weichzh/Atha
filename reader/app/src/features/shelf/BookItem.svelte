@@ -1,30 +1,93 @@
 <script lang="ts">
-  import type { LibraryBook } from "../../library.ts";
-  import type { ShelfEntry } from "../../shelf-browse.ts";
+  import type { ShelfSelection } from "./shelf-selection.svelte.ts";
+  import { itemId, type ShelfItem } from "../../shelf-arrangement.ts";
+  import GroupCover from "./GroupCover.svelte";
   import BookCover from "../../shared/components/BookCover.svelte";
   import Icon from "../../shared/components/Icon.svelte";
-  let { entry, current, open }: {
-    entry: ShelfEntry; current: boolean; open: (book: LibraryBook) => void;
+  let { item, current, selection, open, pinned }: {
+    item: ShelfItem; current: boolean; selection: ShelfSelection; open: () => void; pinned: boolean;
   } = $props();
-  const percent = $derived(entry.fact?.percent);
+  const id = $derived(itemId(item));
+  const checked = $derived(selection.ids.has(id));
+  let timer: ReturnType<typeof setTimeout>;
+  let startX = 0, startY = 0;
+  let pressed = false;
+
+  function start(event: PointerEvent) {
+    clearTimeout(timer);
+    pressed = false;
+    if (event.button || !event.isPrimary || selection.active) return;
+    const node = event.currentTarget as HTMLButtonElement;
+    startX = event.clientX;
+    startY = event.clientY;
+    timer = setTimeout(() => {
+      if (!node.isConnected || !node.contains(document.elementFromPoint(startX, startY))) return;
+      pressed = true;
+      window.AthaSystemBars?.postMessage("haptic:longPress");
+      selection.toggle(id);
+    }, 500);
+  }
+
+  function move(event: PointerEvent) {
+    if (Math.hypot(event.clientX - startX, event.clientY - startY) > 8) clearTimeout(timer);
+  }
+
+  function activate(event: MouseEvent) {
+    if (pressed && event.detail) {
+      pressed = false;
+      return;
+    }
+    if (selection.active) selection.toggle(id);
+    else open();
+  }
 </script>
 
-<button aria-current={current ? "true" : undefined} onclick={() => open(entry.book)}>
+<button aria-current={current && !selection.active ? "true" : undefined}
+  aria-pressed={selection.active ? checked : undefined} onclick={activate}
+  onpointerdown={start} onpointermove={move}
+  onpointerup={() => clearTimeout(timer)} onpointercancel={() => clearTimeout(timer)}
+  onpointerleave={() => clearTimeout(timer)}>
   <span class="art">
-    <BookCover book={entry.book} />
-    {#if current}<span class="mark"><Icon name="bars" /></span>{/if}
+    {#if "book" in item}
+      <BookCover book={item.book} />
+    {:else}
+      <GroupCover group={item} />
+    {/if}
+    {#if pinned}<span class="pin" aria-label="已置顶"><Icon name="pin" /></span>{/if}
+    {#if selection.active}
+      <span class="choice" class:checked>{#if checked}<Icon name="check" />{/if}</span>
+    {:else if current}
+      <span class="mark"><Icon name="bars" /></span>
+    {/if}
   </span>
-  <b>{entry.book.title}</b>
-  <small>
-    <span class="author">{entry.author}</span>
-    {#if percent != null}<span class="percent">{percent}%</span>{/if}
-  </small>
+  {#if "book" in item}
+    <b>{item.book.title}</b>
+    <small>
+      <span class="author">{item.author}</span>
+      {#if item.fact?.percent != null}<span class="percent">{item.fact.percent}%</span>{/if}
+    </small>
+  {:else}
+    <b>{item.name}</b>
+    <small class="group"><Icon name="group" />分组 · {item.entries.length} 本</small>
+  {/if}
 </button>
 
 <style>
   button { position: relative; overflow: hidden; width: 100%; min-width: 0; text-align: left; font: inherit; background: none; padding: 0; border: 0; color: inherit; }
   button:active { opacity: .72; }
+  .art :global(img) { -webkit-user-drag: none; }
   .art { position: relative; display: block; }
+  .group { align-items: center; }
+  .group :global(svg) { width: 14px; height: 14px; }
+  .pin { position: absolute; right: 4px; top: 4px; background: #192824ed; color: white; padding: 4px; display: grid; border-radius: 50%; }
+  .pin :global(svg) { width: 16px; height: 16px; transform: rotate(35deg); }
+  .choice {
+    position: absolute; bottom: 6px; right: 6px; display: grid; place-items: center;
+    width: 24px; height: 24px; box-sizing: border-box; border: 2px solid white;
+    border-radius: 50%; color: white; background: #0004; box-shadow: 0 1px 4px #0005;
+  }
+  .choice.checked { background: var(--accent); }
+  .choice :global(svg) { width: 18px; height: 18px; stroke-width: 3; }
   .mark { position: absolute; right: 5px; bottom: 5px; display: grid; border-radius: 50%; background: #192824e8; color: white; }
   b, .author { display: block; white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
   b { margin: 8px 0 3px; font-size: 15px; font-weight: 600; }

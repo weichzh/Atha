@@ -41,18 +41,24 @@
       {#if shelf.canImport}<div><Button type="button" fill round onclick={() => shelf.add()}>导入本地书籍</Button></div>{/if}
     </div>
   {:else}
-    <main use:restoreScroll class:withBar={!!shelf.current}>
-      {#if shelf.items.length}
-        <BookGrid items={shelf.items} current={shelf.current?.book.id} open={book => shelf.open(book)} />
-      {:else}
-        <div class="empty"><p role="status">没有找到相关书籍</p><Button type="button" onclick={() => shelf.query = ""}>清除搜索</Button></div>
-      {/if}
-    </main>
+    {#key shelf.group?.id}
+      <main use:restoreScroll class:withBar={!!shelf.current || shelf.selection.active}>
+        {#if shelf.items.length}
+          <BookGrid {shelf} />
+        {:else if shelf.group && !shelf.query.trim()}
+          <div class="empty"><p role="status">这个分组还没有书</p>
+            <Button type="button" onclick={() => shelf.leaveGroup()}>返回全部藏书</Button>
+          </div>
+        {:else}
+          <div class="empty"><p role="status">没有找到相关书籍</p><Button type="button" onclick={() => shelf.query = ""}>清除搜索</Button></div>
+        {/if}
+      </main>
+    {/key}
   {/if}
 </Page>
 {#if shelf.count}
   <SortSheet opened={shelf.sorting} order={shelf.order} close={() => shelf.sorting = false}
-    choose={order => { shelf.order = order; area?.scrollTo(0, 0); shelf.sorting = false; }} />
+    choose={order => { shelf.chooseOrder(order); shelf.scroll = 0; area?.scrollTo(0, 0); }} />
 {/if}
 
 <style>

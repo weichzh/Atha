@@ -45,13 +45,13 @@ function readOrigin(value: unknown): ShelfOrigin | undefined {
 function readShelfOrder(value: unknown): ShelfBrowseOrder {
   if (value === "title-desc") return { field: "title", reversed: true };
   const saved = value && typeof value === "object" ? value as Partial<ShelfBrowseOrder> : null;
-  const field = saved?.field === "lastRead" ? "lastRead" : shelfSorts.find(([key]) => key === (saved?.field ?? value))?.[0] ?? "title";
+  const field = saved?.field === "lastRead" || saved?.field === "manual" ? saved.field : shelfSorts.find(([key]) => key === (saved?.field ?? value))?.[0] ?? "title";
   return { field, reversed: saved?.field === field && saved.reversed === true };
 }
 
 export function readShelfSession(): ShelfSession {
   const fallback = {
-    query: "", range: "all", sort: { field: "lastRead", reversed: false }, layout: "grid", position: emptyShelfPosition(),
+    query: "", range: "all", sort: { field: "manual", reversed: false }, layout: "grid", position: emptyShelfPosition(),
   } satisfies ShelfSession;
   try {
     const saved = JSON.parse(sessionStorage.getItem(shelfSessionKey) ?? "null") as

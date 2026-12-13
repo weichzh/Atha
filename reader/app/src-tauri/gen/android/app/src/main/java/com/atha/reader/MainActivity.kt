@@ -5,6 +5,7 @@ import android.graphics.Rect
 import android.os.BatteryManager
 import android.os.Bundle
 import android.view.ActionMode
+import android.view.HapticFeedbackConstants
 import android.view.Menu
 import android.view.MenuItem
 import android.view.View
@@ -40,6 +41,7 @@ private class SystemBarsBridge(private val activity: MainActivity, private val h
       }
       "selection:body" -> host.setBodySelection(true)
       "selection:none" -> host.setBodySelection(false)
+      "haptic:longPress" -> activity.window.decorView.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
       "battery:read" -> {
         val level = activity.getSystemService(BatteryManager::class.java)
           ?.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)
