@@ -16,7 +16,7 @@ $privateTxtEnvironmentName = 'ATHA_LOCAL_TXT_SAMPLE'
 $privateTxtTest = 'imports_private_local_txt_sample'
 $markdownSources = @(
     (Join-Path $repoRoot 'README.md'),
-    (Join-Path $repoRoot 'docs/architecture/READER-CORE.md')
+    (Join-Path $repoRoot 'docs/READER-CORE.md')
 )
 
 if ($BackendOnly -and ($PreparedMarkdownBookRoot.Count -gt 0 -or -not [string]::IsNullOrWhiteSpace($PreparedPrivateTxtBookRoot))) {

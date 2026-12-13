@@ -2,20 +2,22 @@
 
 Atha 是一个本地优先的个人阅读器项目。**当前仅阅读内核可用，没有可运行的应用前端。** 构建产物为内核库，无法用它启动或安装阅读应用。
 
+产品目标和需要保全的阅读资产见[项目上下文](CONTEXT.md)。
+
 ## 工程入口
 
-- [阅读内核](docs/architecture/READER-CORE.md)：正文解析、排版、搜索、定位和阅读状态。
-- [Rust 后端](backend/atha-backend/)：本地书籍导入、书架、离线词典、消息存储与资料库恢复。
-- [Windows 独立验证宿主](docs/decisions/ADR-0003-webview2-reader-host.md)：用 WebView2 验证阅读内核的兼容性、安全性和性能。
+[Rust 后端](backend/atha-backend/)校验书籍，生成只含已声明资源的书根。宿主负责窗口、文件访问和权限检查。[阅读内核](docs/READER-CORE.md)在 WebView 中排版，按内容版本和文内位置恢复阅读。书名和页码都不足以确定原文位置。
 
-在已配置项目依赖的仓库根目录检查并构建内核库：
+- 写笔记或回到原文：[消息与引用](docs/MESSAGE-READING.md)说明如何保存引文、修订和快照。
+- 修改存储：[消息数据库](docs/DATABASE.md)说明迁移和事务边界；[资料库恢复](docs/DATA-RECOVERY.md)说明备份范围、删书和中断恢复。
+- 接入宿主：[平台与取证](docs/PLATFORM.md)记录 Windows、Linux 和 Android 的差异。
+- 构建与测试：[开发与验收](docs/DEVELOPMENT.md)列出内核检查、公开样本和应用验收入口。
+
+在仓库根目录构建并用 Chromium 验证阅读内核：
 
 ```bash
-mise exec -- pnpm --dir reader/app check
-mise exec -- pnpm --dir reader/app build
+mise exec -- pnpm --dir reader/app test:kernel
 ```
-
-按改动范围选择[专项检查](docs/agents/workflow.md)。产品目标和需要保全的资料见[项目上下文](CONTEXT.md)，其他技术资料见[文档索引](docs/INDEX.md)。
 
 ## 许可证
 
