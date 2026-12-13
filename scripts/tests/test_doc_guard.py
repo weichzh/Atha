@@ -6,7 +6,6 @@ import tempfile
 import unittest
 from pathlib import Path
 
-
 SCRIPTS = Path(__file__).resolve().parents[1]
 READER = "reader/app/layout.ts"
 DOC = "docs/notes.md"
@@ -19,7 +18,11 @@ class DocGuardTests(unittest.TestCase):
         self.root = Path(temp.name) / "repo with spaces"
         self.root.mkdir()
         self.env = {
-            **{key: value for key, value in os.environ.items() if not key.startswith("GIT_")},
+            **{
+                key: value
+                for key, value in os.environ.items()
+                if not key.startswith("GIT_")
+            },
             "LC_ALL": "C",
             "GIT_CONFIG_NOSYSTEM": "1",
             "GIT_CONFIG_GLOBAL": os.devnull,
@@ -29,12 +32,7 @@ class DocGuardTests(unittest.TestCase):
             "GIT_COMMITTER_EMAIL": "fixture@example.invalid",
         }
         (self.root / "scripts").mkdir()
-        for name in (
-            "doc_guard.py", "check-docs.sh",
-            "check-workflow.sh",
-        ):
-            shutil.copyfile(SCRIPTS / name, self.root / "scripts" / name)
-
+        shutil.copyfile(SCRIPTS / "doc_guard.py", self.root / "scripts/doc_guard.py")
         self.git("init", "-q", "--template=")
         self.write(".gitignore", "/artifacts/local/\n")
         self.write(READER, "export const layout = 1;\n")
@@ -44,7 +42,12 @@ class DocGuardTests(unittest.TestCase):
 
     def command(self, *args):
         return subprocess.run(
-            args, cwd=self.root, env=self.env, capture_output=True, encoding="utf-8"
+            args,
+            check=False,
+            cwd=self.root,
+            env=self.env,
+            capture_output=True,
+            encoding="utf-8",
         )
 
     def git(self, *args):
@@ -69,23 +72,44 @@ class DocGuardTests(unittest.TestCase):
         return output
 
     def guard(self, *args, code=0, message):
-        return self.expect((sys.executable, "scripts/doc_guard.py", *args), code, message)
+        return self.expect(
+            (sys.executable, "scripts/doc_guard.py", *args), code, message
+        )
 
     def test_code_without_documentation(self):
         self.write(READER, "export const layout = 2;\n")
-        self.write("reader/spaced 名称 -> not a rename\n.ts", "export const a = 1;\n")
-        self.expect(("bash", "scripts/check-workflow.sh"), 0, "diff: ok")
+        self.write(
+            "reader/spaced 名称.ts"
+            if os.name == "nt"
+            else "reader/spaced 名称 -> not a rename\n.ts",
+            "export const a = 1;\n",
+        )
+        self.expect((sys.executable, "scripts/doc_guard.py"), 0, "diff: ok")
         self.commit("reader change")
         self.write("artifacts/local/ignored.log", "local evidence\n")
         for args in [(), ("--kind", "fast"), ("--kind", "change")]:
             with self.subTest(args=args):
-                self.expect(("bash", "scripts/check-workflow.sh", "--base", "fixture-base", *args), 0, "diff: ok")
+                self.expect(
+                    (
+                        sys.executable,
+                        "scripts/doc_guard.py",
+                        "--base",
+                        "fixture-base",
+                        *args,
+                    ),
+                    0,
+                    "diff: ok",
+                )
 
     def test_free_form_notes_without_metadata_or_line_limits(self):
         self.write("docs/ACTIVE.md", "# Handoff\n" + "A note.\n" * 420)
         self.write("docs/changes/example.md", "A decision.\n")
         self.commit("notes")
-        self.expect(("bash", "scripts/check-docs.sh", "--base", "fixture-base"), 0, "diff: ok")
+        self.expect(
+            (sys.executable, "scripts/doc_guard.py", "--base", "fixture-base"),
+            0,
+            "diff: ok",
+        )
 
     def test_legacy_kind_cannot_silently_check_the_worktree(self):
         self.guard("--kind", "fast", code=2, message="--kind requires --base")
@@ -95,7 +119,7 @@ class DocGuardTests(unittest.TestCase):
 
     def test_shell_platform_boundary(self):
         self.write("scripts/check-platform.sh", "pwsh ./test.ps1\n")
-        self.expect(("bash", "scripts/check-workflow.sh"), 1, "check-platform.sh")
+        self.expect((sys.executable, "scripts/doc_guard.py"), 1, "check-platform.sh")
 
     def test_dirty_candidate_rejects_unstaged_staged_and_untracked_files(self):
         self.write(DOC, "# Revised notes\n")
@@ -118,15 +142,24 @@ class DocGuardTests(unittest.TestCase):
         self.git("diff", "--check")
         self.git("diff", "--check", "target", "HEAD")
         self.expect(
-            ("bash", "scripts/check-workflow.sh", "--base", "target"),
-            1, "docs/notes.md:1: trailing whitespace.",
+            (sys.executable, "scripts/doc_guard.py", "--base", "target"),
+            1,
+            "docs/notes.md:1: trailing whitespace.",
         )
 
     def test_workflow_without_base_checks_worktree_whitespace(self):
         self.write(DOC, "# Worktree with trailing space \n")
-        self.expect(("bash", "scripts/check-workflow.sh"), 2, "docs/notes.md:1: trailing whitespace.")
+        self.expect(
+            (sys.executable, "scripts/doc_guard.py"),
+            2,
+            "docs/notes.md:1: trailing whitespace.",
+        )
         self.git("add", DOC)
-        self.expect(("bash", "scripts/check-workflow.sh"), 2, "docs/notes.md:1: trailing whitespace.")
+        self.expect(
+            (sys.executable, "scripts/doc_guard.py"),
+            2,
+            "docs/notes.md:1: trailing whitespace.",
+        )
 
 
 if __name__ == "__main__":

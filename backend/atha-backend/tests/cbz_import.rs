@@ -464,9 +464,13 @@ fn write_cbz(path: &Path) {
 }
 
 fn write_members(path: &Path, members: &[(&str, &[u8])]) {
+    write_members_with_options(path, members, SimpleFileOptions::default());
+}
+
+fn write_members_with_options(path: &Path, members: &[(&str, &[u8])], options: SimpleFileOptions) {
     let file = File::create(path).expect("create CBZ");
     let mut archive = ZipWriter::new(file);
-    let options = SimpleFileOptions::default().compression_method(CompressionMethod::Stored);
+    let options = options.compression_method(CompressionMethod::Stored);
     for &(name, bytes) in members {
         archive.start_file(name, options).expect("start CBZ member");
         archive.write_all(bytes).expect("write CBZ member");
@@ -553,15 +557,15 @@ impl Drop for TestRoot {
 #[ignore = "writes the deterministic CBZ artifact used by target-platform gates"]
 fn writes_cbz_gate_fixture() {
     let temporary_root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../.tmp");
-    let fixture = temporary_root.join("cbz-gate.cbz");
-    let imports = temporary_root.join("cbz-gate-imports");
     fs::create_dir_all(&temporary_root).expect("create gate artifact root");
-    if fixture.exists() {
-        fs::remove_file(&fixture).expect("remove previous gate fixture");
-    }
-    if imports.exists() {
-        fs::remove_dir_all(&imports).expect("remove previous gate imports");
-    }
+    let output = std::env::var_os("ATHA_CBZ_GATE_OUTPUT")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| temporary_root.clone());
+    let output = fs::canonicalize(output).expect("resolve gate output");
+    assert!(output.starts_with(fs::canonicalize(temporary_root).expect("resolve temporary root")));
+    let fixture = output.join("cbz-gate.cbz");
+    let imports = output.join("cbz-gate-imports");
+    assert!(!fixture.try_exists().unwrap() && !imports.try_exists().unwrap());
 
     write_cbz_gate_fixture(&fixture);
     let imported = import_cbz(&fixture, &imports).expect("prepare CBZ gate book root");
@@ -582,7 +586,7 @@ fn write_cbz_gate_fixture(path: &Path) {
     let mut page_3 = solid_rgb_png(2_048, 2_048, [0xaa, 0x22, 0x66]);
     page_3.truncate(33); // Keep a valid PNG signature/IHDR while removing all image data.
     let page_10 = solid_rgb_png(2_400, 3_200, [0x44, 0x99, 0x55]);
-    write_members(
+    write_members_with_options(
         path,
         &[
             ("pages/10.png", &page_10),
@@ -595,6 +599,7 @@ fn write_cbz_gate_fixture(path: &Path) {
             ("pages/2.png", &page_2),
             ("pages/1.png", &page_1),
         ],
+        SimpleFileOptions::default().system(zip::System::Dos),
     );
 }
 

@@ -1,9 +1,7 @@
-#!/usr/bin/env python3
-
 import argparse
+import re
 import subprocess
 from pathlib import Path
-
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -25,6 +23,13 @@ def main() -> int:
     if args.kind and args.base is None:
         parser.error("--kind requires --base")
 
+    for script in (ROOT / "scripts").glob("*.sh"):
+        if re.search(
+            r"pwsh|powershell|[.]ps1", script.read_text(encoding="utf-8"), re.IGNORECASE
+        ):
+            print(f"{script.name} 不应从 Bash 调用 PowerShell")
+            return 1
+
     revision = "HEAD"
     if args.base is not None:
         if git_output("status", "--porcelain=v1", "-z", "--untracked-files=all"):
@@ -34,7 +39,9 @@ def main() -> int:
         except subprocess.CalledProcessError:
             parser.error("cannot compare the specified base with HEAD")
 
-    result = subprocess.run(["git", "diff", "--check", revision, "--"], cwd=ROOT)
+    result = subprocess.run(
+        ["git", "diff", "--check", revision, "--"], check=False, cwd=ROOT
+    )
     if result.returncode:
         return 1 if args.base is not None else result.returncode
     print("diff: ok")

@@ -19,7 +19,7 @@
 
 - Windows 使用 WebView2，应用数据根为 `%LOCALAPPDATA%\Atha`。[独立宿主](../reader/atha-reader-host/)的运行参数、性能测量和持久配置独立于 Tauri。
 - [Windows 资源协议](../reader/atha-reader-host/src/windows/protocol.rs)在编译时按固定顺序嵌入共享脚本。修改内核时同步检查嵌入清单和初始化顺序。`atha` 只提供宿主资源，`atha-book` 只提供当前书根声明的资源，逐请求校验来源、路径与媒体类型。
-- [Windows 性能检查](../scripts/check-reader-slice.ps1)分开测量冷热启动、首个稳定页、翻页和重排。记录设备、Runtime、样本、中位数和 P95。区分窗口逻辑像素、CSS 像素与设备像素。内存计入宿主及其 WebView2 子进程。
+- [Windows 性能检查](../scripts/reader_host.py)分开测量冷热启动、首个稳定页、翻页和重排。记录设备、Runtime、样本、中位数和 P95。区分窗口逻辑像素、CSS 像素与设备像素。内存计入宿主及其 WebView2 子进程。
 - Linux 使用 WebKitGTK。GNOME 图形会话依赖用户会话中的显示和运行时环境。测试时隔离 XDG 数据、缓存、配置和状态，剪贴板检查使用独立显示环境。WebKitGTK 2.52.5 曾在 WebDriver 触摸操作时挂起，鼠标事件只能作为鼠标操作证据。
 
 ## Android 文件与存储

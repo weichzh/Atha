@@ -1,6 +1,7 @@
 import argparse
 import os
 import shlex
+import shutil
 import subprocess
 import sys
 from fnmatch import fnmatchcase
@@ -13,16 +14,22 @@ CHECKS = {
     "format": "cargo fmt --all --check",
     "types": "pnpm --dir reader/app check",
     "workspace": "cargo metadata --locked --no-deps --format-version 1",
-    "routes": "python3 scripts/tests/test_verify.py",
-    "workflow": "python3 scripts/tests/test_doc_guard.py",
-    "acl": "python3 scripts/tests/test_tauri_command_permissions.py",
+    "routes": "python scripts/tests/test_verify.py",
+    "workflow": "python scripts/tests/test_doc_guard.py",
+    "fb2-gate": "mise run test:fb2",
+    "tasks": "python scripts/tests/test_tasks.py",
+    "reader-tools": "mise run test:reader-tools",
+    "cbz-gate": "mise run windows:cbz -- --backend-only",
+    "host-build": "python scripts/cargo_artifact.py",
+    "backend-target": "mise run test:backend -- reader_slice",
+    "acl": "python scripts/tests/test_tauri_command_permissions.py",
     "markdown": f"{BACKEND} --test text_import imports_",
     "durability": f"{BACKEND} --lib messages::",
     "storage": "mise run test:storage",
     "recovery": "mise run test:recovery",
     "toc": "node --test reader/app/tests/toc-tree.test.ts",
     "dictionary-settings": "node --test reader/app/tests/dictionary.test.ts",
-    "dictionary": "bash scripts/check-dictionary-source.sh",
+    "dictionary": "mise run test:dictionary",
     "interaction": "mise run reader:check -- interaction",
     "messages": "mise run reader:check -- messages",
     "shelf": "mise run reader:check -- shelf",
@@ -36,12 +43,21 @@ CHECKS["organization"] = f"{BACKEND} --test library_organization"
 CHECKS["reader"] = f"{BACKEND} --test reader_slice"
 
 RULES = {
-    "README.md docs/READER-CORE.md scripts/check-text-source.ps1": "markdown",
+    "README.md docs/READER-CORE.md": "markdown",
     "AGENTS.md CONTEXT.md THIRD_PARTY_NOTICES.md docs/*.md docs/*/.gitkeep .github/*.md": "",
-    ".mise.toml scripts/verify.py scripts/tests/test_verify.py": "routes",
-    "scripts/doc_guard.py scripts/check-docs.sh scripts/check-workflow.sh scripts/tests/test_doc_guard.py": "workflow routes",
-    "scripts/check-local-data.sh": "recovery",
-    "scripts/check-dictionary-source.sh": "dictionary",
+    "scripts/verify.py scripts/tests/test_verify.py": "routes",
+    ".mise.toml .gitignore scripts/tests/test_tasks.py": "tasks routes",
+    "scripts/reader_checks.py scripts/reader_host.py scripts/reader_samples.py scripts/webview2.py": "tasks reader-tools host-build",
+    "scripts/reader_samples.py": "markdown epub cbz-gate",
+    "scripts/tests/test_reader_checks.py": "reader-tools",
+    "scripts/doc_guard.py scripts/tests/test_doc_guard.py": "workflow routes",
+    "scripts/recovery.py": "acl recovery",
+    "scripts/reader_scope.py": "interaction messages shelf",
+    "scripts/import_checks.py": "fb2-gate epub kindle",
+    "scripts/android_tools.py scripts/check_apk.py": "tasks",
+    "scripts/backend.py": "backend-target",
+    "scripts/cargo_artifact.py": "host-build",
+    "scripts/dictionary.py": "dictionary",
     "scripts/tests/test_tauri_command_permissions.py": "acl",
     "backend/atha-backend/src/messages/* backend/atha-backend/tests/message_reading.rs": "storage",
     "backend/atha-backend/src/messages/backup.rs backend/atha-backend/src/messages/schema.rs": "recovery",
@@ -98,6 +114,13 @@ def plan(paths):
             if any(fnmatchcase(path, pattern) for pattern in patterns.split()):
                 scopes.update(targets.split())
                 matched = True
+        if (
+            path.startswith(("scripts/", "env/"))
+            and path.endswith((".sh", ".ps1", ".jq"))
+            and not Path(path).exists()
+        ):
+            scopes.add("tasks")
+            matched = True
         if path.endswith(".rs"):
             scopes.add("format")
         if path.startswith("reader/app/") and path.endswith(".ts"):
@@ -127,6 +150,8 @@ def plan(paths):
                 tests.add(str(sibling))
         if not matched:
             gaps.append(path)
+    if "cbz-gate" in scopes:
+        scopes.discard("cbz")
     if "recovery" in scopes:
         tests.difference_update(
             {
@@ -173,6 +198,22 @@ def main():
         print(f"待人工判断：{path!r}")
     if any(path.startswith("reader/") for path in paths):
         print("范围：本地验证，未覆盖目标平台 WebView、安装和真机操作。")
+    if any(
+        path.endswith(
+            (
+                "reader_checks.py",
+                "reader_host.py",
+                "reader_samples.py",
+                "webview2.py",
+                "check_apk.py",
+                "android_tools.py",
+            )
+        )
+        for path in paths
+    ):
+        print(
+            "平台脚本仅检查本地任务和可用的构建路径，WebView2、APK 和真机需单独验收。"
+        )
     if args.plan:
         return 2 if gaps else 0
     failed = []
@@ -181,7 +222,12 @@ def main():
         print(f"执行：{label}", flush=True)
         try:
             result = subprocess.run(
-                command,
+                [
+                    sys.executable
+                    if command[0] == "python"
+                    else shutil.which(command[0]) or command[0],
+                    *command[1:],
+                ],
                 check=False,
                 stdout=subprocess.DEVNULL
                 if command[:2] == ["cargo", "metadata"]
