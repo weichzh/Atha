@@ -16,7 +16,7 @@ Atha 是一个本地优先的个人阅读器项目。**当前仅阅读内核可�
 在仓库根目录构建并用 Chromium 验证阅读内核：
 
 ```bash
-mise exec -- pnpm --dir reader/app test:kernel
+mise run test:kernel
 ```
 
 ## 许可证
