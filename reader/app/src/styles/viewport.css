@@ -46,7 +46,7 @@
   --reader-spread-w: calc(2 * var(--reader-col-w) + var(--reader-column-gap));
 }
 
-.page {
+.reader > :is(.page, .reader-page) {
   position: relative;
   width: var(--reader-col-w, min(calc(var(--reader-width, 100vw) - var(--reader-pad-x, 32px) * 2), var(--reader-content-max-width, 760px)));
   height: 100%;
@@ -54,11 +54,11 @@
   flex: none;
 }
 
-.reader[data-reader-spread] > .page {
+.reader[data-reader-spread] > :is(.page, .reader-page) {
   width: var(--reader-spread-w);
 }
 
-.reader[data-reader-spread][data-native-page-scroll] > .page::before {
+.reader[data-reader-spread][data-native-page-scroll] > :is(.page, .reader-page)::before {
   content: "";
   position: absolute;
   left: var(--reader-scroll-end);
@@ -66,7 +66,7 @@
   height: 1px;
 }
 
-.reader[data-reading-mode="scroll"] .page {
+.reader[data-reading-mode="scroll"] :is(.page, .reader-page) {
   height: auto;
   min-height: 100%;
   overflow: visible;

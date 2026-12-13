@@ -24,7 +24,7 @@ mise run verify -- --base HEAD
 | 范围                                                           | 命令                                                                           |
 | -------------------------------------------------------------- | ------------------------------------------------------------------------------ |
 | 工作区差异、Rust 格式与类型检查                                | `mise run check`                                                               |
-| 只构建阅读与快照库                                             | `mise exec -- pnpm --dir reader/app build`                                     |
+| 构建应用前端、阅读与快照库                                     | `mise exec -- pnpm --dir reader/app build`                                     |
 | 构建后用 Chromium 验证检索、分页、书签、续读、配色、快照和草稿 | `mise run test:kernel`                                                         |
 | 输入、导航与选区                                               | `mise run reader:check -- interaction`                                         |
 | 消息与正文                                                     | `mise run reader:check -- messages`                                            |
@@ -53,7 +53,7 @@ mise run verify -- --base HEAD
 
 [阅读器专项检查](../scripts/reader_checks.py)中的 Search、Memory、Recovery 和 Performance 使用指定的 173 节大书，使用前确认样本访问权限。Search 在 Chromium 核对 288 条命中、104 个章节及无截断；内存、重启恢复与性能使用[独立宿主](PLATFORM.md#本机验证宿主)。
 
-当前应用前端已移除。重新接入后，发布前在实际交付版本上完成以下验收：
+书架与基础阅读已接入。发布前在实际交付版本上完成以下验收：
 
 - [完整阅读体验](https://github.com/weichzh/Atha/issues/1)：在 Windows WebView2 和 Android 真机验证原创 EPUB 导入、阅读、选区、笔记及原文回跳。用窄屏、大字和读屏检查完整书名，分别用触摸和键盘完成阅读操作。测试不同 Android 输入法下的编辑、保存和返回。引文失效时，确认没有误跳章首，重新打开书籍后仍保留原进度。
 - [阅读资产耐久性](https://github.com/weichzh/Atha/issues/2)：获授权后用隔离的真实书库副本验证重启、备份恢复和原文回跳。覆盖 WebView 写入失败和 Android 文件写入中断。批量操作中断、备份缺源或取消恢复时，核对已完成和未处理的项目，重启后确认书籍、进度、笔记和快照属于同一套资料。在同一设备恢复另一份备份后，核对旧草稿是否仍对应原书版本和写作对象。

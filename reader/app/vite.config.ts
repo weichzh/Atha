@@ -14,6 +14,7 @@ export default defineConfig({
     assetsInlineLimit: 0,
     rolldownOptions: {
       input: {
+        index: "index.html",
         reader: "src/lib/engine/reader-engine.svelte.ts",
         snapshot: "src/lib/data/snapshot.ts",
       },

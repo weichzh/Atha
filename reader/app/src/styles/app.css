@@ -1,0 +1,50 @@
+#app {
+  height: 100dvh;
+  --accent: #155e4b;
+  --top: var(--app-safe-area-top, env(safe-area-inset-top, 0px));
+  --bottom: var(--app-safe-area-bottom, env(safe-area-inset-bottom, 0px));
+  --f7-safe-area-top: var(--top);
+  --f7-safe-area-bottom: var(--bottom);
+}
+.reader-frame { font: 16px system-ui, sans-serif; color: #202d29; }
+.reader-frame button { width: auto; font: inherit; color: var(--accent); min-height: 44px; cursor: pointer; border: 0; background: transparent; padding: 0; }
+.reader-frame button:disabled { opacity: .45; }
+.reader-tools { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.overlay { display: flex; flex-direction: column; align-items: center; justify-content: center; }
+.overlay, .reader-tools, .reader-toast { position: absolute; inset-inline: 0; background: #faf9f5; z-index: 2; }
+.overlay { inset: 0; padding: 24px; }
+.night .reader-tools, .night .reader-toast, .night .overlay { background: #20211f; color: #f6f3e9; --accent: #a7d9c8; }
+.reader-tools { padding-inline: 18px; min-height: 48px; }
+.reader-tools b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.reader-tools button { flex-shrink: 0; min-width: 52px; }
+header.reader-tools { top: 0; padding-top: var(--top); justify-content: start; }
+footer.reader-tools { bottom: 0; padding-bottom: var(--bottom); }
+.reader-toast { width: fit-content; max-width: 85%; margin: auto; bottom: 16%; padding: 10px; overflow-wrap: anywhere; }
+#app .library {
+  --f7-page-bg-color: #faf9f5;
+  --f7-navbar-bg-color: #faf9f5;
+  --f7-navbar-text-color: #1c2b26;
+  --shelf-header-spacing: 12px;
+  --f7-navbar-height: calc(var(--f7-navbar-link-height) + var(--shelf-header-spacing));
+  --f7-subnavbar-height: var(--f7-navbar-link-height);
+  --f7-subnavbar-bg-color: #faf9f5;
+  --f7-subnavbar-inner-padding-left: 18px;
+  --f7-subnavbar-inner-padding-right: 12px;
+  --f7-theme-color: var(--accent);
+  color: #1c2b26;
+}
+.library .navbar-bg::after, .library .subnavbar::after { display: none; }
+.library .subnavbar-inner { padding-inline: var(--f7-subnavbar-inner-padding-left) var(--f7-subnavbar-inner-padding-right); }
+@media (prefers-reduced-motion: reduce) {
+  #app .reading-popup { transition: none; }
+}
+#app, #app button, #app .navbar, #app .sheet-modal {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+#app input, #app textarea, #app [contenteditable="true"], #app .reader-content-host {
+  -webkit-user-select: text;
+  user-select: text;
+}
+#app img, #app svg { -webkit-user-drag: none; }

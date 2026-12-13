@@ -1,6 +1,6 @@
 # 阅读内核
 
-[阅读内核](../reader/web/)使用平台 WebView 解析和排版正文。Rust 后端负责导入、书根访问和持久化。当前构建只生成内核库，接入宿主时还需提供可用区域、受控资源和会话生命周期。
+[阅读内核](../reader/web/)使用平台 WebView 解析和排版正文。Rust 后端负责导入、书根访问和持久化。[阅读页](../reader/app/src/features/reader/ReaderPage.svelte)提供可用区域并管理阅读会话，原生宿主提供受控资源。
 
 ## 兼容性契约
 
