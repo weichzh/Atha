@@ -85,11 +85,11 @@ Windows as-built 运行拓扑由一个原生 Tauri host 进程和 WebView2 管�
 | Android 证据来自 API 35 x86_64 16 KiB 模拟器                                                                                                      | 功能纵切与 16 KiB 对齐可由正式 gate 约束；内存、I/O、WebView 和词典性能必须在 ARM 实体机单独 benchmark，不用模拟器数字调参                                                                                                                                            |
 | 内容安全和引用保真具有最高影响                                                                                                                    | 保持多层校验与真实 WebView2 gate；不以结构整洁为由削弱边界或批量重写                                                                                                                                                                                                  |
 
-本表不是产品 backlog。只有风险阻塞路线图中的获批场景，或重复证据达到处理阈值时，才创建架构 change；产品方向由 `docs/roadmap/ROADMAP.md` 决定。每个迁移切片必须保持行为与依赖不变、更新 as-built 地图、运行所属 Module 的最小检查，再运行 required gate。
+以上风险用于评估取舍。按实际影响决定是否重构，迁移时验证原有行为和依赖边界。
 
 ## 相关文档
 
-- 架构设计规范：`docs/architecture/DESIGN-GUIDE.md`
+- 架构设计参考：`docs/architecture/DESIGN-GUIDE.md`
 - 产品定义：`docs/product/OVERVIEW.md`
 - 阅读内核：`docs/architecture/READER-CORE.md`
 - 消息与共读：`docs/architecture/MESSAGE-READING.md`
@@ -99,6 +99,6 @@ Windows as-built 运行拓扑由一个原生 Tauri host 进程和 WebView2 管�
 - Android 开发前的本地诊断日志决策：`docs/decisions/ADR-0007-android-observability.md`
 - 项目许可证决策：`docs/decisions/ADR-0008-project-license.md`
 - CBZ 图片头探针与 ZIP 残余决策：`docs/decisions/ADR-0009-cbz-image-probe.md`
-- 当前状态：`docs/ACTIVE.md`
+- 待验收事项：`docs/ACTIVE.md`
 - 代码现状：`docs/codebase/MAP.md`
 - 数据库基线：`docs/codebase/DATABASE.md`

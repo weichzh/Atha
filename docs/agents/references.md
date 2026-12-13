@@ -1,6 +1,6 @@
 # 外部文档入口
 
-本文件只保存 Atha 直接依赖的外部边界、版本事实来源和最短用法，不复制官方文档。进入任务时完整读取；当任务涉及下列边界的行为、API 语义、兼容性、错误、安全或性能时，先打开对应官方入口再诊断或修改。
+本文件只保存 Atha 直接依赖的外部边界、版本事实来源和最短用法，不复制官方文档。按需查阅相关章节。涉及版本差异或不确定的行为时，核对相应版本的官方文档或源码。
 
 ## GitHub Flow
 
@@ -10,8 +10,8 @@
 ## Codex 迭代开发工作流
 
 - 官方入口：[Iterating Development Workflows with Codex](https://developers.openai.com/cookbook/examples/codex/iterating-development-workflows-with-codex)、[Build iterative repair loops with Codex](https://developers.openai.com/cookbook/examples/codex/build_iterative_repair_loops_with_codex)。
-- 项目快速用法：Atha 复用 `AGENTS.md`、事实所有者、单份 change 和仓库检查脚本。困难修复在同一份 change 内按 Review、Repair、Validate 迭代，并把结构化剩余差异反馈到下一轮；本机检查收据按需保存在 Git 忽略的 `artifacts/local/`。
-- 最短检查：`mise exec -- python3 scripts/doc_guard.py --self-check` 与 `bash scripts/check-workflow.sh`；按改动范围追加对应仓库检查脚本。
+- 项目快速用法：先复现问题，再根据证据修复并复验。若结果与预期矛盾，重新检查前提。
+- 最短检查：`bash scripts/check-workflow.sh`；按改动范围追加对应仓库检查脚本。
 - 必须重查：Codex 官方约定变化、结构化输出能力、自动化审批边界，以及任何把模型 judge、并行执行或无人值守修复扩展到真实设备、用户数据、外部系统或发布链路的提议。
 
 ## Tauri 2
@@ -43,7 +43,7 @@
 - 版本事实：`reader/app/package.json`、`reader/app/src-tauri/Cargo.toml`、`Cargo.lock`、`reader/app/src-tauri/tauri.android.conf.json` 与 `reader/app/src-tauri/gen/android/`；本项目 Android 门槛固定 Node 24.1.0、JDK 21、NDK 28.2.13676358、compile / target SDK 36、min SDK 26，当前默认目标为 API 36 x86_64 16 KiB AVD。
 - 官方入口：[Tauri Android 前置条件](https://v2.tauri.app/start/prerequisites/#android)、[Tauri Dialog](https://v2.tauri.app/plugin/dialog/)、[`FilePath` Rust API](https://docs.rs/tauri-plugin-dialog/latest/tauri_plugin_dialog/enum.FilePath.html)、[Tauri File System](https://v2.tauri.app/plugin/file-system/)、[`FsExt` Rust API](https://docs.rs/tauri-plugin-fs/latest/tauri_plugin_fs/trait.FsExt.html)、[Android 16 KiB page size](https://developer.android.com/guide/practices/page-sizes)、[Android Auto Backup](https://developer.android.com/identity/data/autobackup)。
 - 项目快速用法：`tauri-plugin-dialog` 只选择文件；`platform_file::PickerInput` / `PickerOutput` 对普通路径直接转发，对 Android content URI 使用官方 fs plugin 流式复制到应用 `cache/Picker`。书籍 picker 先用 Tauri 内置 `app.path().file_name(content://...)` 经 PathPlugin / `ContentResolver` 取得显示文件名，只保留 `.epub` / `.cbz` / `.fb2` / `.fbz` / `.mobi` / `.azw` / `.azw3` / `.md` / `.markdown` / `.txt` 后缀；不得从 URI 字符串或正文猜格式。输入复用领域上限：单次至多 32 本书、archive / TXT 源文件至多 512 MiB、直接 FB2 至多 64 MiB、Kindle 源文件至多 256 MiB、Markdown 至多 16 MiB、恢复制品至多 8 GiB。临时目录独占创建并由 RAII 与启动清理回收，路径、URI、标题和内容不得进入日志。
-- 最短检查：书架到阅读再返回用 `mise run reader:verify -- shelf --application "$app"`；其他场景按影响选择浏览器或目标平台检查。PCT-AL10 候选运行 `bash scripts/check-pct-reader.sh build` 与 `verify`，获准更新时再以显式 serial 运行 `install --device <serial>`。旧 AVD PowerShell 门只保留历史证据，不作为当前 Linux / PCT 入口；真机功能、触摸和性能仍按活动 change 独立验收。
+- 最短检查：书架到阅读再返回用 `mise run reader:verify -- shelf --application "$app"`；其他场景按影响选择浏览器或目标平台检查。PCT-AL10 候选运行 `bash scripts/check-pct-reader.sh build` 与 `verify`，获准更新时再以显式 serial 运行 `install --device <serial>`。旧 AVD PowerShell 门只保留历史证据，不作为当前 Linux / PCT 入口；按任务分别验收真机功能、触摸和性能。
 - 必须重查：Tauri mobile / plugin release line、Android Gradle Plugin 与 SDK / NDK 兼容、SAF provider 的 open / truncate / failure 语义、release 签名、实体 ARM 设备的 I/O / 内存 / WebView 性能，以及 API 31+ `dataExtractionRules` 与设备厂商的备份 / 迁移行为。
 
 ## PCT-AL10 真机与 ADB 取证

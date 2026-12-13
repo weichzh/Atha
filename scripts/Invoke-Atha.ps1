@@ -77,13 +77,10 @@ $exitCode = 0
 $errorType = $null
 $recordError = $null
 try {
-    foreach ($script in @('scripts/doc_guard.py', 'scripts/doc_length_check.py')) {
-        & python3 (Join-Path $repoRoot $script)
-        if ($LASTEXITCODE -ne 0) {
-            $exitCode = $LASTEXITCODE
-            $errorType = 'nonzero_exit'
-            break
-        }
+    & python3 (Join-Path $repoRoot 'scripts/doc_guard.py')
+    if ($LASTEXITCODE -ne 0) {
+        $exitCode = $LASTEXITCODE
+        $errorType = 'nonzero_exit'
     }
 }
 catch {

@@ -10,7 +10,7 @@ Atha 是一个本地优先、以消息形式保存阅读反应的个人阅读系
 - `backend/atha-backend/`：后端库、书根边界、EPUB2 / EPUB3、CBZ、FB2 / FBZ、MOBI / AZW / AZW3、Markdown 与 TXT 导入、正式消息数据库；
 - `reader/app/`：Tauri 2、Svelte 5 应用壳和 production 前端构建；
 - `reader/web/`：不依赖前端框架的阅读内核；
-- `scripts/check-workflow.sh`：工作树与提审候选的文档、空白检查；
+- `scripts/check-workflow.sh`：工作树或提审候选的空白错误检查及 Bash 平台边界检查；
 - `p0/`：独立实验，不进入根 workspace。
 
 Linux 与 PCT 开发入口使用 Bash。Windows 书架的原生验收单独使用 PowerShell 和 WebView2，见 [Windows 书架检查](docs/agents/references.md#webview2)。
@@ -53,7 +53,7 @@ app=$(mise run linux:run -- --build-only)
 mise run reader:verify -- shelf --application "$app"
 ```
 
-纯文档提审只走差异门：`bash scripts/check-workflow.sh --base origin/main`。其他场景、正式包与私有样本见 [仓库检查入口](docs/agents/workflow.md#提审前在本机检查)。旧 `atha-reader-host` 保留为 Wry / Tao 性能与安全基线。
+纯文档提审可直接检查差异：`bash scripts/check-workflow.sh --base origin/main`。其他场景、正式包与私有样本见 [仓库检查入口](docs/agents/workflow.md#提审前在本机检查)。旧 `atha-reader-host` 保留为 Wry / Tao 性能与安全基线。
 
 ## Android 开发
 
@@ -71,14 +71,15 @@ PCT-AL10 候选使用 `bash scripts/check-pct-reader.sh build` 和 `verify`；�
 
 ## 项目入口
 
-- 当前状态：`docs/ACTIVE.md`
+- 产品方向与经验：[CONTEXT.md](CONTEXT.md)
+- 待验收事项：[docs/ACTIVE.md](docs/ACTIVE.md)
 - 文档索引：`docs/INDEX.md`
 - 架构总览：`docs/architecture/OVERVIEW.md`
 - 路线图：`docs/roadmap/ROADMAP.md`
 
 ## 参与开发
 
-先读 [AGENTS.md](AGENTS.md)，按[工作路径](docs/agents/workflow.md#工作路径)判断是否需要 Issue 或 change。独立任务从最新远端 `main` 开短期分支，验证并经 PR 审查后合入。
+[项目约定](AGENTS.md)说明协作和操作边界。[开发与验收](docs/agents/workflow.md)提供分支、检查和发版入口。
 
 ## 许可证
 

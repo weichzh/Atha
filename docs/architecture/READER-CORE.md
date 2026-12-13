@@ -15,7 +15,7 @@
 
 平台 WebView 是当前唯一阅读渲染技术：Windows 使用 WebView2，Linux 使用 WebKitGTK，Android 使用系统 WebView。宿主只提供窗口、受控资源、导航拦截与有限遥测，HTML、CSS、布局和绘制继续由浏览器完成；不维护自研或组合式第二引擎。
 
-只有外部引擎的成熟度发生实质变化，并能在 ATHA 困难样本上同时证明浏览器兼容、文本选择与重锚、安全、无裁切和同机性能优势时，才通过新的研究与 change 重新决策。本轮及可预见功能开发只对各平台现有 WebView 做常规优化；会话内只保留三槽 section 缓存和相邻原文预取，不建设缓存数据库、全书解析预热或虚拟化框架。
+只有外部引擎的成熟度发生实质变化，并能在 ATHA 困难样本上同时证明浏览器兼容、文本选择与重锚、安全、无裁切和同机性能优势时，才重新评估是否采用。本轮及可预见功能开发只对各平台现有 WebView 做常规优化；会话内只保留三槽 section 缓存和相邻原文预取，不建设缓存数据库、全书解析预热或虚拟化框架。
 
 ### 应用壳与宿主
 
@@ -177,7 +177,7 @@ Windows M2 验收由 `pwsh -File scripts/check-reader-gate.ps1 -Scenario <项>` 
 
 后四项复用《数学及其历史》的固定源身份和 173 个 section 的全 XHTML 夹具。可用 `-LargeEpub` 指定同一源文件的本机路径；全 XHTML fixture 不进入正式导入器，也不建立书籍身份。
 
-本机 nearest-rank P95 门槛固定为：冷启动 2000ms、首个稳定页 750ms、热打开 120ms、翻页 50ms、字号重排 150ms。进程树内存继续采样和记录，但不设置失败门槛。只有单项测量发现瓶颈时才增加对应优化；运行结果由代码库地图和当前 change 保存，不把本机数值当作跨设备性能承诺。
+本机 nearest-rank P95 门槛固定为：冷启动 2000ms、首个稳定页 750ms、热打开 120ms、翻页 50ms、字号重排 150ms。进程树内存继续采样和记录，但不设置失败门槛。只有单项测量发现瓶颈时才增加对应优化；随结果说明样本、测量区间、设备及冷热状态，仅对实测环境作结论。
 
 `scripts/check-tauri-reader.ps1` 对产品入口运行前端检查、production build、workspace Rust 检查、Tauri debug build、真实 EPUB import probe 和相同五项性能门槛。benchmark 模式只运行性能探针，不夹带功能验收。
 
@@ -189,7 +189,7 @@ EPUB2 / NCX 兼容测试由 Rust 测试代码动态生成原创最小书和恶�
 
 ### CBZ 入口门槛
 
-`scripts/check-cbz-source.ps1` 从 Rust 测试 writer 生成并锁定原创 CBZ，运行 workspace Rust 检查并通过保留 Windows host 的 `--book-root --manifest --verify-import` 检查实际 WebView2。`scripts/check-android-reader.ps1 -BookPath <generated.cbz> -CleanAppData -VerifyCbzFixture` 在专用 AVD 上覆盖系统 picker、逐页到末页、坏页继续、强停恢复、隐私日志与 PSS 证据；最终目标端证据由对应 change 记录。
+`scripts/check-cbz-source.ps1` 从 Rust 测试 writer 生成并锁定原创 CBZ，运行 workspace Rust 检查并通过保留 Windows host 的 `--book-root --manifest --verify-import` 检查实际 WebView2。`scripts/check-android-reader.ps1 -BookPath <generated.cbz> -CleanAppData -VerifyCbzFixture` 在专用 AVD 上覆盖系统 picker、逐页到末页、坏页继续、强停恢复、隐私日志与 PSS 证据；验收时区分模拟器与真机证据。
 
 ### FB2 / FBZ 入口门槛
 

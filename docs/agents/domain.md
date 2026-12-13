@@ -1,16 +1,3 @@
-# Domain Docs
+# 领域术语
 
-This repository uses a single-context domain documentation layout.
-
-## Before exploring
-
-Read these when they exist:
-
-- `CONTEXT.md` at the repository root;
-- relevant ADRs under `docs/decisions/`.
-
-If a file does not exist, proceed silently. Create domain documentation only when terminology or decisions are actually resolved.
-
-## Vocabulary
-
-Use terminology defined in `CONTEXT.md`. Surface conflicts with an existing ADR explicitly instead of silently overriding it.
+[项目上下文](../../CONTEXT.md)定义核心概念。涉及旧数据或既有接口时，结合源码、测试和相关[技术决策](../decisions/)核对含义。术语或决定发生变化时，说明对现有使用者的影响。

@@ -1,6 +1,6 @@
 # 路线图
 
-路线图回答“为什么现在做这件事”。只有 `Now` 可直接进入实施；每个跨模块阶段仍按 `docs/workflow/PROTOCOL.md` 建立并验收一个最小 change。
+路线图记录阶段性方向与取舍。当前目标以用户确认的范围为准，历史方案可以重新评估。
 
 核心阅读、主流非 PDF 格式、本地书架、消息式阅读、CSS、统计和离线词典已经形成完整主循环。当前目标是在保留 ReaderManifest、BookRoot、Locator、内容安全与隐私边界的前提下，把这些能力整理成可长期使用、可恢复、适合桌面工作的本地阅读产品。
 
@@ -16,7 +16,7 @@
 
 ## Done：项目收口
 
-当前文档按[文档索引](../INDEX.md#生命周期)收口；不将旧流程记录当成新任务入口。阅读手势、公式密集章节的当前页优先加载和 PCT-AL10 空白尾页修复已经落入阅读内核事实所有者。
+阅读手势、公式密集章节的当前页优先加载和 PCT-AL10 空白尾页修复见[阅读内核](../architecture/READER-CORE.md)。
 
 未实现的 TTS 假入口已经移除；PCT-AL10 上的词典富文本与设置也已完成同签名覆盖安装后的真实目标自动化复核。
 
@@ -89,4 +89,4 @@ Linux 内部 AppImage 已由解包的 `AppRun` 通过 metadata、冷启动关联
 | 阅读操控与排版设置   | Readest 风格分层底部设置、16–40 字号滑块、DPR 设备像素换算、首行缩进、左右翻页 / 上下滚动和 PCT-AL10 真机手势                            | `docs/architecture/READER-CORE.md`、`docs/codebase/READER-MOBILE-UI.md`               |
 | 性能切片             | 公式密集章节按当前页优先加载；样本入口及当前实际覆盖见代码地图                                                                           | `docs/architecture/READER-CORE.md`、`docs/codebase/MAP.md`                            |
 
-实施和验收证据见对应 change、PR 或 Git 历史；跨会话待办与下一步由关联 Issue 交接。
+实施和验收证据见相关提交、PR 或历史记录。
