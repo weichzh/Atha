@@ -76,9 +76,9 @@ PY
 
 mise exec -- cargo fmt -p atha-backend -p atha-reader-app -- --check
 mise exec -- cargo test --locked -p atha-backend --test local_data
-mise exec -- cargo test --locked -p atha-backend local_data::tests::
+mise exec -- cargo test --locked -p atha-backend --lib local_data::tests::
 mise exec -- cargo test --locked -p atha-backend --test message_reading
-node --test reader/app/tests/library.test.ts
+node --test reader/app/tests/library.test.ts reader/app/tests/library-maintenance.test.ts
 pnpm --dir reader/app check
 pnpm --dir reader/app build
 mise exec -- cargo test --locked -p atha-reader-app
