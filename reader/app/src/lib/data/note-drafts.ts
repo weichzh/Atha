@@ -70,20 +70,43 @@ export function draftContextSignature(context: DraftContext) {
   return JSON.stringify([context.reply, context.references]);
 }
 
-export async function submitDraft(sent: StoredDraft | null, write: () => Promise<boolean> | boolean) {
+type DraftWrite = boolean | "refreshed" | "refresh-failed";
+
+export type DraftSubmission =
+  | { saved: false; reason: "cancelled" }
+  | { saved: false; reason: "write-failed"; error: unknown }
+  | {
+      saved: true;
+      refresh: "refreshed" | "refresh-failed" | "not-requested";
+      cleanup: "unchanged" | "cleared" | "cleanup-failed";
+    };
+
+export async function submitDraftResult(
+  sent: StoredDraft | null,
+  write: () => Promise<DraftWrite> | DraftWrite,
+): Promise<DraftSubmission> {
+  let result: DraftWrite;
   try {
-    if (!(await write())) return "cancelled";
-  } catch {
-    return "write-failed";
+    result = await write();
+  } catch (error) {
+    return { saved: false, reason: "write-failed", error };
   }
-  if (!sent) return "unchanged";
+  if (!result) return { saved: false, reason: "cancelled" };
+  const refresh = result === true ? "not-requested" : result;
   try {
-    if (localStorage.getItem(sent.key) !== sent.row) return "unchanged";
+    if (!sent || localStorage.getItem(sent.key) !== sent.row) {
+      return { saved: true, refresh, cleanup: "unchanged" };
+    }
     discardDraft(sent.key);
-    return "cleared";
+    return { saved: true, refresh, cleanup: "cleared" };
   } catch {
-    return "cleanup-failed";
+    return { saved: true, refresh, cleanup: "cleanup-failed" };
   }
+}
+
+export async function submitDraft(sent: StoredDraft | null, write: () => Promise<boolean> | boolean) {
+  const result = await submitDraftResult(sent, write);
+  return result.saved ? result.cleanup : result.reason;
 }
 
 export function selectionDrafts(edition: string) {

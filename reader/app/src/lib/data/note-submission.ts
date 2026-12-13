@@ -1,13 +1,15 @@
 import type { MessageClient, MessageView } from "../../messages.ts";
 import type { ComposerSubmitPayload } from "../types.ts";
-import type { DraftContext } from "./note-drafts.ts";
+import { submitDraftResult, type DraftContext, type StoredDraft } from "./note-drafts.ts";
 
-type ThreadTarget =
+type ThreadClient = Pick<MessageClient, "revise" | "reply">;
+
+export type ThreadTarget =
   | { kind: "edit"; message: Pick<MessageView, "id" | "revisionId"> }
   | { kind: "reply"; conversationId: string; rootId: string; reply: DraftContext["reply"]; references: DraftContext["references"] };
 
 export async function submitThreadNote(
-  client: Pick<MessageClient, "revise" | "reply">,
+  client: ThreadClient,
   target: ThreadTarget,
   payload: ComposerSubmitPayload,
   refresh: () => Promise<unknown>,
@@ -29,4 +31,14 @@ export async function submitThreadNote(
   } catch {
     return "refresh-failed";
   }
+}
+
+export function submitThreadDraft(
+  client: ThreadClient,
+  target: ThreadTarget,
+  payload: ComposerSubmitPayload,
+  refresh: () => Promise<unknown>,
+  sent: StoredDraft | null,
+) {
+  return submitDraftResult(sent, () => submitThreadNote(client, target, payload, refresh));
 }

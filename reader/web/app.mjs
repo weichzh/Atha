@@ -68,22 +68,10 @@ const content = createContent({
   fail,
 });
 const preferences = createPreferences({ root, reader, content, assert });
-const toc = document.createElement("select");
-document.createElement("label").append(toc);
-const progressRange = document.createElement("input");
-progressRange.max = "1";
-const navigationBindings = {
-  previous: document.createElement("button"),
-  next: document.createElement("button"),
-  fontSizeControl: document.createElement("input"),
-  progressRange,
-};
 const pagination = createPagination({
   book: content.book,
   reader,
   page: document.querySelector("#page"),
-  position: document.createElement("output"),
-  ...navigationBindings,
   onLayout: content.invalidateImageGeometry,
   onPageShown: (includeNextPage, beforeLayoutChange) =>
     content.loadVisible(includeNextPage, beforeLayoutChange),
@@ -116,6 +104,7 @@ async function warmForVerification() {
 }
 
 const session = createReadingSession({
+  localPreview: false,
   params,
   content,
   render: renderCachedSource,
@@ -145,12 +134,6 @@ navigation = createNavigation({
   pagination,
   locator,
   preferences,
-  ...navigationBindings,
-  toc,
-  chapterLabel: document.createElement("output"),
-  progressChapter: document.createElement("output"),
-  progressBook: document.createElement("output"),
-  progressPosition: document.createElement("output"),
   onFallback(reason) {
     document.documentElement.dataset.locatorFallback = reason;
   },
@@ -160,7 +143,6 @@ navigation = createNavigation({
     readingStatistics?.activity();
   },
   assert,
-  fail,
 });
 readerState = createReaderState({
   storage: durableStorage(),
@@ -222,35 +204,23 @@ async function start() {
     keyPrefix,
     contentVersion: session.describe().contentVersion,
   });
-  readingStatistics.bind();
+  const cleanups = [readingStatistics.bind()];
+  window.addEventListener("pagehide", (event) => {
+    if (event.persisted !== false) return;
+    navigation.dispose();
+    readerState.flushOnExit();
+    readingStatistics.flush();
+    for (const cleanup of cleanups.splice(0).reverse()) cleanup();
+  });
   const bookmarks = createBookmarks({
     state: readerState,
     navigation,
     pagination,
     session,
     locator,
-    controls: {
-      add: document.createElement("button"),
-      list: toc,
-      status: document.createElement("output"),
-    },
     assert,
   });
-  const search = createSearch({
-    session,
-    navigation,
-    pagination,
-    locator,
-    controls: {
-      form: document.createElement("form"),
-      cancel: document.createElement("button"),
-      results: document.createElement("select"),
-      go: document.createElement("button"),
-      status: document.createElement("output"),
-    },
-    assert,
-    emit,
-  });
+  const search = createSearch({ session, navigation, locator, parseSafeXhtml, assert, emit });
   const diagnostics = createDiagnostics({
     params,
     content,
@@ -270,12 +240,12 @@ async function start() {
     emit,
     assert,
   });
-  navigation.bindControls();
-  pagination.bindResize(() => navigation.resizeFromViewport());
+  cleanups.push(navigation.bindControls());
+  cleanups.push(pagination.bindResize(() => navigation.resizeFromViewport()));
   await annotationStore.restore();
   await readerState.restore();
-  readerState.bind();
-  if (params.has("verify")) await bookmarks.bind();
+  cleanups.push(preferences.bind({ onRefreshSystemTheme: () => navigation.refreshSystemTheme().catch(fail) }));
+  cleanups.push(readerState.bind());
   content.book.addEventListener("click", followBookLink);
   content.book.addEventListener("auxclick", followBookLink);
   document.addEventListener("keydown", protectSelection, true);
@@ -283,7 +253,7 @@ async function start() {
   content.book.addEventListener("pointerdown", protectStructuredContent);
   content.book.addEventListener("keydown", protectStructuredContent);
   content.book.addEventListener("wheel", protectStructuredContent, { passive: true });
-  interaction.bind();
+  cleanups.push(interaction.bind());
   root.setAttribute("data-reader-ready", "");
   frame.setAttribute("aria-busy", "false");
   readingRevealed = true;

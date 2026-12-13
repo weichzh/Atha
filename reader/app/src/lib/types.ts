@@ -79,6 +79,7 @@ export interface ReaderBookmarkItem {
 }
 
 export interface SearchHit {
+  matchedText: string;
   id: string;
   section: string;
   sectionLabel: string;

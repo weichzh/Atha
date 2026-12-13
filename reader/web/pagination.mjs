@@ -46,11 +46,6 @@ export function createPagination({
   book,
   reader,
   page,
-  position,
-  progressRange,
-  previous,
-  next,
-  fontSizeControl,
   measureViewportHeight = () => innerHeight,
   wantsFacingPages = () => false,
   onPageShown,
@@ -58,14 +53,17 @@ export function createPagination({
   assert,
   fail,
 }) {
+  function readerPixels(value) {
+    const dpr = typeof window !== "undefined" ? window.devicePixelRatio || 1 : 1;
+    return Number(value) * dpr;
+  }
+
   function ensure(condition, code) {
     if (!condition) throw new Error(code);
   }
 
   const state = { page: 0, pages: 0, fontSize: 19 };
   const frame = reader.closest(".reader-frame");
-  let fontPreviewAnchor = null;
-  let fontPreviewBase = state.fontSize;
   let settleTimer = 0;
   let settleFrame = 0;
   let pageStep = 0;
@@ -98,7 +96,6 @@ export function createPagination({
 
   function updatePosition() {
     const label = `${state.page + 1} / ${state.pages}`;
-    position.textContent = label;
     document.title = `Atha Reader — section ${document.documentElement.dataset.sectionPosition} — page ${label}`;
   }
 
@@ -168,7 +165,6 @@ export function createPagination({
   }
 
   function captureOffset() {
-    if (fontPreviewAnchor !== null) return fontPreviewAnchor;
     const key = isScrolled() ? `scroll:${reader.scrollTop}` : `page:${state.page}`;
     if (offsetCache?.key === key) return offsetCache.value;
     const value = scanOffset();
@@ -354,7 +350,7 @@ export function createPagination({
   }
 
   function animatePageScroll(target) {
-    if (globalThis.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches) {
+    if (window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches) {
       page.scrollLeft = target;
       book.removeAttribute("data-swipe-settling");
       return;
@@ -539,8 +535,11 @@ export function createPagination({
 
   function nextFrame() {
     return new Promise((resolve) => {
-      const fallback = setTimeout(resolve, 100);
-      requestAnimationFrame(() => {
+      const fallback = setTimeout(() => {
+        cancelAnimationFrame(frameId);
+        resolve();
+      }, 100);
+      const frameId = requestAnimationFrame(() => {
         clearTimeout(fallback);
         resolve();
       });
@@ -583,15 +582,17 @@ export function createPagination({
     return stillMounted();
   }
 
-  async function renderFromStart() {
+  function resetSwipe() {
     if (swipeFrame) cancelAnimationFrame(swipeFrame);
     stopSettle();
     swipeFrame = 0;
     swipeDelta = 0;
-    settleTimer = 0;
     book.removeAttribute("data-swipe-dragging");
-    book.removeAttribute("data-swipe-settling");
     delete reader.dataset.swipeDragging;
+  }
+
+  async function renderFromStart() {
+    resetSwipe();
     state.page = 0;
     layout();
     await waitForStableLayout("初次分页");
@@ -670,12 +671,6 @@ export function createPagination({
       Math.abs(reader.clientHeight - Math.round(measureViewportHeight() * devicePixelRatio)) <= 1,
       "layout-cut",
     );
-    const progress = previous.closest("details");
-    const wasOpen = progress.open;
-    progress.open = true;
-    assert(previous.getBoundingClientRect().height >= 44, "layout-cut");
-    assert(next.getBoundingClientRect().height >= 44, "layout-cut");
-    progress.open = wasOpen;
     if (state.pages > 1) {
       const style = getComputedStyle(book);
       const step = parseFloat(style.width) + parseFloat(style.columnGap);
@@ -693,7 +688,6 @@ export function createPagination({
 
   async function setFontSize(value, anchor = captureOffset(), scrollTop = null) {
     state.fontSize = Number(value);
-    fontPreviewAnchor = null;
     await document.fonts.ready;
     layout();
     await waitForStableLayout("字号与布局重排");
@@ -771,7 +765,6 @@ export function createPagination({
       verifyFormulaLayout();
     }
     await setFontSize(19);
-    fontSizeControl.value = "19";
   }
 
   async function show(index, anchor, operationStage = "翻页与公式加载") {
@@ -890,21 +883,6 @@ export function createPagination({
     return { ...state, nativePagedScroll };
   }
 
-  function previewFontSize(value) {
-    const fontSize = Number(value);
-    if (fontSize === state.fontSize) return;
-    if (fontPreviewAnchor === null) {
-      fontPreviewAnchor = captureOffset();
-      fontPreviewBase = state.fontSize;
-    }
-    state.fontSize = fontSize;
-    layout();
-    const target = pageForOffset(fontPreviewAnchor);
-    state.page = target.page;
-    showPage();
-    if (fontSize === fontPreviewBase) fontPreviewAnchor = null;
-  }
-
   function applySwipe(deltaX) {
     const pageOffset = state.page * pageStep;
     const offset = swipeOrigin - deltaX / visualScale;
@@ -945,43 +923,23 @@ export function createPagination({
     if (book.hasAttribute("data-swipe-dragging")) showPage();
   }
 
-  function bindControls({ onPrevious, onNext, onFontSize, onProgress, onScroll }) {
-    const run = (action) => {
-      Promise.resolve(action()).catch((error) => {
-        if (!document.documentElement.dataset.error) {
-          fail(error instanceof Error ? error.message : "layout-cut");
-        }
-      });
-    };
-    previous.addEventListener("click", () => run(onPrevious));
-    next.addEventListener("click", () => run(onNext));
-    let fontFrame = 0;
-    fontSizeControl.addEventListener("change", () => {
-      if (fontFrame) cancelAnimationFrame(fontFrame);
-      fontFrame = 0;
-      // Returning to the committed value may cancel the last preview frame.
-      // Restore the live size before submitting an otherwise equivalent write.
-      if (fontPreviewAnchor !== null && Number(fontSizeControl.value) === fontPreviewBase) {
-        previewFontSize(fontSizeControl.value);
-      }
-      run(() => onFontSize(fontSizeControl.value));
-    });
-    fontSizeControl.addEventListener("input", () => {
-      if (fontFrame) return;
-      fontFrame = requestAnimationFrame(() => {
-        fontFrame = 0;
-        previewFontSize(fontSizeControl.value);
-      });
-    });
-    progressRange.addEventListener("change", () => run(() => onProgress(progressRange.value)));
+  function bindControls({ onScroll }) {
+    const controller = new AbortController();
+    const { signal } = controller;
     let scrollFrame = 0;
     let scrollIdle = 0;
     let scrollDirty = false;
-    const settleScroll = () => {
+    const settleScroll = async () => {
       clearTimeout(scrollIdle);
       if (!scrollDirty) return;
       scrollDirty = false;
-      run(onScroll);
+      try {
+        await onScroll();
+      } catch (error) {
+        if (!signal.aborted && !document.documentElement.dataset.error) {
+          fail(error instanceof Error ? error.message : "layout-cut");
+        }
+      }
     };
     reader.addEventListener("scroll", () => {
       if (!isScrolled()) return;
@@ -995,11 +953,18 @@ export function createPagination({
         clearTimeout(scrollIdle);
         scrollIdle = setTimeout(settleScroll, 160);
       });
-    });
-    window.addEventListener("pagehide", settleScroll);
+    }, { signal });
+    window.addEventListener("pagehide", settleScroll, { signal });
     document.addEventListener("visibilitychange", () => {
       if (document.visibilityState === "hidden") settleScroll();
-    });
+    }, { signal });
+    return () => {
+      controller.abort();
+      cancelAnimationFrame(scrollFrame);
+      clearTimeout(scrollIdle);
+      readingScroll.reset();
+      resetSwipe();
+    };
   }
 
   function initialize() {
@@ -1007,31 +972,30 @@ export function createPagination({
   }
 
   function bindResize(onResize) {
+    const controller = new AbortController();
+    const { signal } = controller;
     let timer;
     const scheduleResize = () => {
       clearTimeout(timer);
       delete document.documentElement.dataset.viewportStable;
-      timer = setTimeout(() => {
-        Promise.resolve()
-          .then(onResize)
-          .then(() => {
-            if (reader.isConnected) {
-              document.documentElement.dataset.viewportStable = `${reader.clientWidth}x${reader.clientHeight}`;
-            }
-          })
-          .catch((error) => {
-            if (reader.isConnected && !document.documentElement.dataset.error) {
-              fail(error instanceof Error ? error.message : "layout-cut");
-            }
-          });
+      timer = setTimeout(async () => {
+        try {
+          await onResize();
+          if (!signal.aborted && reader.isConnected) {
+            document.documentElement.dataset.viewportStable = `${reader.clientWidth}x${reader.clientHeight}`;
+          }
+        } catch (error) {
+          if (!signal.aborted && reader.isConnected && !document.documentElement.dataset.error) {
+            fail(error instanceof Error ? error.message : "layout-cut");
+          }
+        }
       }, 120);
     };
-    window.addEventListener("resize", scheduleResize);
-    window.addEventListener("atha-safe-area-change", scheduleResize);
+    window.addEventListener("resize", scheduleResize, { signal });
+    window.addEventListener("atha-safe-area-change", scheduleResize, { signal });
     return () => {
+      controller.abort();
       clearTimeout(timer);
-      window.removeEventListener("resize", scheduleResize);
-      window.removeEventListener("atha-safe-area-change", scheduleResize);
     };
   }
 

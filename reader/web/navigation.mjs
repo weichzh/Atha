@@ -59,15 +59,14 @@ export function readingPercent(sectionIndex, sectionCount, pageIndex, pageCount)
   return Math.min(99, Math.round(ratio * 100));
 }
 
-function decodeProgress(value, maximum, sectionCount) {
-  const ratio = Math.max(0, Math.min(1, Number(value) / Number(maximum)));
+function decodeProgress(ratio, sectionCount) {
   const absolute = ratio * sectionCount;
   const epsilon = Number.EPSILON * Math.max(1, absolute) * 4;
   const sectionIndex = Math.max(
     0,
     Math.min(sectionCount - 1, Math.ceil(absolute - epsilon) - 1),
   );
-  return Object.freeze({ ratio, sectionIndex, localRatio: absolute - sectionIndex });
+  return Object.freeze({ sectionIndex, localRatio: absolute - sectionIndex });
 }
 
 function decodeProgressPage(localRatio, pageCount) {
@@ -80,35 +79,29 @@ export function createNavigation({
   locator,
   preferences,
   canResizeViewport = () => true,
-  toc,
-  chapterLabel,
-  progressChapter,
-  progressBook,
-  progressPosition,
-  toolbarChapter,
-  toolbarProgress,
-  progressRange,
-  previous,
-  next,
-  fontSizeControl,
   onFallback,
   onPreferences,
   onStable,
   assert,
-  fail,
 }) {
+  let tocIndex = 0;
+  let chapterLabel = "";
   let lastFallback = null;
   let pending = Promise.resolve();
+  let disposed = false;
   // A reflow may expose an earlier page start than its anchor. Retain the original
   // point across reflows until another reading action takes over.
   let layoutPoint = null;
 
   function run(action, readingAction = null, eligible = () => true) {
     const result = pending.then(async () => {
+      if (disposed) return false;
       if (!eligible()) return null;
       if (readingAction === "navigate" || readingAction === "forward") layoutPoint = null;
-      const wasAtEnd = readingAction === "navigate" && currentPercent() === 100;
+      const wasAtEnd = (readingAction === "navigate" || readingAction === "source") && currentPercent() === 100;
       const value = await action();
+      if (disposed || (readingAction === "source" && !value)) return false;
+      if (readingAction === "scroll" && !eligible()) return null;
       const atEnd = readingAction !== null && currentPercent() === 100;
       // In a single-page book, opening alone is not a completion event.
       // An explicit forward turn at the end confirms it without inventing a page.
@@ -132,42 +125,23 @@ export function createNavigation({
     return locator.point(book(), state.currentSection, pagination.captureOffset());
   }
 
-  function currentTocIndex(preferred = -1, contentOffset = pagination.captureOffset()) {
+  function syncChapter(preferred = -1, contentOffset = pagination.captureOffset()) {
     const description = book();
-    const state = session.snapshot();
-    return findTocIndex(
+    const { currentIndex } = session.snapshot();
+    const index = findTocIndex(
       description,
-      state.currentIndex,
+      currentIndex,
       preferred,
       contentOffset,
       (fragment) => pagination.offsetForFragment(fragment),
     );
-  }
-
-  function syncControls(preferredTocIndex = -1, contentOffset = pagination.captureOffset()) {
-    const state = session.snapshot();
-    const page = pagination.snapshot();
-    previous.disabled = state.currentIndex === 0 && page.page === 0;
-    next.disabled = state.currentIndex + 1 === state.sections && page.page + 1 === page.pages;
-    const index = currentTocIndex(preferredTocIndex, contentOffset);
-    if (index >= 0) toc.value = String(index);
+    if (index >= 0) tocIndex = index;
     // At a chapter opening, the first linked fragment can still be ahead.
     // Use its label without selecting the TOC entry or moving the anchor.
-    const description = book();
-    const sectionHref = description.sections[state.currentIndex]?.href;
-    const label = (description.toc[index] ??
+    const sectionHref = description.sections[currentIndex]?.href;
+    chapterLabel = (description.toc[index] ??
       description.toc.find((item) => item.href.split("#", 1)[0] === sectionHref))?.label ||
-      `第 ${state.currentIndex + 1} 节`;
-    const ratio = encodeProgress(state.currentIndex, state.sections, page.page, page.pages);
-    const percent = readingPercent(state.currentIndex, state.sections, page.page, page.pages);
-    chapterLabel.textContent = label;
-    progressChapter.textContent = label;
-    progressBook.textContent = percent === null ? "全书进度未知" : `全书约 ${percent}%`;
-    progressPosition.textContent = `第 ${state.currentIndex + 1}/${state.sections} 节 · 本节 ${page.page + 1}/${page.pages} 页`;
-    if (toolbarChapter) toolbarChapter.textContent = label;
-    if (toolbarProgress) toolbarProgress.textContent = progressPosition.textContent;
-    progressRange.value = String(ratio * Number(progressRange.max));
-    progressRange.dispatchEvent(new Event("atha-range-sync"));
+      `第 ${currentIndex + 1} 节`;
   }
 
   function currentPercent(refreshScroll = false) {
@@ -177,10 +151,12 @@ export function createNavigation({
   }
 
   async function openSection(index) {
+    if (disposed) return false;
     const offset = pagination.captureOffset();
-    if (await session.open(index)) return true;
+    if (await session.open(index)) return !disposed;
+    if (disposed) return false;
     await pagination.showOffset(offset);
-    syncControls();
+    syncChapter();
     return false;
   }
 
@@ -190,7 +166,7 @@ export function createNavigation({
     await pagination.show(0);
     lastFallback = reason;
     onFallback(reason);
-    syncControls();
+    syncChapter();
     return false;
   }
 
@@ -221,7 +197,7 @@ export function createNavigation({
       return fallback("locator-offset", sectionIndex);
     }
     rememberLayoutPoint(target.start);
-    syncControls(-1, target.start.offset);
+    syncChapter(-1, target.start.offset);
     return true;
   }
 
@@ -240,33 +216,40 @@ export function createNavigation({
       } catch {
         return false;
       }
-      if (!body || !matchesPreview(body)) return false;
+      if (disposed || !body || !matchesPreview(body)) return false;
     }
 
     const origin = pagination.captureOffset();
-    if (changingSection && !(await openSection(index))) return false;
-    const target = resolveLive();
-    const shown = target && await pagination.showOffset(target.offset);
-    // Returning to Memory can close the reader while the new page settles.
-    if (session.snapshot().state !== "layout-stable") return false;
-    if (shown && target.isVisible()) {
+    const scrollTop = pagination.isScrolled() ? pagination.scrollPosition() : null;
+    let restoreOrigin = changingSection;
+    try {
+      if (changingSection && !(await session.open(index))) return false;
+      const target = resolveLive();
+      if (!target) return false;
+      restoreOrigin = true;
+      if (!(await pagination.showOffset(target.offset))) return false;
+      // Returning to Memory can close the reader while the new page settles.
+      if (session.snapshot().state !== "layout-stable" || !target.isVisible()) return false;
       rememberLayoutPoint({ section: sectionId, offset: target.offset });
-      syncControls(-1, target.offset);
+      syncChapter(-1, target.offset);
+      restoreOrigin = false;
       return true;
+    } finally {
+      const state = session.snapshot();
+      if (!disposed && restoreOrigin && state.state === "layout-stable") {
+        if (state.currentIndex !== previous && !(await session.open(previous))) {
+          throw new Error("section-load");
+        }
+        if (!(await pagination.showOffset(origin, "恢复阅读位置", scrollTop))) {
+          throw new Error("locator-offset");
+        }
+      }
     }
-
-    if (changingSection && !(await openSection(previous))) throw new Error("section-load");
-    if (target || changingSection) {
-      await pagination.showOffset(origin);
-      syncControls();
-    }
-    return false;
   }
 
   async function goToToc(index) {
     const item = book().toc[index];
     if (!item) return fallback("locator-section");
-    toc.value = String(index);
     const [href, fragment] = item.href.split("#");
     const sectionIndex = book().sections.findIndex((section) => section.href === href);
     if (sectionIndex < 0) return fallback("locator-section");
@@ -280,7 +263,7 @@ export function createNavigation({
     } else {
       await pagination.show(0);
     }
-    syncControls(index);
+    syncChapter(index);
     return true;
   }
 
@@ -313,39 +296,35 @@ export function createNavigation({
     } else {
       await pagination.show(0);
     }
-    syncControls();
+    syncChapter();
     return true;
   }
 
   async function previousPage() {
-    if (await pagination.move(-1, syncControls)) return true;
+    if (await pagination.move(-1, syncChapter)) return true;
     const index = session.snapshot().currentIndex;
     if (index === 0) return false;
     if (!(await openSection(index - 1))) return false;
     await pagination.show(pagination.snapshot().pages - 1);
-    syncControls();
+    syncChapter();
     return true;
   }
 
   async function nextPage() {
-    if (await pagination.move(1, syncControls)) return true;
+    if (await pagination.move(1, syncChapter)) return true;
     const state = session.snapshot();
     if (state.currentIndex + 1 === state.sections) return false;
     if (!(await openSection(state.currentIndex + 1))) return false;
-    syncControls();
+    syncChapter();
     return true;
   }
 
-  async function goToProgress(value) {
+  async function goToProgress(ratio) {
     const state = session.snapshot();
-    const { sectionIndex, localRatio } = decodeProgress(
-      value,
-      progressRange.max,
-      state.sections,
-    );
+    const { sectionIndex, localRatio } = decodeProgress(ratio, state.sections);
     if (state.currentIndex !== sectionIndex && !(await openSection(sectionIndex))) return false;
     await pagination.show(decodeProgressPage(localRatio, pagination.snapshot().pages));
-    syncControls();
+    syncChapter();
     return true;
   }
 
@@ -364,8 +343,9 @@ export function createNavigation({
       if (!sameLayoutInputs(before, preferences.layoutInputs())) {
         await pagination.setFontSize(state.effective.fontSize, point.offset);
         rememberLayoutPoint(point);
-        syncControls();
+        syncChapter();
       }
+      if (disposed) return false;
       if (onPreferences(scope) === false) throw new Error("state-write");
       return anchor;
     } catch (error) {
@@ -376,7 +356,7 @@ export function createNavigation({
         // intra-line pixel position too, which can straddle a folio boundary.
         await pagination.setFontSize(restored.effective.fontSize, anchor.start.offset, scrollTop);
         rememberLayoutPoint(point);
-        syncControls();
+        syncChapter();
       }
       throw error;
     }
@@ -396,7 +376,7 @@ export function createNavigation({
     if (!state || sameLayoutInputs(before, preferences.layoutInputs())) return;
     await pagination.setFontSize(state.effective.fontSize, point.offset);
     rememberLayoutPoint(point);
-    syncControls();
+    syncChapter();
   }
 
   async function setPreferences(scope, patch) {
@@ -442,7 +422,7 @@ export function createNavigation({
     const resized = await pagination.resizeViewport(point.offset);
     if (resized === false) return null;
     rememberLayoutPoint(point);
-    syncControls();
+    syncChapter();
     return anchor;
   }
 
@@ -451,51 +431,35 @@ export function createNavigation({
     if (movedAt !== null) layoutPoint = null;
     const reachedEnd = movedAt !== null && currentPercent(true) === 100;
     await pagination.settleScrolledContent();
-    syncControls();
+    if (session.snapshot().state === "layout-stable") syncChapter();
     return { movedAt, reachedEnd };
   }
 
   function bindControls() {
-    const description = book();
-    toc.replaceChildren(
-      ...description.toc.map((item, index) => {
-        const option = document.createElement("option");
-        option.value = String(index);
-        option.textContent = item.label;
-        return option;
-      }),
-    );
-    toc.closest("label").hidden = description.toc.length === 0;
-    pagination.bindControls({
-      onPrevious: () => run(previousPage, "navigate"),
-      onNext: () => run(nextPage, "forward"),
-      onFontSize: (value) => run(() => setFontSize(value)),
-      onProgress: (value) => run(() => goToProgress(value), "navigate"),
-      onScroll: () => run(settleScroll, "scroll"),
+    syncChapter();
+    let active = true;
+    const unbind = pagination.bindControls({
+      onScroll: () => run(settleScroll, "scroll", () => active),
     });
-    preferences.bind({
-      onUpdate: (scope, patch) => run(() => setPreferences(scope, patch)),
-      onReset: (scope) => run(() => resetPreferences(scope)),
-      onRefreshSystemTheme: () => run(refreshSystemTheme, null, () => preferences.snapshot().application.theme === "system"),
-    });
-    toc.addEventListener("change", () => {
-      if (toc.selectedOptions[0]?.dataset.bookmarkId) return;
-      const index = Number(toc.value);
-      run(() => goToToc(index), "navigate").catch((error) => {
-        fail(error instanceof Error ? error.message : "section-load");
-      });
-    });
-    fontSizeControl.value = String(pagination.snapshot().fontSize);
-    fontSizeControl.dispatchEvent(new Event("atha-range-sync"));
-    syncControls();
+    return () => {
+      if (!active) return;
+      active = false;
+      unbind();
+    };
   }
 
   function snapshot() {
-    const state = session.snapshot();
+    const { currentIndex, sections } = session.snapshot();
+    const { page, pages } = pagination.snapshot();
+    const ready = currentIndex >= 0 && pages > 0;
     return Object.freeze({
-      current: state.currentIndex >= 0 ? locator.serialize(book(), current()) : null,
+      current: currentIndex >= 0 ? locator.serialize(book(), current()) : null,
       lastFallback,
-      tocIndex: Number(toc.value),
+      tocIndex,
+      chapterLabel: ready ? chapterLabel : "",
+      progressPosition: ready ? `第 ${currentIndex + 1}/${sections} 节 · 本节 ${page + 1}/${pages} 页` : "",
+      canPrev: ready && (currentIndex > 0 || page > 0),
+      canNext: ready && (currentIndex + 1 < sections || page + 1 < pages),
     });
   }
 
@@ -511,28 +475,28 @@ export function createNavigation({
     "sample-boundary",
   );
   const firstPageProgress = encodeProgress(0, 1, 0, 10);
-  const firstPageTarget = decodeProgress(firstPageProgress, 1, 1);
+  const firstPageTarget = decodeProgress(firstPageProgress, 1);
   assert(
     firstPageTarget.sectionIndex === 0 &&
       decodeProgressPage(firstPageTarget.localRatio, 10) === 0,
     "sample-boundary",
   );
   const sectionEndProgress = encodeProgress(0, 173, 29, 30);
-  const sectionEndTarget = decodeProgress(sectionEndProgress, 1, 173);
+  const sectionEndTarget = decodeProgress(sectionEndProgress, 173);
   assert(
     sectionEndTarget.sectionIndex === 0 &&
       decodeProgressPage(sectionEndTarget.localRatio, 30) === 29,
     "sample-boundary",
   );
   const laterSectionEndProgress = encodeProgress(24, 173, 29, 30);
-  const laterSectionEndTarget = decodeProgress(laterSectionEndProgress, 1, 173);
+  const laterSectionEndTarget = decodeProgress(laterSectionEndProgress, 173);
   assert(
     laterSectionEndTarget.sectionIndex === 24 &&
       decodeProgressPage(laterSectionEndTarget.localRatio, 30) === 29,
     "sample-boundary",
   );
   const sectionMiddleProgress = encodeProgress(0, 173, 13, 30);
-  const sectionMiddleTarget = decodeProgress(sectionMiddleProgress, 1, 173);
+  const sectionMiddleTarget = decodeProgress(sectionMiddleProgress, 173);
   assert(
     sectionMiddleTarget.sectionIndex === 0 &&
       decodeProgressPage(sectionMiddleTarget.localRatio, 30) === 13,
@@ -557,10 +521,14 @@ export function createNavigation({
 
   return Object.freeze({
     bindControls,
+    dispose() { disposed = true; },
     current,
     currentPercent,
     goTo: (value) => run(() => goTo(value), "navigate"),
-    goToSource: (sectionId, source) => run(() => goToSource(sectionId, source)),
+    goToSource: (sectionId, source) => run(() => goToSource(sectionId, source), "source"),
+    goToProgress: (ratio) => Number.isFinite(ratio)
+      ? run(() => goToProgress(Math.max(0, Math.min(1, ratio))), "navigate")
+      : Promise.resolve(false),
     goToHref: (value) => run(() => goToHref(value), "navigate"),
     goToToc: (index) => run(() => goToToc(index), "navigate"),
     idle: () => pending,

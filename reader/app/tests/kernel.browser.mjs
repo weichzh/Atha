@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { cp, mkdtemp, readdir, rename, rm } from "node:fs/promises";
+import { cp, mkdtemp, readFile, readdir, rename, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -9,7 +9,7 @@ import { createServer } from "vite";
 
 const large = process.argv.includes("--large-search");
 
-test(large ? "大书全文检索" : "独立阅读内核：检索、分页、书签、续读、快照和草稿", async t => {
+test(large ? "大书全文检索" : "独立阅读内核与本地资料恢复", async t => {
   const root = fileURLToPath(new URL("../", import.meta.url));
   let publicDir = join(root, "dist");
   if (large) {
@@ -30,10 +30,15 @@ test(large ? "大书全文检索" : "独立阅读内核：检索、分页、书�
   page.on("pageerror", error => errors.push(error.message));
   const css = (await readdir(root + "dist/assets")).find(file => /^reader-.*\.css$/.test(file));
   assert.ok(css);
-  const open = async () => {
-    await page.goto(server.resolvedUrls.local[0] + "tests/kernel.html");
-    await page.addStyleTag({ url: "/assets/" + css });
-    const state = await page.evaluate(async manifestPath => {
+  const open = async (reuse = false, initialJump = null) => {
+    if (!reuse) {
+      await page.goto(server.resolvedUrls.local[0] + "tests/kernel.html");
+      await page.addStyleTag({ url: "/assets/" + css });
+      await page.evaluate(() => {
+        window.originals = [fetch, setInterval, window.addEventListener, document.addEventListener];
+      });
+    }
+    const state = await page.evaluate(async ({ manifestPath, initialJump }) => {
       history.replaceState(null, "", "/");
       const { ReaderEngine } = await import("/reader.js");
       const { contentVersion } = await (await fetch(manifestPath)).json();
@@ -48,11 +53,11 @@ test(large ? "大书全文检索" : "独立阅读内核：检索、分页、书�
       window.engine = engine;
       await engine.mount({
         frame, reader: frame.querySelector(".reader"), page: frame.querySelector(".page"),
-        host: frame.querySelector(".reader-content-host"), bridgeRoot: document.querySelector("#bridge"),
-        isBodyVisible: () => frame.checkVisibility(), manifestPath,
+        host: frame.querySelector(".reader-content-host"),
+        isBodyVisible: () => frame.checkVisibility(), manifestPath, initialJump,
       });
       return { error: engine.error, ready: engine.ready, pages: engine.pages, page: engine.page, bookmarked: engine.isBookmarked };
-    }, large ? "book/manifest.json" : "demo/manifest.json");
+    }, { manifestPath: large ? "book/manifest.json" : "demo/manifest.json", initialJump });
     assert.equal(state.error, null);
     assert.equal(state.ready, true);
     assert.ok(state.pages > 0);
@@ -70,6 +75,15 @@ test(large ? "大书全文检索" : "独立阅读内核：检索、分页、书�
     assert.deepEqual(errors, []);
     return;
   }
+  await t.test("同页重挂、关闭队列和失效记忆后的续读", () => verifySessions(page, open, initial));
+  await t.test("检索取消、原文回跳、翻页和书签写入失败", () => verifyNavigation(page));
+  await t.test("快照、草稿并发、刷新失败和修订冲突", () => verifyNotes(page));
+  await t.test("样式迁移、引文失效和隐藏时的进度", () => verifyProgress(page, open));
+  await t.test("备份下载、拒绝损坏数据与恢复分组", () => verifyRecovery(page));
+  assert.deepEqual(errors, []);
+});
+
+async function verifySessions(page, open, initial) {
   assert.ok(initial.pages > 1);
   assert.equal(initial.page, 0);
   await page.evaluate(async () => {
@@ -77,9 +91,117 @@ test(large ? "大书全文检索" : "独立阅读内核：检索、分页、书�
     await window.engine.toggleBookmark();
     window.engine.destroy();
   });
-  const resumed = await open();
+  assert.equal(await page.locator(".reader-content-host > *").count(), 0);
+  const resumed = await open(true);
   assert.equal(resumed.page, 1);
   assert.equal(resumed.bookmarked, true);
+  assert.equal(await page.evaluate(() =>
+    [fetch, setInterval, window.addEventListener, document.addEventListener].every((fn, i) => fn === window.originals[i])
+  ), true);
+  const missing = await page.evaluate(async () => {
+    const { contentVersion } = await (await fetch("demo/manifest.json")).json();
+    window.engine.destroy();
+    return { editionId: contentVersion, conversationId: "missing", rootMessageId: "missing", messageId: "missing" };
+  });
+  await open(true, missing);
+  assert.equal(await page.evaluate(() => window.engine.initialJumpLocated), false);
+  await page.evaluate(() => window.engine.destroy());
+  assert.equal((await open(true)).page, 1);
+  const queued = await page.evaluate(async () => {
+    const engine = window.engine;
+    const first = engine.goToProgressPercent(60);
+    const second = engine.goToProgressPercent(90);
+    engine.destroy();
+    return [await first, await second, engine.sessionState, document.documentElement.hasAttribute("data-reader-ready")];
+  });
+  assert.deepEqual(queued, [false, false, "closed", false]);
+  await open(true, missing);
+  const jump = await page.evaluate(async () => {
+    const engine = window.engine;
+    const [hit] = (await engine.runBookSearch("书页")).results;
+    const located = await engine.jumpToSearchHit(hit);
+    const text = [...CSS.highlights.get("atha-search")].map(range => range.toString());
+    engine.destroy();
+    return { located, text };
+  });
+  assert.deepEqual(jump, { located: true, text: ["书页"] });
+  await open(true);
+  assert.equal(await page.evaluate(() => window.engine.currentSectionId), "ch3");
+}
+
+async function verifyNavigation(page) {
+  const commands = await page.evaluate(async () => {
+    const engine = window.engine;
+    const pending = engine.runBookSearch("书页");
+    engine.clearSearch();
+    const canceled = (await pending).status;
+    const idle = engine.searchStatus;
+    const [hit] = (await engine.runBookSearch("书页")).results;
+    const located = await engine.jumpToSearchHit(hit);
+    const section = engine.currentSectionId;
+    engine.clearSearch();
+    const stale = await engine.jumpToSearchHit(hit);
+    const missing = await engine.removeBookmarkById("missing");
+    await engine.goToProgressPercent(0);
+    return { canceled, idle, located, section, stale, missing, page: engine.page };
+  });
+  assert.deepEqual(commands, {
+    canceled: "canceled", idle: "idle", located: true, section: "ch3", stale: false,
+    missing: { ok: false, error: "bookmark-missing" }, page: 0,
+  });
+  await page.keyboard.press("PageDown");
+  await page.waitForFunction(() => window.engine.page === 1, null, { timeout: 3000 });
+  const notes = await page.evaluate(async () => {
+    const engine = window.engine;
+    const { getMessageClient } = await import("/src/lib/data/message-adapter.ts");
+    const { contentVersion } = await (await fetch("demo/manifest.json")).json();
+    const threads = await getMessageClient().conversations(contentVersion);
+    const thread = threads.find(item => item.messages[0].source.section === "ch2");
+    const root = thread.messages[0];
+    const hit = {
+      conversationId: thread.id, messageId: root.id, section: root.source.section,
+      target: { kind: "source", rootMessageId: root.id, versionId: root.source.id },
+    };
+    const stale = await engine.jumpToNote({ ...hit, target: { ...hit.target, versionId: "old" } });
+    const previous = [engine.currentSectionId, engine.page];
+    const located = await engine.jumpToNote(hit);
+    const section = engine.currentSectionId;
+    await engine.visitHistory(-1);
+    const back = [engine.currentSectionId, engine.page];
+    const original = engine.preferences.application.fontSize;
+    await engine.setFontSize(22);
+    const font = engine.preferences.application.fontSize;
+    await engine.setFontSize(original);
+    return { stale, previous, located, section, back, font };
+  });
+  assert.deepEqual(notes, {
+    stale: false, previous: ["ch1", 1], located: true, section: "ch2", back: ["ch1", 1], font: 22,
+  });
+  const quota = await page.evaluate(async () => {
+    const engine = window.engine;
+    await engine.goToProgressPercent(0);
+    const count = engine.bookmarks.length;
+    const key = "quota-test";
+    let size = 0;
+    try {
+      for (let step = 2 ** 22; step >= 1; step /= 2) {
+        try {
+          localStorage.setItem(key, "x".repeat(size + step));
+          size += step;
+        } catch (error) {
+          if (error.name !== "QuotaExceededError") throw error;
+        }
+      }
+      const result = await engine.toggleBookmark();
+      return { result, unchanged: count === engine.bookmarks.length };
+    } finally {
+      localStorage.removeItem(key);
+    }
+  });
+  assert.deepEqual(quota, { result: { ok: false, error: "state-write" }, unchanged: true });
+}
+
+async function verifyNotes(page) {
   const snapshot = await page.evaluate(async () => {
     const { loadSnapshot } = await import("/snapshot.js");
     const { getMessageClient } = await import("/src/lib/data/message-adapter.ts");
@@ -93,9 +215,9 @@ test(large ? "大书全文检索" : "独立阅读内核：检索、分页、书�
   });
   assert.equal(snapshot, true);
   const results = await page.evaluate(async () => {
-    const { composerDraftKey, loadDraft, readDraft, saveDraft, selectionDrafts, submitDraft } =
+    const { composerDraftKey, loadDraft, readDraft, saveDraft, selectionDrafts } =
       await import("/src/lib/data/note-drafts.ts");
-    const { submitThreadNote } = await import("/src/lib/data/note-submission.ts");
+    const { submitThreadDraft } = await import("/src/lib/data/note-submission.ts");
     const { getMessageClient } = await import("/src/lib/data/message-adapter.ts");
     const { DEMO_PRIMARY_BOOK_ID: edition } = await import("/src/lib/data/demo-seed.ts");
     const client = getMessageClient();
@@ -115,7 +237,7 @@ test(large ? "大书全文检索" : "独立阅读内核：检索、分页、书�
     const payload = { text: "已发送", richText: { schema: 1, document } };
     const sent = saveDraft(replyKey, context, "visual", JSON.stringify(document), payload.text);
     const refresh = () => client.conversation(thread.id);
-    const pending = submitDraft(sent, async () => (await submitThreadNote(client, target, payload, refresh)) === "refreshed");
+    const pending = submitThreadDraft(client, target, payload, refresh, sent);
     saveDraft(replyKey, context, "markdown", "继续输入", "继续输入");
     const pendingResult = await pending;
     const afterReply = await refresh();
@@ -124,16 +246,11 @@ test(large ? "大书全文检索" : "独立阅读内核：检索、分页、书�
     saveDraft(editKey, empty, "markdown", "修改", "修改");
     const edit = { kind: "edit", message };
     const revision = { text: "修改", richText: null };
-    let refreshResult;
-    const committed = await submitDraft(loadDraft(editKey).stored, async () => {
-      refreshResult = await submitThreadNote(client, edit, revision, () => client.conversation("不存在的对话"));
-      return true;
-    });
+    const committed = await submitThreadDraft(
+      client, edit, revision, () => client.conversation("不存在的对话"), loadDraft(editKey).stored,
+    );
     const conflict = saveDraft(editKey, empty, "markdown", "冲突正文", "冲突正文");
-    const rejected = await submitDraft(conflict, async () => {
-      await submitThreadNote(client, edit, revision, refresh);
-      return true;
-    });
+    const rejected = await submitThreadDraft(client, edit, revision, refresh, conflict);
     const updated = (await refresh()).messages.at(-1);
     return {
       identities: sourceKey === `atha.draft.v1.${edition}.source:${source.anchor.canonicalLocator}` &&
@@ -145,17 +262,18 @@ test(large ? "大书全文检索" : "独立阅读内核：检索、分页、书�
       context: readDraft(replyKey).reply.id === child.id && readDraft(replyKey).references[0].id === root.id,
       message: message.replyToMessageId === child.id && message.referenceIds[0] === root.id &&
         message.text === payload.text && message.contentJson === JSON.stringify(document),
-      committed, refreshResult, rejected, retained: readDraft(editKey).body,
+      committed, rejected: rejected.reason, retained: readDraft(editKey).body,
       revisionCount: (await client.revisions(message.id)).length,
     };
   });
-  assert.deepEqual(errors, []);
   assert.deepEqual(results, {
-    identities: true, selected: true, pendingResult: "unchanged", newBody: "继续输入",
-    context: true, message: true, committed: "cleared", refreshResult: "refresh-failed",
+    identities: true, selected: true, pendingResult: { saved: true, cleanup: "unchanged", refresh: "refreshed" }, newBody: "继续输入",
+    context: true, message: true, committed: { saved: true, cleanup: "cleared", refresh: "refresh-failed" },
     rejected: "write-failed", retained: "冲突正文", revisionCount: 2,
   });
+}
 
+async function verifyProgress(page, open) {
   for (const [theme, color, enabled] of [
     ["dark", "rgb(20, 20, 19)", true],
     ["warm-dark", "rgb(43, 34, 28)", false],
@@ -185,6 +303,32 @@ test(large ? "大书全文检索" : "独立阅读内核：检索、分页、书�
     assert.equal(restored.modules[0].css, css);
   }
 
+  const detached = await page.evaluate(async () => {
+    const { getMessageClient } = await import("/src/lib/data/message-adapter.ts");
+    const client = getMessageClient();
+    const { contentVersion } = await (await fetch("demo/manifest.json")).json();
+    const threads = await client.conversations(contentVersion);
+    const root = threads.find(thread => thread.messages[0].source.section === "ch2").messages[0];
+    const [capture] = await client.sourceCaptures(root.id);
+    const created = await client.createRoot({
+      edition: { contentVersion, title: "公开样书", authors: [] },
+      anchor: { ...root.source, selectedText: "本版本已移除的原文" },
+      snapshot: capture.snapshot, text: null,
+    });
+    const source = (await client.conversation(created.conversationId)).messages[0].source;
+    const engine = window.engine;
+    const key = Object.keys(localStorage).find(key => key.startsWith("atha.reader.progress."));
+    engine.flushOnExit();
+    const before = localStorage.getItem(key);
+    const located = await engine.jumpToNote({
+      conversationId: created.conversationId, messageId: created.messageId, section: source.section,
+      target: { kind: "source", rootMessageId: created.messageId, versionId: source.id },
+    });
+    engine.flushOnExit();
+    return { located, section: engine.currentSectionId, preserved: before !== null && before === localStorage.getItem(key) };
+  });
+  assert.deepEqual(detached, { located: false, section: "ch1", preserved: true });
+
   const progress = await page.evaluate(async () => {
     await window.engine.updatePreferences("book", { readingMode: "scroll" });
     const reader = document.querySelector(".reader");
@@ -199,5 +343,38 @@ test(large ? "大书全文检索" : "独立阅读内核：检索、分页、书�
   });
   assert.ok(progress.moved && progress.before);
   assert.equal(progress.after, progress.before);
-  assert.deepEqual(errors, []);
-});
+}
+
+async function verifyRecovery(page) {
+  const download = page.waitForEvent("download");
+  const exported = await page.evaluate(async () => {
+    const { backupLibraryResult } = await import("/src/lib/data/library-maintenance.ts");
+    const { changeLibraryShelfGroups, listLibraryShelf } = await import("/src/lib/data/library-adapter.ts");
+    const { shelfRegistration } = await import("/src/library.ts");
+    const { books } = await listLibraryShelf();
+    await changeLibraryShelfGroups({ kind: "createAndMove", name: "样书", books: [shelfRegistration(books[0])] });
+    return (await backupLibraryResult()).ok;
+  });
+  assert.equal(exported, true);
+  const backup = JSON.parse(await readFile(await (await download).path(), "utf8"));
+  const recovery = await page.evaluate(async data => {
+    const { restoreLibraryResult } = await import("/src/lib/data/library-maintenance.ts");
+    const { listLibraryShelf, changeLibraryShelfGroups } = await import("/src/lib/data/library-adapter.ts");
+    const restore = value => restoreLibraryResult(
+      new File([JSON.stringify(value)], "demo.atha-data.json"), async () => true,
+    );
+    await changeLibraryShelfGroups({ kind: "delete", id: data.grouping.groups[0].id });
+    const before = JSON.stringify(localStorage);
+    const failures = [];
+    for (const invalid of [{ books: [null] }, { grouping: { groups: [] } }, { dictionaries: [{}] }]) {
+      failures.push((await restore({ ...data, ...invalid })).reason);
+    }
+    const unchanged = JSON.stringify(localStorage) === before;
+    const restored = (await restore(data)).ok;
+    const shelf = await listLibraryShelf();
+    return { failures, unchanged, restored, grouping: shelf.grouping };
+  }, backup);
+  assert.deepEqual(recovery, {
+    failures: Array(3).fill("invalid-backup"), unchanged: true, restored: true, grouping: backup.grouping,
+  });
+}

@@ -27,6 +27,7 @@ CHECKS = {
     "messages": "mise run reader:check -- messages",
     "shelf": "mise run reader:check -- shelf",
     "kernel": "mise run test:kernel",
+    "web-host": "node --check reader/web/app.mjs",
 }
 IMPORTS = ("epub", "cbz", "fb2", "kindle", "text")
 for name in IMPORTS:
@@ -61,6 +62,8 @@ RULES = {
     "reader/app/src/lib/engine/*.ts reader/app/src/styles/*.css reader/app/src/lib/data/reader-application-preferences.ts": "kernel",
     "reader/app/src/dictionary.ts": "dictionary-settings",
     "reader/app/src/lib/data/toc-tree.ts": "toc",
+    "reader/app/src/lib/types.ts reader/app/src/vite-env.d.ts reader/app/src/lib/data/runtime.ts": "kernel",
+    "reader/web/app.mjs": "web-host",
     "reader/web/annotations.mjs": "kernel",
     "backend/atha-backend/src/reader/source.rs": "epub fb2 text cbz kindle dictionary",
     "reader/app/tests/kernel.* reader/app/public/demo/* reader/app/vite.config.ts": "kernel",

@@ -6,7 +6,8 @@ const BOOK_ROOT_URL =
     ? "atha-book://localhost/"
     : "https://atha-book.localhost/";
 
-export function createReadingSession({ params, content, render, onState, assert, fail }) {
+export function createReadingSession({ params, content, render, onState, assert, fail, localPreview }) {
+  const bookRoot = localPreview ? new URL("./", location.href) : BOOK_ROOT_URL;
   let manifest;
   let currentIndex = -1;
   let state = "closed";
@@ -178,7 +179,7 @@ export function createReadingSession({ params, content, render, onState, assert,
     if (override) return new URL(override, location.href);
     const entry = params.get("entry");
     assert(entry, "missing-book-url");
-    return new URL(entry.replace(/^\/+/, ""), BOOK_ROOT_URL);
+    return new URL(entry.replace(/^\/+/, ""), bookRoot);
   }
 
   async function loadManifest() {
@@ -211,7 +212,7 @@ export function createReadingSession({ params, content, render, onState, assert,
     } catch {
       fail("invalid-manifest");
     }
-    const sourceUrl = new URL(path.replace(/^\/+/, ""), BOOK_ROOT_URL);
+    const sourceUrl = new URL(path.replace(/^\/+/, ""), bookRoot);
     let value;
     try {
       const response = await fetch(sourceUrl);

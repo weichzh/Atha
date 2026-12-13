@@ -238,6 +238,7 @@ export function createPreferences({ root, reader, content, assert }) {
 
   function bind({ onRefreshSystemTheme }) {
     darkScheme?.addEventListener("change", onRefreshSystemTheme);
+    return () => darkScheme?.removeEventListener("change", onRefreshSystemTheme);
   }
 
   function benchmarkStyleModules(iterations = 20) {

@@ -7,9 +7,6 @@ declare global {
     __athaHandleBack?: () => boolean;
     AthaSystemBars?: import("./lib/data/system-bars.ts").SystemBarsPort;
   }
-
-  var readerPixels: ((value: number) => number) | undefined;
-  var parseSafeXhtml: ((source: string) => Document | null) | undefined;
 }
 
 export {};
