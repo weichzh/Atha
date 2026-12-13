@@ -80,7 +80,9 @@ class VerifyTests(unittest.TestCase):
 
     def test_rename_and_uncovered_file(self):
         self.git("mv", "reader/web/search.mjs", "docs/search.md")
-        self.write("reader/新 文件\n1.rs", "")
+        self.write(
+            "reader/新 文件1.rs" if os.name == "nt" else "reader/新 文件\n1.rs", ""
+        )
         output = self.verify(2, "--plan")
         self.assertIn("test:kernel", output)
         self.assertIn("待人工判断", output)

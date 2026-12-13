@@ -8,3 +8,6 @@ reader/app/src-tauri/gen/schemas/
 env/local.ps1
 fixtures/local/
 artifacts/local/
+
+.mise.local.toml
+mise.local.toml

@@ -1,29 +1,33 @@
 # Description: Project-managed development tool versions.
 
 [tools]
+python = "3.14.11"
 java = "temurin-21.0.12+8.0.LTS"
 node = "24.1.0"
 pnpm = "11.19.0"
 
+[env]
+PYTHONUTF8 = "1"
+
 [tasks."repo:cleanup"]
 description = "预览并按编号清理已合入分支和失效跟踪引用"
-run = "python3 scripts/repo-cleanup.py"
+run = "python scripts/repo-cleanup.py"
 
 [tasks."reader:check"]
 description = "运行显式范围的阅读器单测与类型检查"
-run = "bash scripts/check-reader-scope.sh"
+run = "python scripts/reader_scope.py"
 
 [tasks.check]
 description = "检查工作区差异、Rust 格式和阅读器类型"
 run = [
-  "bash scripts/check-workflow.sh",
+  "python scripts/doc_guard.py",
   "cargo fmt --all --check",
   "pnpm --dir reader/app check",
 ]
 
 [tasks.verify]
 description = "按 Git 差异验证受影响的行为；--plan 只列出检查和缺口"
-run = "python3 scripts/verify.py"
+run = "python scripts/verify.py"
 
 [tasks."test:kernel"]
 description = "构建内核并用 Chromium 阅读公开样书"
@@ -38,4 +42,90 @@ run = [
 
 [tasks."test:recovery"]
 description = "验证整库备份、恢复、中断与删除"
-run = "bash scripts/check-local-data.sh"
+run = "python scripts/recovery.py"
+
+[tasks."check:docs"]
+description = "检查工作区或候选提交的 Git 差异"
+run = "python scripts/doc_guard.py"
+
+[tasks."test:backend"]
+description = "检查指定的后端集成测试目标及文档"
+run = "python scripts/backend.py"
+
+[tasks."test:messages"]
+description = "验证消息权限、读写与宿主集成"
+run = [
+  "python scripts/tests/test_tauri_command_permissions.py",
+  "cargo fmt --all --check",
+  "cargo test --locked -p atha-backend --test message_reading",
+  "node --test reader/web/conversations.test.mjs reader/web/message-store.test.mjs",
+  "pnpm --dir reader/app test:markdown",
+  "pnpm --dir reader/app check",
+  "pnpm --dir reader/app build",
+  "cargo test --locked -p atha-reader-host -p atha-reader-app",
+]
+
+[tasks."test:memory"]
+description = "验证跨书检索、来源与阅读记忆权限"
+run = [
+  "python scripts/tests/test_tauri_command_permissions.py",
+  "cargo fmt -p atha-backend -p atha-reader-app -- --check",
+  "cargo test --locked -p atha-backend --test message_reading",
+  "node --test reader/app/tests/library.test.ts",
+  "node reader/web/conversations.test.mjs",
+  "pnpm --dir reader/app check",
+  "pnpm --dir reader/app build",
+  "cargo test --locked -p atha-reader-app",
+]
+
+[tasks."test:dictionary"]
+description = "验证离线词典，可显式指定私有样本"
+run = "python scripts/dictionary.py"
+
+[tasks."test:epub"]
+description = "验证 EPUB 导入和指定样本的发布构建"
+run = "python scripts/import_checks.py epub"
+
+[tasks."test:fb2"]
+description = "验证 FB2 合成样本和导入结果"
+run = "python scripts/import_checks.py fb2"
+
+[tasks."bench:kindle"]
+description = "使用私有 Kindle 样本测量导入时间和内存"
+tools = { uv = "0.11.6" }
+run = "uv run --no-project --with psutil==7.2.2 python scripts/import_checks.py kindle"
+
+[tasks."check:apk"]
+description = "离线验证指定 PCT-AL10 安装包"
+run = "python scripts/check_apk.py"
+
+[tasks."windows:reader"]
+description = "在 Windows WebView2 验证阅读器场景"
+tools = { uv = "0.11.6" }
+run = "uv run --no-project --with psutil==7.2.2 python scripts/reader_checks.py reader"
+
+[tasks."windows:slice"]
+description = "在 Windows WebView2 验证指定章节和性能"
+tools = { uv = "0.11.6" }
+run = "uv run --no-project --with psutil==7.2.2 python scripts/reader_checks.py slice"
+
+[tasks."windows:text"]
+description = "在 Windows WebView2 验证 Markdown 和 TXT"
+tools = { uv = "0.11.6" }
+run = "uv run --no-project --with psutil==7.2.2 python scripts/reader_checks.py text"
+
+[tasks."windows:epub"]
+description = "在 Windows WebView2 验证 EPUB"
+tools = { uv = "0.11.6" }
+run = "uv run --no-project --with psutil==7.2.2 python scripts/reader_checks.py epub"
+
+[tasks."windows:cbz"]
+description = "在 Windows WebView2 验证 CBZ"
+tools = { uv = "0.11.6" }
+run = "uv run --no-project --with psutil==7.2.2 python scripts/reader_checks.py cbz"
+
+[tasks."test:reader-tools"]
+description = "验证阅读样本、进程清理与性能统计"
+tools = { uv = "0.11.6" }
+env = { PYTHONPATH = "scripts" }
+run = "uv run --no-project --with psutil==7.2.2 python scripts/tests/test_reader_checks.py"
