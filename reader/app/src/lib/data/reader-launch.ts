@@ -1,7 +1,9 @@
 import {
-  libraryAvailable, prepareBookLaunch, prepareReadingMemoryLaunch,
+  libraryAvailable, prepareBookLaunch, prepareReadingMemoryLaunch, readingMemoryParams,
   type LibraryBook, type ReadingMemoryJump,
 } from "../../library.ts";
+import { returnToLibrary } from "../../route.ts";
+import { DEMO_PRIMARY_BOOK_ID } from "./demo-seed.ts";
 import { isTauriRuntime } from "./runtime.ts";
 
 export interface ReaderLaunchLabel {
@@ -47,7 +49,10 @@ export function opensReaderInPlace(): boolean {
 async function prepareReaderHref(id: string, jump: ReadingMemoryJump | null): Promise<string> {
   if (jump && jump.editionId !== id) throw new Error("invalid-reading-memory-hit");
   if (!isTauriRuntime() || !libraryAvailable) {
-    return `?manifest=${encodeURIComponent("demo/manifest.json")}&version=${encodeURIComponent(id)}`;
+    if (id !== DEMO_PRIMARY_BOOK_ID) throw new Error("demo-source-unavailable");
+    const params = jump ? readingMemoryParams(jump) : new URLSearchParams({ version: id });
+    params.set("manifest", "demo/manifest.json");
+    return `?${params}`;
   }
   if (jump) return prepareReadingMemoryLaunch(jump);
   return (await prepareBookLaunch(id)).href;
@@ -64,16 +69,21 @@ export async function launchReader(
   const view = inPlace ? loadView().then(() => true, () => false) : null;
   try {
     const href = await prepareReaderHref(book.id, jump);
+    if (signal.aborted) {
+      if (!inPlace) returnToLibrary(false);
+      return null;
+    }
     if (!view) {
       saveReaderLaunchLabel({ bookId: book.id, title: book.title, author: book.authors.join(" · ") });
       location.assign(href);
       return null;
     }
-    if (signal.aborted) return null;
+    const binding = new AbortController();
     const cancelled = new Promise<false>((resolve) => {
-      signal.addEventListener("abort", () => resolve(false), { once: true });
+      signal.addEventListener("abort", () => resolve(false), { signal: binding.signal });
     });
     const loaded = await Promise.race([view, cancelled]);
+    binding.abort();
     if (signal.aborted) return null;
     if (!loaded) throw new Error("reader-view-load");
     const url = new URL(href, location.href);

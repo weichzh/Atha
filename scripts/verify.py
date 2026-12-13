@@ -63,6 +63,7 @@ RULES = {
     "reader/app/src/dictionary.ts": "dictionary-settings",
     "reader/app/src/lib/data/toc-tree.ts": "toc",
     "reader/app/src/lib/types.ts reader/app/src/vite-env.d.ts reader/app/src/lib/data/runtime.ts": "kernel",
+    "reader/app/src/lib/data/reader-launch.ts reader/app/src/route.ts": "kernel",
     "reader/web/app.mjs": "web-host",
     "reader/web/annotations.mjs": "kernel",
     "backend/atha-backend/src/reader/source.rs": "epub fb2 text cbz kindle dictionary",
