@@ -113,7 +113,10 @@
     bookTitle: untrack(() => book.title),
     callbacks: {
       getPageTurnStage: () => pageTurnStage,
-      allowsPageTurnEffect: () => !chromeOpen,
+      pageTurnEffect: () => {
+        const style = uiPrefs.state.pageTurnStyle;
+        return !chromeOpen && (style === "cover" || style === "curl") ? style : null;
+      },
       wantsFacingPages: () => !android && usesFacingPages(frameEl?.clientWidth ?? 0, window.innerWidth, window.innerHeight),
       beginVerticalSwipe,
       onToggleChrome: toggleChrome,

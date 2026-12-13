@@ -3,7 +3,9 @@
   import { onMount, tick } from "svelte";
   import FluentIcon from "./lib/components/ui/FluentIcon.svelte";
   import FluentIconSprite from "./lib/components/ui/FluentIconSprite.svelte";
-  import { openBook, type LibraryBook, type ReadingMemoryJump, type ReadingMemoryTarget } from "./library.ts";
+  import { parseInitialJump, returnToLibrary } from "./route.ts";
+  import { consumeReaderLaunchLabel, launchReader, opensReaderInPlace } from "./lib/data/reader-launch.ts";
+  import { type LibraryBook, type ReadingMemoryJump, type ReadingMemoryTarget } from "./library.ts";
   import type { ShelfOrigin } from "./shelf-session.ts";
   import AppSettingsView from "./lib/components/AppSettingsView.svelte";
   import BookOpeningCover from "./lib/components/BookOpeningCover.svelte";
@@ -18,17 +20,13 @@
   import { usesDesktopAppMenu } from "./lib/data/desktop-clipboard.ts";
   import type { DesktopMenuItem } from "./lib/data/desktop-edit-menu.ts";
   import {
-    activateShelfReader,
     applyAppThemeToDocument,
     getAppTheme,
-    launchReadingMemoryHit,
     listLibraryBooks,
-    opensShelfReaderInPlace,
-    prepareShelfReaderHref,
   } from "./lib/data/library-adapter.ts";
   import {
-    captureOpeningCover, consumeReaderLaunchLabel, openingCoverFrame, openingPaperApproach,
-    readOpeningTheme, saveReaderLaunchLabel, visibleOpeningCoverRect, type OpeningCover, type OpeningPaperMeasure,
+    captureOpeningCover, openingCoverFrame, openingPaperApproach,
+    readOpeningTheme, visibleOpeningCoverRect, type OpeningCover, type OpeningPaperMeasure,
   } from "./lib/data/open-transition.ts";
   import { hasReaderLaunchParams, installDemoFetchBridge, isTauriRuntime } from "./lib/data/runtime.ts";
   import type { AppRoute } from "./lib/types.ts";
@@ -69,20 +67,6 @@
     }
   }
 
-  function parseInitialJump(params: URLSearchParams | null, editionId: string): ReadingMemoryTarget | null {
-    if (!params) return null;
-    const memConv = params.get("memory-conversation");
-    const memMsg = params.get("memory-message");
-    const memRoot = params.get("memory-root");
-    if (!memConv || !memMsg || !memRoot) return null;
-    return {
-      conversationId: memConv,
-      messageId: memMsg,
-      rootMessageId: memRoot,
-      editionId,
-    };
-  }
-
   let activeRoute = $state<AppRoute>(initialReaderLaunch ? "reader" : "library");
   let activeTab = $state<Exclude<AppRoute, "reader">>("library");
   let bookCount = $state(isTauriRuntime() ? 0 : DEMO_BOOKS.length);
@@ -90,8 +74,7 @@
   let libraryViewRef = $state<Pick<LibraryView, "rememberOpenOrigin" | "restoreOpenFocus" | "refreshSilent"> | null>(null);
   let savedScrollY = 0;
   let shelfReturn: { origin: ShelfOrigin; trigger?: HTMLElement } | null = null;
-  let readerLaunchInFlight = $state(false);
-  let tabRevision = 0;
+  let pendingLaunch = $state.raw<AbortController | null>(null);
   let memoryOpeningFocus: HTMLElement | null = null;
   let shelfOpening = $state.raw<{ origin: ShelfOrigin; trigger?: HTMLElement } | null>(null);
   let entryActive = $state(false);
@@ -230,6 +213,7 @@
     }
 
     return () => {
+      pendingLaunch?.abort();
       if (androidApp) {
         window.removeEventListener("contextmenu", suppressAndroidContextMenu);
         window.removeEventListener("keydown", suppressAndroidContextKey);
@@ -241,25 +225,8 @@
     };
   });
 
-  function cameFromAppLibraryRoot(): boolean {
-    if (history.length <= 1) return false;
-    if (!document.referrer) return true;
-    try {
-      const ref = new URL(document.referrer);
-      return (
-        ref.protocol === location.protocol &&
-        ref.host === location.host &&
-        (ref.pathname === "/" || ref.pathname === "") &&
-        !ref.search &&
-        !ref.hash
-      );
-    } catch {
-      return false;
-    }
-  }
-
   function switchTab(tab: Exclude<AppRoute, "reader">) {
-    tabRevision += 1;
+    pendingLaunch?.abort();
     cancelShelfOpen(false);
     if (activeRoute === "memory" && entryActive) finishMemoryOpening();
     activeTab = tab;
@@ -284,6 +251,7 @@
   function cancelShelfOpen(restoreFocus = true) {
     const request = shelfOpening;
     if (!request) return;
+    pendingLaunch?.abort();
     finishEntry();
     shelfOpening = null;
     if (restoreFocus) void tick().then(() => {
@@ -341,7 +309,7 @@
   function backFromOpening() {
     if (activeRoute === "reader") void handleBackToShelf();
     else if (activeRoute === "memory") {
-      tabRevision += 1;
+      pendingLaunch?.abort();
       finishMemoryOpening();
     } else cancelShelfOpen();
   }
@@ -356,75 +324,47 @@
   }
 
   async function openMemoryBook(book: LibraryBook, jump: ReadingMemoryJump | null) {
-    if (readerLaunchInFlight || activeRoute !== "memory") return;
-    readerLaunchInFlight = true;
-    const revision = tabRevision;
-    const inPlace = opensShelfReaderInPlace();
+    if (pendingLaunch || activeRoute !== "memory") return;
+    const request = new AbortController();
+    pendingLaunch = request;
+    const inPlace = opensReaderInPlace();
     if (inPlace) {
       memoryOpeningFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
       entryActive = true;
     }
     try {
-      const canActivate = () => activeRoute === "memory" && tabRevision === revision;
-      if (jump) {
-        await launchReadingMemoryHit(jump, (_id, manifest) => {
-          memoryOpeningFocus = null;
-          openReader(book, manifest, jump);
-        }, canActivate);
-      } else if (inPlace) {
-        const href = await prepareShelfReaderHref(book.id);
-        if (canActivate()) {
-          memoryOpeningFocus = null;
-          openReader(book, activateShelfReader(href));
-        }
-      } else {
-        saveReaderLaunchLabel({ bookId: book.id, title: book.title, author: book.authors.join(" · ") });
-        await openBook(book.id);
-      }
-    } catch (error) {
-      if (tabRevision === revision) throw error;
+      const manifest = await launchReader(book, jump, request.signal, loadReaderView);
+      if (!manifest || request.signal.aborted) return;
+      memoryOpeningFocus = null;
+      openReader(book, manifest, jump);
     } finally {
-      if (inPlace && activeRoute === "memory" && tabRevision === revision) finishMemoryOpening();
-      readerLaunchInFlight = false;
+      pendingLaunch = null;
+      if (inPlace && activeRoute === "memory" && !request.signal.aborted) finishMemoryOpening();
     }
   }
 
   async function openShelfBook(book: LibraryBook, origin: ShelfOrigin, trigger?: HTMLElement) {
-    if (readerLaunchInFlight || shelfOpening || activeRoute !== "library") return;
+    if (pendingLaunch || shelfOpening || activeRoute !== "library") return;
     libraryViewRef?.rememberOpenOrigin(origin);
-    if (!opensShelfReaderInPlace()) {
-      readerLaunchInFlight = true;
-      try {
-        saveReaderLaunchLabel({ bookId: book.id, title: book.title, author: book.authors.join(" · ") });
-        await openBook(book.id);
-      } finally {
-        readerLaunchInFlight = false;
-      }
-      return;
-    }
-    const request = { origin, trigger };
-    readerCover = captureOpeningCover(trigger);
-    readerScreen = "waiting";
-    openingTheme = readOpeningTheme();
-    entryActive = true;
-    readerLaunchInFlight = true;
-    shelfOpening = request;
-    if (readerCover) prepareOpeningCover(readerCover, trigger);
+    const request = new AbortController();
+    pendingLaunch = request;
     try {
-      // Start both loads on the click. Settle native activation before unlocking another open.
-      const view = loadReaderView().then(() => true, () => false);
-      const href = await prepareShelfReaderHref(book.id).finally(() => { readerLaunchInFlight = false; });
-      const loaded = await view;
-      if (shelfOpening !== request) return;
-      if (!loaded) throw new Error("reader-view-load");
-      const manifest = activateShelfReader(href);
+      if (opensReaderInPlace()) {
+        shelfOpening = { origin, trigger };
+        readerCover = captureOpeningCover(trigger);
+        readerScreen = "waiting";
+        openingTheme = readOpeningTheme();
+        entryActive = true;
+        if (readerCover) prepareOpeningCover(readerCover, trigger);
+      }
+      const manifest = await launchReader(book, null, request.signal, loadReaderView);
+      if (!manifest || request.signal.aborted) return;
       shelfReturn = { origin, trigger };
       shelfOpening = null;
       openReader(book, manifest);
-    } catch (error) {
-      if (shelfOpening === request) throw error;
     } finally {
-      if (shelfOpening === request) cancelShelfOpen();
+      pendingLaunch = null;
+      cancelShelfOpen();
     }
   }
 
@@ -436,11 +376,7 @@
     }
     applyAppThemeToDocument(getAppTheme());
     if (tauriOnReader) {
-      if (hasLibraryReturn && cameFromAppLibraryRoot()) {
-        history.back();
-        return;
-      }
-      location.replace(new URL("/", location.href).href);
+      returnToLibrary(hasLibraryReturn);
       return;
     }
     if (hasReaderLaunchParams()) {
@@ -489,7 +425,7 @@
       {:else if activeTab === "memory"}
         <MemoryView
           active={activeRoute === "memory"}
-          launchBlocked={readerLaunchInFlight}
+          launchBlocked={pendingLaunch !== null}
           onOpenReader={openMemoryBook}
         />
       {:else}

@@ -1,5 +1,8 @@
 <script lang="ts">
-  import { readDraft, type DraftContext, type NoteDraft } from "../data/note-drafts.ts";
+  import {
+    discardDraft, draftContextSignature, loadDraft, saveDraft, submitDraft,
+    type DraftContext, type StoredDraft,
+  } from "../data/note-drafts.ts";
   import Overlay from "./ui/Overlay.svelte";
   import MaterialTextField from "./ui/TextField.svelte";
   import MaterialTextArea from "./ui/TextArea.svelte";
@@ -31,7 +34,7 @@
     onClearReply: () => void;
     onRemoveReference: (id: string) => void;
     onCancelEdit: () => void;
-    onSubmit: (payload: ComposerSubmitPayload) => Promise<boolean> | boolean;
+    onSubmit: (payload: ComposerSubmitPayload, acceptReply: () => boolean) => Promise<boolean> | boolean;
   }
 
   let {
@@ -66,7 +69,9 @@
   let editingLocked = $state(false);
   let saved = $state(false);
   let saveError = $state("");
-  let stored: string | null = null;
+  let stored: StoredDraft | null = null;
+  let revision = 0;
+  let contextSignature: string | null = null;
   let activeKey = "";
   let hasContent = $state(false);
 
@@ -123,27 +128,25 @@
 
   function persist() {
     if (!editor || draftKey !== activeKey) return;
+    revision++;
+    contextSignature = draftContextSignature(context);
     const preview = mode === "markdown" ? markdownSource : editor.getText();
-    const next: NoteDraft = {
-      ...context, mode, body: mode === "markdown" ? markdownSource : JSON.stringify(editor.getJSON()),
-      preview: preview.slice(0, 60), savedAt: Date.now(),
-    };
+    const body = mode === "markdown" ? markdownSource : JSON.stringify(editor.getJSON());
     try {
-      const row = preview.length ? JSON.stringify(next) : null;
-      if (row) localStorage.setItem(activeKey, row);
-      else localStorage.removeItem(activeKey);
-      stored = row;
-      saved = !!row;
+      stored = saveDraft(activeKey, context, mode, body, preview);
+      saved = !!stored;
       saveError = "";
       onDraftChange();
     } catch {
+      stored = null;
       saveError = "草稿未保存到本机，请先复制正文或发送。";
     }
   }
 
   function discard() {
     try {
-      localStorage.removeItem(activeKey);
+      discardDraft(activeKey);
+      contextSignature = null;
       stored = null;
       saved = false;
       saveError = "";
@@ -188,11 +191,11 @@
         },
         handleKeyDown: (view, event) => handleSubmitKey(event, view.composing),
       },
-      onTransaction: ({ editor }) => {
+      onTransaction: ({ editor }) => untrack(() => {
         activeFormats = Object.entries(formatOptions)
           .filter(([name, attrs]) => editor.isActive(name, attrs))
           .map(([name]) => name);
-      },
+      }),
       onUpdate: () => {
         updateHasContent();
         persist();
@@ -216,14 +219,15 @@
       expanded = false;
       showFormatBar = false;
       activeKey = draftKey;
+      contextSignature = null;
       stored = null;
       saveError = "";
       saved = false;
       ed.commands.setContent(parseInitialDoc(), { emitUpdate: false });
       try {
-        const draft = readDraft(activeKey);
-        if (draft) {
-          stored = localStorage.getItem(activeKey);
+        const loaded = loadDraft(activeKey);
+        if (loaded) {
+          const { draft } = loaded;
           if (draft.mode === "markdown") {
             markdownSource = draft.body;
             mode = "markdown";
@@ -233,6 +237,8 @@
             if (doc.type !== ed.schema.topNodeType) throw new Error("invalid-document");
             ed.commands.setContent(doc.toJSON(), { emitUpdate: false });
           }
+          stored = loaded.stored;
+          contextSignature = draftContextSignature(draft);
           restoreContext(draft);
           saved = true;
         }
@@ -247,9 +253,7 @@
     const current = context;
     const key = draftKey;
     untrack(() => {
-      if (!saved || !stored || activeKey !== key || submitting) return;
-      const prior = JSON.parse(stored) as NoteDraft;
-      if (JSON.stringify([prior.reply, prior.references]) !== JSON.stringify([current.reply, current.references])) persist();
+      if (contextSignature !== null && activeKey === key && contextSignature !== draftContextSignature(current)) persist();
     });
   });
 
@@ -342,7 +346,14 @@
     }
 
     if (!plainText) return;
-    const sent = { editor, doc: editor.state.doc, mode, markdown: markdownSource, key: draftKey, stored };
+    const sent = { editor, doc: editor.state.doc, mode, markdown: markdownSource, key: draftKey, stored, revision };
+    let accepted = sealDraftOnSubmit;
+    function acceptReply() {
+      if (revision !== sent.revision) return false;
+      contextSignature = draftContextSignature({ source: null, reply: null, references: [] });
+      accepted = true;
+      return true;
+    }
     submitting = true;
     editingLocked = sealDraftOnSubmit;
     if (editingLocked) sent.editor.setEditable(false, false);
@@ -351,29 +362,25 @@
         schema: 1,
         document: documentJson as Record<string, unknown>,
       };
-      if (!(await onSubmit({ text: plainText, richText }))) return;
-      try {
-        if (sent.stored && localStorage.getItem(sent.key) === sent.stored) {
-          localStorage.removeItem(sent.key);
-          if (activeKey === sent.key) {
-            saved = false;
-            stored = null;
-          }
-          onDraftChange();
-        }
-      } catch {
-        saveError = "消息已保存，本机草稿未清除。";
+      const result = await submitDraft(sent.stored, () => onSubmit({ text: plainText, richText }, acceptReply));
+      if (result === "cancelled") return;
+      if (result === "write-failed") {
+        if (draftKey === sent.key) markdownError = "发送失败，草稿已保留";
+        return;
       }
-      if (editor !== sent.editor || editor.isDestroyed || draftKey !== sent.key || mode !== sent.mode ||
-        markdownSource !== sent.markdown || !editor.state.doc.eq(sent.doc)) return;
+      if (result === "cleared") onDraftChange();
+      if (!accepted || revision !== sent.revision || editor !== sent.editor || editor.isDestroyed || draftKey !== sent.key ||
+        mode !== sent.mode || markdownSource !== sent.markdown || !editor.state.doc.eq(sent.doc)) return;
+      saveError = result === "cleanup-failed" ? "消息已保存，本机草稿未清除。" : "";
+      stored = null;
+      contextSignature = null;
+      saved = result === "cleanup-failed";
       editor.commands.clearContent(false);
       markdownSource = "";
       mode = "visual";
       expanded = false;
       showFormatBar = false;
       updateHasContent();
-    } catch {
-      if (draftKey === sent.key) markdownError = "发送失败，草稿已保留";
     } finally {
       if (editingLocked && !sent.editor.isDestroyed) sent.editor.setEditable(true, false);
       editingLocked = false;

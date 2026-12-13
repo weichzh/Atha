@@ -28,11 +28,8 @@ import {
   libraryAvailable,
   listBooks as tauriListBooks,
   listShelf as tauriListShelf,
-  openReadingMemoryHit as tauriOpenReadingMemoryHit,
   pendingLocalDataRestore,
-  prepareBookLaunch as tauriPrepareBookLaunch,
   prepareLocalDataRestore,
-  prepareReadingMemoryLaunch as tauriPrepareReadingMemoryLaunch,
   readAppTheme,
   readStorageUsage as tauriReadStorageUsage,
   removeBook as tauriRemoveBook,
@@ -53,7 +50,6 @@ import {
   type LibraryShelf,
   type ShelfGroupChange,
   type ShelfGrouping,
-  type ReadingMemoryJump,
   type StorageUsage,
 } from "../../library.ts";
 import {
@@ -288,64 +284,6 @@ async function deleteDemoBookData(id: string): Promise<LibraryBook[]> {
   const updated = loadDemoBooks().filter((b) => b.id !== id);
   saveDemoBooks(updated);
   return updated;
-}
-
-function isAndroidAppShell(): boolean {
-  // Same-document navigation does not require the optional AndroidX WebView bridge.
-  return typeof window !== "undefined" && (Boolean(window.AthaSystemBars) || /\bAndroid\b/.test(window.navigator.userAgent));
-}
-
-function normalizeAppHref(href: string): string {
-  return href.startsWith("/") ? href : `/${href}`;
-}
-
-function manifestFromHref(href: string, fallback = ".atha-reader.json"): string {
-  const idx = href.indexOf("?");
-  if (idx < 0) return fallback;
-  return new URLSearchParams(href.slice(idx + 1)).get("manifest") || fallback;
-}
-
-export function opensShelfReaderInPlace(): boolean {
-  return !isTauriRuntime() || !libraryAvailable || isAndroidAppShell();
-}
-
-export async function prepareShelfReaderHref(id: string): Promise<string> {
-  if (isTauriRuntime() && libraryAvailable) {
-    const launch = await tauriPrepareBookLaunch(id);
-    return normalizeAppHref(launch.href);
-  }
-  return `?manifest=${encodeURIComponent("demo/manifest.json")}&version=${encodeURIComponent(id)}`;
-}
-
-export function activateShelfReader(href: string): string {
-  history.replaceState({ athaReaderSpa: true }, "", href);
-  return manifestFromHref(href);
-}
-
-export async function launchReadingMemoryHit(
-  hit: ReadingMemoryJump,
-  onSpaLaunch: (bookId: string, manifestPath: string, jump: ReadingMemoryJump) => void,
-  canActivate: () => boolean,
-): Promise<void> {
-  if (isTauriRuntime() && libraryAvailable) {
-    if (!isAndroidAppShell()) {
-      await tauriOpenReadingMemoryHit(hit);
-      return;
-    }
-    const href = await tauriPrepareReadingMemoryLaunch(hit);
-    if (!canActivate()) return;
-    const nextHref = normalizeAppHref(href);
-    history.replaceState({ athaReaderSpa: true }, "", nextHref);
-    onSpaLaunch(hit.editionId, manifestFromHref(nextHref), hit);
-    return;
-  }
-  if (!canActivate()) return;
-  history.replaceState(
-    { athaReaderSpa: true },
-    "",
-    `?manifest=${encodeURIComponent("demo/manifest.json")}&version=${encodeURIComponent(hit.editionId)}`,
-  );
-  onSpaLaunch(hit.editionId, "demo/manifest.json", hit);
 }
 
 export function getAppTheme(): AppTheme {

@@ -16,9 +16,7 @@
     libraryAvailable,
     openBook,
     openFailureMessage,
-    resumeBookDataDeletions,
     shelfRegistration,
-    takeStartupImport,
     type ImportReport,
     type LibraryBook,
     type LibraryShelf,
@@ -29,6 +27,7 @@
   } from "../../library.ts";
   import { registerBackHandler } from "../data/back-stack.ts";
   import type { DesktopMenuItem } from "../data/desktop-edit-menu.ts";
+  import { loadLibraryShelf } from "../data/library-maintenance.ts";
   import { isTauriRuntime } from "../data/runtime.ts";
   import {
     browseShelf,
@@ -55,7 +54,6 @@
     importLibraryBooks,
     listLibraryShelf,
     resetLibraryBookCover,
-    resumeLibraryLocalDataRestore,
     setLibraryBookCover,
     updateLibraryFavorites,
     updateLibraryBookOrganization,
@@ -272,46 +270,35 @@
     sessionReady = false;
     loadFailed = false;
     try {
-      if (isTauriRuntime() && libraryAvailable) {
-        await resumeLibraryLocalDataRestore();
-        if (generation !== shelfLoadGeneration) return;
-        await resumeBookDataDeletions();
-        if (generation !== shelfLoadGeneration) return;
+      const isCurrent = () => generation === shelfLoadGeneration;
+      const startup = await loadLibraryShelf(isReturn, isCurrent, async (loaded) => {
+        applyShelf(loaded);
+        loading = false;
+        await restoreSessionAndFocus();
+      });
+      if (!isCurrent()) return;
+      if (startup?.bookId) {
+        if (scope) {
+          scope = undefined;
+          searchQuery = rootQuery;
+          await tick();
+        }
+        const target = books.find((b) => b.id === startup.bookId);
+        if (target) {
+          const cardEl = document.querySelector<HTMLElement>(
+            `.shelf-catalog [data-shelf-open="${target.id}"]`,
+          );
+          persistSession({
+            id: target.id,
+            area: "catalog",
+            offset: cardEl ? cardEl.getBoundingClientRect().top : 0,
+          });
+        }
+        await openBook(startup.bookId);
+        return;
       }
-
-      const loaded = await listLibraryShelf();
-      if (generation !== shelfLoadGeneration) return;
-      applyShelf(loaded);
-      loading = false;
-      await restoreSessionAndFocus();
-      if (generation !== shelfLoadGeneration) return;
-
-      if (!isReturn && isTauriRuntime() && libraryAvailable) {
-        const startup = await takeStartupImport();
-        if (generation !== shelfLoadGeneration) return;
-        if (startup?.bookId) {
-          if (scope) {
-            scope = undefined;
-            searchQuery = rootQuery;
-            await tick();
-          }
-          const target = books.find((b) => b.id === startup.bookId);
-          if (target) {
-            const cardEl = document.querySelector<HTMLElement>(
-              `.shelf-catalog [data-shelf-open="${target.id}"]`,
-            );
-            persistSession({
-              id: target.id,
-              area: "catalog",
-              offset: cardEl ? cardEl.getBoundingClientRect().top : 0,
-            });
-          }
-          await openBook(startup.bookId);
-          return;
-        }
-        if (startup?.failed) {
-          notify("未能识别或导入所选文件");
-        }
+      if (startup?.failed) {
+        notify("未能识别或导入所选文件");
       }
     } catch {
       if (generation !== shelfLoadGeneration) return;

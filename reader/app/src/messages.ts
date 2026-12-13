@@ -122,6 +122,19 @@ export interface MessageSearchTarget {
   updatedAt: number;
 }
 
+export type NotesHit = MessageSearchHit & { target: MessageSearchTarget };
+
+export function matchesTarget(conv: ConversationView | undefined, hit: NotesHit, edition: string): boolean {
+  const root = conv?.messages[0];
+  if (conv?.id !== hit.conversationId || conv.editionId !== edition ||
+      root?.id !== hit.target.rootMessageId || root.deleted || root.source?.section !== hit.section) return false;
+  if (hit.target.kind === "source") {
+    return hit.messageId === root.id && root.source.id === hit.target.versionId;
+  }
+  const message = conv.messages.find((m) => m.id === hit.messageId);
+  return message?.kind === "text" && !message.deleted && message.revisionId === hit.target.versionId;
+}
+
 export type ReadingMemoryFilter = "all" | "source" | "annotation" | "conversation";
 export type ReadingMemorySort = "relevance" | "recent";
 

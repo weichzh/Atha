@@ -1,43 +1,6 @@
 import { resolveReaderPalette } from "../../../../web/reader-themes.mjs";
 import { readReaderAppearance } from "../../library.ts";
 
-export interface ReaderLaunchLabel {
-  bookId: string;
-  title: string;
-  author: string;
-}
-
-const TRANSITION_KEY = "atha.open-transition.v1";
-const TRANSITION_TTL_MS = 5000;
-
-// Only the label crosses documents; an on-screen rectangle belongs to its own document.
-export function saveReaderLaunchLabel(payload: ReaderLaunchLabel): void {
-  if (typeof window === "undefined") return;
-  try {
-    const full = { ...payload, ts: Date.now() };
-    window.sessionStorage.setItem(TRANSITION_KEY, JSON.stringify(full));
-  } catch {
-    // Session storage is optional
-  }
-}
-
-export function consumeReaderLaunchLabel(bookId: string): ReaderLaunchLabel | null {
-  try {
-    const raw = window.sessionStorage.getItem(TRANSITION_KEY);
-    window.sessionStorage.removeItem(TRANSITION_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as ReaderLaunchLabel & { ts: number };
-    const matchesBook = parsed?.bookId === bookId ||
-      (/^[a-f0-9]{16}$/.test(bookId) && /^[a-f0-9]{64}$/.test(parsed?.bookId) && parsed.bookId.startsWith(bookId));
-    if (!matchesBook || typeof parsed.ts !== "number" || Date.now() - parsed.ts > TRANSITION_TTL_MS) {
-      return null;
-    }
-    return parsed;
-  } catch {
-    return null;
-  }
-}
-
 export interface OpeningCover {
   source: HTMLElement;
   art: HTMLElement;

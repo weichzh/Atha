@@ -1,6 +1,6 @@
 import { getSchema } from "@tiptap/core";
 import { invoke } from "@tauri-apps/api/core";
-import type { ConversationView, EditionInput, MessageView } from "../../messages.ts";
+import type { ConversationView, EditionInput, MessageClient, MessageView } from "../../messages.ts";
 import { messageExtensions } from "../../message-editor.ts";
 import { createMessageMarkdownCodec } from "../../message-markdown.ts";
 import { extractMessageDocJson } from "./message-doc.ts";
@@ -59,7 +59,23 @@ export function notesMarkdown(edition: EditionInput, conversations: Conversation
   return lines.join("\n");
 }
 
-export async function saveNotesMarkdown(markdown: string) {
+export async function exportNotesMarkdown(
+  client: Pick<MessageClient, "edition" | "conversation" | "conversations">,
+  editionId: string,
+  conversationId: string | null,
+  chapter: (section: string) => string,
+): Promise<boolean | null> {
+  const edition = await client.edition(editionId);
+  const conversations = conversationId
+    ? [await client.conversation(conversationId)]
+    : await client.conversations(editionId);
+  if (!conversations.some(conv => conv.editionId === editionId && !conv.messages[0]?.deleted && conv.messages[0]?.source)) {
+    return null;
+  }
+  return saveNotesMarkdown(notesMarkdown(edition, conversations, chapter));
+}
+
+async function saveNotesMarkdown(markdown: string) {
   if (isTauriRuntime()) return invoke<boolean>("message_save_markdown", { markdown });
   const anchor = document.createElement("a");
   anchor.href = URL.createObjectURL(new Blob([markdown], { type: "text/markdown;charset=utf-8" }));

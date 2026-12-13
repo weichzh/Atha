@@ -18,9 +18,8 @@ import bookReaderCssUrl from "../../styles/book-reader.css?url";
 import bookThemeCssUrl from "../../styles/book-theme.css?url";
 import { ANNOTATION_HIGHLIGHT_CSS } from "./annotation-highlight-style.ts";
 import { ReaderAnnotations } from "./reader-annotations.ts";
-import type PageTurnStage from "../components/PageTurnStage.svelte";
+import type { PageTurnViewport } from "./page-rasterizer.ts";
 import { copyAppText } from "../data/desktop-clipboard.ts";
-import { uiPrefs } from "../data/ui-prefs.svelte.ts";
 import { docHasRichFormatting } from "../data/message-doc.ts";
 import { getMessageClient } from "../data/message-adapter.ts";
 import { installDemoFetchBridge, isTauriRuntime, isWebKitGtkRuntime } from "../data/runtime.ts";
@@ -36,9 +35,19 @@ import { ensureKernelGlobals } from "./kernel-globals.ts";
 import { DEFAULT_APPLICATION_PREFS } from "../data/reader-application-preferences.ts";
 import { createReaderPreferences, DEFAULT_BOOK_PREFS } from "./preferences.ts";
 
+type PageEffect = "cover" | "curl";
+
+interface PageTurnStage {
+  preview(view: PageTurnViewport, from: number, pages: number, dx: number, effect: PageEffect, y?: number): void;
+  commit(view: PageTurnViewport, from: number, dir: 1 | -1, effect: PageEffect): void;
+  captureNativeSpread(view: PageTurnViewport, from: number, dir: 1 | -1, advance: () => Promise<void>): Promise<void>;
+  cancel(): void;
+  stop(): void;
+}
+
 export interface ReaderEngineCallbacks {
-  getPageTurnStage?: () => Pick<PageTurnStage, "preview" | "commit" | "captureNativeSpread" | "cancel" | "stop"> | undefined;
-  allowsPageTurnEffect: () => boolean;
+  getPageTurnStage?: () => PageTurnStage | undefined;
+  pageTurnEffect?: () => PageEffect | null;
   wantsFacingPages?: () => boolean;
   beginVerticalSwipe?: () => ((phase: "move" | "end" | "cancel", deltaY: number) => void) | undefined;
   onToggleChrome: () => void;
@@ -718,15 +727,10 @@ export class ReaderEngine {
     const reducePageMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
     this.pagination = createPagination({
       pageTurn: {
-        effect: () => {
-          const style = uiPrefs.state.pageTurnStyle;
-          return stage() && this.callbacks.allowsPageTurnEffect() && (style === "cover" || style === "curl") &&
-              !reducePageMotion.matches
-            ? style : null;
-        },
-        preview: (pageStep: number, from: number, pages: number, dx: number, style: "cover" | "curl", y?: number) =>
+        effect: () => stage() && !reducePageMotion.matches ? this.callbacks.pageTurnEffect?.() ?? null : null,
+        preview: (pageStep: number, from: number, pages: number, dx: number, style: PageEffect, y?: number) =>
           stage()?.preview({ frame, reader, page, book: this.content.book, pageStep }, from, pages, dx, style, y),
-        commit: (pageStep: number, from: number, dir: 1 | -1, style: "cover" | "curl") =>
+        commit: (pageStep: number, from: number, dir: 1 | -1, style: PageEffect) =>
           stage()?.commit({ frame, reader, page, book: this.content.book, pageStep }, from, dir, style),
         captureNativeSpread: isWebKitGtkRuntime()
           ? (pageStep: number, from: number, dir: 1 | -1, advance: () => Promise<void>) => {

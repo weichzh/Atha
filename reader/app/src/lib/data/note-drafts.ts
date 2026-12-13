@@ -1,4 +1,4 @@
-import type { SourceAnchorInput, SourceSnapshotInput } from "../../messages.ts";
+import type { MessageView, SourceAnchorInput, SourceSnapshotInput } from "../../messages.ts";
 
 export type SelectionDraft = { text: string; anchor: SourceAnchorInput; snapshot: SourceSnapshotInput };
 export type DraftContext = {
@@ -18,7 +18,20 @@ export function draftKey(edition: string, target: string) {
   return `atha.draft.v1.${edition}.${target}`;
 }
 
-export function readDraft(key: string): NoteDraft | null {
+export function composerDraftKey(
+  edition: string,
+  source: SelectionDraft | null,
+  edit: Pick<MessageView, "id" | "revisionId"> | null,
+  rootId: string | null,
+) {
+  if (source) return draftKey(edition, `source:${source.anchor.canonicalLocator}`);
+  if (edit) return draftKey(edition, `edit:${edit.id}:${edit.revisionId}`);
+  return draftKey(edition, `reply:${rootId}`);
+}
+
+export type StoredDraft = { key: string; row: string };
+
+export function loadDraft(key: string) {
   const raw = localStorage.getItem(key);
   if (raw === null) return null;
   const draft: NoteDraft = JSON.parse(raw);
@@ -28,7 +41,49 @@ export function readDraft(key: string): NoteDraft | null {
       (draft.reply && [draft.reply.rootId, draft.reply.id, draft.reply.preview].some(field => typeof field !== "string")) ||
       (draft.source && (typeof draft.source.text !== "string" || !draft.source.snapshot ||
         !key.endsWith(`.source:${draft.source.anchor.canonicalLocator}`)))) throw new Error("invalid-note-draft");
-  return draft;
+  return { draft, stored: { key, row: raw } };
+}
+
+export function readDraft(key: string): NoteDraft | null {
+  return loadDraft(key)?.draft ?? null;
+}
+
+export function discardDraft(key: string) {
+  localStorage.removeItem(key);
+}
+
+let lastSavedAt = 0;
+
+export function saveDraft(key: string, context: DraftContext, mode: NoteDraft["mode"], body: string, preview: string): StoredDraft | null {
+  if (!preview.length) {
+    discardDraft(key);
+    return null;
+  }
+  lastSavedAt = Math.max(Date.now(), lastSavedAt + 1);
+  const draft: NoteDraft = { ...context, mode, body, preview: preview.slice(0, 60), savedAt: lastSavedAt };
+  const row = JSON.stringify(draft);
+  localStorage.setItem(key, row);
+  return { key, row };
+}
+
+export function draftContextSignature(context: DraftContext) {
+  return JSON.stringify([context.reply, context.references]);
+}
+
+export async function submitDraft(sent: StoredDraft | null, write: () => Promise<boolean> | boolean) {
+  try {
+    if (!(await write())) return "cancelled";
+  } catch {
+    return "write-failed";
+  }
+  if (!sent) return "unchanged";
+  try {
+    if (localStorage.getItem(sent.key) !== sent.row) return "unchanged";
+    discardDraft(sent.key);
+    return "cleared";
+  } catch {
+    return "cleanup-failed";
+  }
 }
 
 export function selectionDrafts(edition: string) {

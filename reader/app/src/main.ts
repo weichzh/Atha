@@ -9,49 +9,7 @@ import { bindSystemBarsListeners, syncSystemBarsMode } from "./lib/data/system-b
 import { readerPaletteTone, resolveReaderPalette } from "../../web/reader-themes.mjs";
 import { readAppTheme, readReaderAppearance } from "./library.ts";
 import { messageClient } from "./messages.ts";
-
-const libraryReturnKey = "atha.reader.library-return-origin";
-
-function appHostOrigin(loc: Pick<Location, "protocol" | "host">): string {
-  return `${loc.protocol}//${loc.host}`;
-}
-
-export function isExactAppLibraryRoot(url: Pick<URL, "pathname" | "search" | "hash" | "href">): boolean {
-  const normalized = new URL("/", url.href).href;
-  const bareOrigin = normalized.endsWith("/") ? normalized.slice(0, -1) : normalized;
-  return (
-    (url.pathname === "/" || url.pathname === "") &&
-    !url.search &&
-    !url.hash &&
-    (url.href === normalized || url.href === bareOrigin)
-  );
-}
-
-function consumeLibraryReturn(): boolean {
-  try {
-    const origin = sessionStorage.getItem(libraryReturnKey);
-    sessionStorage.removeItem(libraryReturnKey);
-    return origin === appHostOrigin(location);
-  } catch {
-    return false;
-  }
-}
-
-function trackLibraryDeparture() {
-  try {
-    sessionStorage.removeItem(libraryReturnKey);
-  } catch {
-    return;
-  }
-  window.addEventListener("pagehide", () => {
-    try {
-      if (isExactAppLibraryRoot(location)) sessionStorage.setItem(libraryReturnKey, appHostOrigin(location));
-      else sessionStorage.removeItem(libraryReturnKey);
-    } catch {
-      // Fallback handled in exit handler when sessionStorage is unavailable.
-    }
-  });
-}
+import { setupLibraryReturn } from "./route.ts";
 
 if (isTauriRuntime()) {
   window.athaMessages = messageClient;
@@ -63,8 +21,7 @@ const root = document.documentElement;
 // Book and snapshot shadow roots inherit this same-origin mask.
 root.style.setProperty("--atha-warning-icon", `url("${new URL(fluentWarningUrl, location.href).href}")`);
 const readerRoute = hasReaderLaunchParams();
-const hasLibraryReturn = readerRoute && consumeLibraryReturn();
-if (!readerRoute) trackLibraryDeparture();
+const hasLibraryReturn = setupLibraryReturn(readerRoute);
 
 const params = new URLSearchParams(location.search);
 const systemDark = matchMedia("(prefers-color-scheme: dark)").matches;

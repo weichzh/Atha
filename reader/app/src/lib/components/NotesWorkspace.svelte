@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { draftKey, selectionDrafts, type SelectionDraft } from "../data/note-drafts.ts";
+  import { submitThreadNote } from "../data/note-submission.ts";
+  import { composerDraftKey, discardDraft, selectionDrafts, type SelectionDraft } from "../data/note-drafts.ts";
   import Overlay from "./ui/Overlay.svelte";
   import TabStrip from "./ui/TabStrip.svelte";
   import { tabIdFor, tabPanelIdFor } from "material/components/tabs";
@@ -18,7 +19,6 @@
     DeletedMessage,
     RootMessageView,
     MessageLink,
-    MessageSearchHit,
     MessageSearchTarget,
     MessageView,
     RevisionView,
@@ -27,7 +27,8 @@
   import { renderSafeMessageHtml } from "../data/message-doc.ts";
   import { readerWorkspaceLayout } from "../data/reader-layout.ts";
   import { copyAppText } from "../data/desktop-clipboard.ts";
-  import { messageAddress, notesMarkdown, saveNotesMarkdown } from "../data/notes-markdown.ts";
+  import { matchesTarget, type NotesHit } from "../../messages.ts";
+  import { messageAddress, exportNotesMarkdown } from "../data/notes-markdown.ts";
   import { getMessageClient } from "../data/message-adapter.ts";
   import type { ReaderEngine } from "../engine/reader-engine.svelte.ts";
   import type { ComposerSubmitPayload } from "../types.ts";
@@ -75,7 +76,6 @@
     onResumeDraft, onReselect, onCancelDraft,
   }: Props = $props();
 
-  type NotesHit = MessageSearchHit & { target: MessageSearchTarget };
   type SearchResponse = { key: string; hits: NotesHit[] | null; end?: boolean };
   const allChapters = ":all";
   let notesInput = $state("");
@@ -355,7 +355,7 @@
   });
   function discardSelection() {
     try {
-      localStorage.removeItem(composerKey);
+      discardDraft(composerKey);
       draftVersion++;
       onCancelDraft();
     } catch {
@@ -367,9 +367,7 @@
   const editingMessage = $derived(
     !pendingDraft && editingTarget?.rootId === activeRootId ? editingTarget?.message ?? null : null,
   );
-  const composerKey = $derived(draftKey(editionId, pendingDraft
-    ? "source:" + pendingDraft.anchor.canonicalLocator
-    : editingMessage ? "edit:" + editingMessage.id + ":" + editingMessage.revisionId : "reply:" + activeRootId));
+  const composerKey = $derived(composerDraftKey(editionId, pendingDraft, editingMessage, activeRootId));
 
   const activeReply = $derived(
     !pendingDraft && replyTarget?.rootId === activeRootId ? replyTarget : null,
@@ -478,17 +476,6 @@
     return `${hit.target.kind}:${hit.messageId}`;
   }
 
-  function matchesTarget(conv: ConversationView | undefined, hit: NotesHit, edition: string): boolean {
-    const root = conv?.messages[0];
-    if (conv?.id !== hit.conversationId || conv.editionId !== edition ||
-        root?.id !== hit.target.rootMessageId || root.deleted || root.source?.section !== hit.section) return false;
-    if (hit.target.kind === "source") {
-      return hit.messageId === root.id && root.source.id === hit.target.versionId;
-    }
-    const message = conv.messages.find((m) => m.id === hit.messageId);
-    return message?.kind === "text" && !message.deleted && message.revisionId === hit.target.versionId;
-  }
-
   async function openSearchHit(hit: NotesHit) {
     const request = ++openRequest;
     const key = searchKey;
@@ -579,7 +566,7 @@
     onBackToList();
   }
 
-  async function handleComposerSubmit(payload: ComposerSubmitPayload): Promise<boolean> {
+  async function handleComposerSubmit(payload: ComposerSubmitPayload, acceptReply: () => boolean): Promise<boolean> {
     const client = getMessageClient();
     const sourceDraft = pendingDraft;
     if (sourceDraft) {
@@ -599,34 +586,28 @@
     const conversation = activeConversation;
     const scrollAtSubmit = threadScrollEl;
     if (!targetRootId || !conversation) return false;
-    if (edit) {
-      await client.revise(edit.id, edit.revisionId, payload.text, payload.richText);
-      if (editingMessage === edit) editingTarget = null;
-    } else {
-      const reply = activeReply;
-      const references = referenceItems;
-      await client.reply({
-        conversationId: conversation.id,
-        replyToMessageId: reply?.id ?? targetRootId,
-        text: payload.text,
-        richText: payload.richText,
-        referenceIds: references.map((ref) => ref.id),
-      });
-      if (replyTarget === reply) replyTarget = null;
-      if (referenceItems === references) referenceItems = [];
-    }
-    try {
-      await engine.refreshMessages();
-      if (!edit) {
-        await tick();
-        if (mode === "thread" && !pendingDraft && threadScope === "current" &&
-          activeRootId === targetRootId && scrollAtSubmit && threadScrollEl === scrollAtSubmit) {
-          threadScrollEl.scrollTop = threadScrollEl.scrollHeight;
+    const reply = activeReply;
+    const references = referenceItems;
+    const result = await submitThreadNote(client, edit
+      ? { kind: "edit", message: edit }
+      : { kind: "reply", conversationId: conversation.id, rootId: targetRootId, reply, references },
+      payload, () => {
+        if (edit) {
+          if (editingMessage === edit) editingTarget = null;
+        } else if (replyTarget === reply && referenceItems === references && acceptReply()) {
+          replyTarget = null;
+          referenceItems = [];
         }
-      }
-    } catch {
-      // The write committed; retrying it after a projection error would duplicate the message.
+        return engine.refreshMessages();
+      });
+    if (result === "refresh-failed") {
       engine.showToast("已保存，重新打开笔记可查看");
+    } else if (!edit) {
+      await tick();
+      if (mode === "thread" && !pendingDraft && threadScope === "current" &&
+        activeRootId === targetRootId && scrollAtSubmit && threadScrollEl === scrollAtSubmit) {
+        threadScrollEl.scrollTop = threadScrollEl.scrollHeight;
+      }
     }
     return true;
   }
@@ -782,20 +763,10 @@
     exporting = true;
     exportStatus = "正在导出笔记…";
     try {
-      let saved: boolean;
-      if (action.startsWith("md-")) {
-        const edition = await client.edition(editionId);
-        const conversations = conversationId ? [await client.conversation(conversationId)] :
-          await client.conversations(editionId);
-        if (!conversations.some(conv => conv.editionId === editionId && !conv.messages[0]?.deleted && conv.messages[0]?.source)) {
-          exportStatus = "没有可导出的笔记";
-          return;
-        }
-        saved = await saveNotesMarkdown(notesMarkdown(edition, conversations, section => engine.getSectionLabel(section)));
-      } else {
-        saved = await client.export(editionId, conversationId ?? null);
-      }
-      exportStatus = saved ? "笔记已导出" : "已取消导出";
+      const saved = action.startsWith("md-")
+        ? await exportNotesMarkdown(client, editionId, conversationId, section => engine.getSectionLabel(section))
+        : await client.export(editionId, conversationId);
+      exportStatus = saved === null ? "没有可导出的笔记" : saved ? "笔记已导出" : "已取消导出";
     } catch {
       exportStatus = "导出失败，请使用新文件名并检查可用空间";
     } finally {
