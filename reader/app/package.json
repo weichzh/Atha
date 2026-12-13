@@ -6,9 +6,9 @@
   "type": "module",
   "scripts": {
     "build": "vite build",
-    "build:app": "pnpm build && node -e \"if (!require('node:fs').existsSync('dist/index.html')) throw Error('当前仅构建阅读内核，无法打包应用')\"",
-    "check": "tsc --noEmit",
-    "test:kernel": "pnpm build && node --test tests/kernel.browser.mjs",
+    "build:app": "pnpm build && node -e \"if (!require('node:fs').existsSync('dist/index.html')) throw Error('缺少应用入口')\"",
+    "check": "svelte-check --tsconfig ./tsconfig.json",
+    "test:kernel": "pnpm build && node --test tests/kernel.browser.mjs tests/shelf.browser.mjs",
     "test:markdown": "node --test tests/message-markdown.test.ts"
   },
   "dependencies": {
@@ -16,7 +16,10 @@
     "@tiptap/core": "3.29.2",
     "@tiptap/pm": "3.29.2",
     "@tiptap/starter-kit": "3.29.2",
-    "prosemirror-markdown": "1.13.5"
+    "framework7": "9.4.0",
+    "framework7-svelte": "9.4.0",
+    "prosemirror-markdown": "1.13.5",
+    "swiper": "12.2.0"
   },
   "devDependencies": {
     "@sveltejs/vite-plugin-svelte": "7.2.0",
@@ -24,6 +27,7 @@
     "@types/node": "24.10.15",
     "playwright": "1.61.1",
     "svelte": "5.56.8",
+    "svelte-check": "4.8.0",
     "typescript": "5.9.3",
     "vite": "8.2.0"
   },

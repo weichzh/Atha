@@ -2,6 +2,11 @@
 
 Atha 包含以下第三方资产。它们保留各自的版权与许可证，不因 Atha 采用 AGPL-3.0-or-later 而被重新许可。
 
+## 手机书架
+
+[Framework7](https://framework7.io/) 和 [Framework7 Svelte](https://framework7.io/svelte/) 9.4.0 使用相同的 [MIT 许可](LICENSES/framework7-MIT.txt)。
+[Swiper](https://swiperjs.com/) 12.2.0 使用 [MIT 许可](LICENSES/swiper-MIT.txt)。
+
 ## Kindle 直接依赖
 
 - `boko 0.5.0`：GPL-3.0-or-later；上游：<https://crates.io/crates/boko/0.5.0>；固定源码：<https://github.com/zacharydenton/boko/tree/8f412fb1a507399bce320d591feb517467cdb5f7>

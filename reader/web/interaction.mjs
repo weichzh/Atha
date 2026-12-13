@@ -33,6 +33,33 @@ function createWheelDetector() {
   };
 }
 
+function wordAtPoint(element, x, y) {
+  const range = document.createRange();
+  const containsPoint = () => Array.from(range.getClientRects()).some(
+    rect => x >= rect.left && x < rect.right && y >= rect.top && y < rect.bottom,
+  );
+  for (const node of element.childNodes) {
+    if (node.nodeType !== Node.TEXT_NODE || !node.length) continue;
+    range.selectNodeContents(node);
+    if (!containsPoint()) continue;
+    let start = 0;
+    let end = node.length;
+    while (end - start > 1) {
+      const middle = Math.floor((start + end) / 2);
+      range.setStart(node, start);
+      range.setEnd(node, middle);
+      if (containsPoint()) end = middle;
+      else start = middle;
+    }
+    const word = new Intl.Segmenter(undefined, { granularity: "word" }).segment(node.data).containing(start);
+    if (!word?.isWordLike) return null;
+    range.setStart(node, word.index);
+    range.setEnd(node, word.index + word.segment.length);
+    return containsPoint() ? range : null;
+  }
+  return null;
+}
+
 function swipeDirection(start, event) {
   const deltaX = event.clientX - start.x;
   const deltaY = event.clientY - start.y;
@@ -221,9 +248,12 @@ export function createInteraction({ reader, content, navigation, pagination, onC
       pointer.maxDistance <= CLICK_DRIFT &&
       performance.now() - pointer.startedAt >= TOUCH_HOLD_MS
     ) {
-      // A hold is reserved even when the WebView has not produced a Range.
       pointer.owner = "hold";
       pagination.cancelSwipe();
+      const target = pointer.textTarget;
+      if (!target || !content.book.contains(target) || hasSelection() || !Intl.Segmenter) return;
+      const range = wordAtPoint(target, pointer.x, pointer.y);
+      if (range && content.setSelectionRange(range)) protectSelection();
     }
   }
 
@@ -354,6 +384,7 @@ export function createInteraction({ reader, content, navigation, pagination, onC
         !overflowElement && !matchingPath(event, "img, svg")
           ? beginVerticalSwipe?.()
           : null,
+      textTarget: !media && !structured && content.book.contains(event.target) ? event.target : null,
       media,
       table,
       contentAction: Boolean(media || structured || matchingPath(event, "svg")),

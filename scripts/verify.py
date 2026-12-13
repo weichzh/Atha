@@ -44,7 +44,7 @@ CHECKS["reader"] = f"{BACKEND} --test reader_slice"
 
 RULES = {
     "README.md docs/READER-CORE.md": "markdown",
-    "AGENTS.md CONTEXT.md THIRD_PARTY_NOTICES.md docs/*.md docs/*/.gitkeep .github/*.md": "",
+    "AGENTS.md CONTEXT.md THIRD_PARTY_NOTICES.md LICENSES/framework7-MIT.txt LICENSES/swiper-MIT.txt docs/*.md docs/*/.gitkeep .github/*.md": "",
     "scripts/verify.py scripts/tests/test_verify.py": "routes",
     ".mise.toml .gitignore scripts/tests/test_tasks.py": "tasks routes",
     "scripts/reader_checks.py scripts/reader_host.py scripts/reader_samples.py scripts/webview2.py": "tasks reader-tools host-build",
@@ -83,6 +83,8 @@ RULES = {
     "reader/web/app.mjs": "web-host",
     "reader/web/annotations.mjs": "kernel",
     "backend/atha-backend/src/reader/source.rs": "epub fb2 text cbz kindle dictionary",
+    "reader/app/index.html reader/app/src/main.ts reader/app/src/*.svelte reader/app/src/styles/app.css reader/app/src/app/*.ts reader/app/src/features/shelf/*.ts": "shelf kernel",
+    "reader/app/package.json reader/app/pnpm-lock.yaml reader/app/tests/shelf.browser.mjs": "shelf kernel",
     "reader/app/tests/kernel.* reader/app/public/demo/* reader/app/vite.config.ts": "kernel",
     "reader/web/interaction.mjs reader/web/navigation.mjs reader/web/pagination.mjs": "interaction kernel",
     "reader/web/conversations.mjs reader/web/message-store.mjs reader/web/annotation-store.mjs": "messages kernel",
