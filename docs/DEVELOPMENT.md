@@ -37,5 +37,5 @@ mise run verify -- --base HEAD
 
 当前应用前端已移除。重新接入后，发布前在实际交付版本上完成以下验收：
 
-- [完整阅读体验](https://github.com/weichzh/Atha/issues/1)：在 Windows WebView2 和 Android 真机验证原创 EPUB 导入、阅读、选区、笔记及原文回跳。重点核对失效引文是否误跳章首。
-- [阅读资产耐久性](https://github.com/weichzh/Atha/issues/2)：获授权后用隔离的真实书库副本验证重启、备份恢复和原文回跳。覆盖 WebView 写入失败、Android 文件写入中断和恢复后草稿归属。
+- [完整阅读体验](https://github.com/weichzh/Atha/issues/1)：在 Windows WebView2 和 Android 真机验证原创 EPUB 导入、阅读、选区、笔记及原文回跳。用窄屏、大字和读屏检查完整书名，分别用触摸和键盘完成阅读操作。测试不同 Android 输入法下的编辑、保存和返回。引文失效时，确认没有误跳章首，重新打开书籍后仍保留原进度。
+- [阅读资产耐久性](https://github.com/weichzh/Atha/issues/2)：获授权后用隔离的真实书库副本验证重启、备份恢复和原文回跳。覆盖 WebView 写入失败和 Android 文件写入中断。批量操作中断、备份缺源或取消恢复时，核对已完成和未处理的项目，重启后确认书籍、进度、笔记和快照属于同一套资料。在同一设备恢复另一份备份后，核对旧草稿是否仍对应原书版本和写作对象。
