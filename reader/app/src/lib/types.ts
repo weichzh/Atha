@@ -1,6 +1,5 @@
 import type { RichTextInput, SourceAnchorInput, SourceSnapshotInput } from "../messages.ts";
 
-export type AppRoute = "library" | "memory" | "settings" | "reader";
 export type ReaderDayTheme = "light" | "paper";
 export type ReaderNightTheme = "dark" | "warm-dark";
 export type ReaderPalette = ReaderDayTheme | ReaderNightTheme;
@@ -104,17 +103,6 @@ export interface TocEntry {
   label: string;
   href: string;
   level?: number;
-}
-
-export interface NotesScopeOption {
-  value: "current" | "chapter" | "book";
-  label: string;
-}
-
-export interface LightboxPayload {
-  kind: "image" | "svg" | "table" | "code";
-  title: string;
-  html: string;
 }
 
 export interface ComposerSubmitPayload {

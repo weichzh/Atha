@@ -4,8 +4,8 @@
   "version": "0.1.2",
   "identifier": "com.atha.reader",
   "build": {
-    "beforeDevCommand": "pnpm build",
-    "beforeBuildCommand": "pnpm build",
+    "beforeDevCommand": "pnpm run build:app",
+    "beforeBuildCommand": "pnpm run build:app",
     "frontendDist": "../dist"
   },
   "app": {

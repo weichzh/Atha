@@ -6,25 +6,16 @@
   "type": "module",
   "scripts": {
     "build": "vite build",
-    "check": "svelte-check --tsconfig ./tsconfig.json",
-    "test:markdown": "node --test tests/message-markdown.test.ts",
-    "dev": "vite",
-    "preview": "vite preview --host 127.0.0.1 --port 4174 --strictPort",
-    "tauri": "tauri"
+    "build:app": "pnpm build && node -e \"if (!require('node:fs').existsSync('dist/index.html')) throw Error('当前仅构建阅读内核，无法打包应用')\"",
+    "check": "tsc --noEmit",
+    "test:kernel": "pnpm build && node --test tests/kernel.browser.mjs",
+    "test:markdown": "node --test tests/message-markdown.test.ts"
   },
   "dependencies": {
-    "@codemirror/lang-css": "6.3.1",
-    "@codemirror/language": "6.12.4",
-    "@codemirror/lint": "6.9.7",
-    "@floating-ui/dom": "1.8.0",
-    "@lezer/highlight": "1.2.3",
     "@tauri-apps/api": "2.11.1",
     "@tiptap/core": "3.29.2",
     "@tiptap/pm": "3.29.2",
     "@tiptap/starter-kit": "3.29.2",
-    "bits-ui": "2.22.0",
-    "codemirror": "6.0.2",
-    "material": "3.16.17",
     "prosemirror-markdown": "1.13.5"
   },
   "devDependencies": {
@@ -33,7 +24,6 @@
     "@types/node": "24.10.15",
     "playwright": "1.61.1",
     "svelte": "5.56.8",
-    "svelte-check": "4.7.4",
     "typescript": "5.9.3",
     "vite": "8.2.0"
   },

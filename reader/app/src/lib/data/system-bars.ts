@@ -46,7 +46,7 @@ export function watchReaderBattery(onRead: (percent: number | null) => void): ()
 function bindShellImeGuard(readGeometry: () => WindowGeometry | null) {
   const root = document.documentElement;
   const visual = window.visualViewport;
-  const searchField = ".app-frame input[type=search]";
+  const searchField = "input[type=search]";
   // Android normally resizes the layout viewport; some WebViews shrink only the visual viewport.
   const viewportHeight = () => visual?.scale === 1
     ? Math.min(window.innerHeight, Math.round(visual.height))

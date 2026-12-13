@@ -14,11 +14,11 @@ import { annotationTextHash, createAnnotationStore } from "../../../../web/annot
 import formulaPlaceholderUrl from "../../assets/formula-placeholder.svg?no-inline";
 import type { ReadingMemoryTarget } from "../../library.ts";
 import type { ConversationView, RootIndexEntry, RichTextInput, SourceAnchorInput, SourceSnapshotInput } from "../../messages.ts";
+import "../../styles/viewport.css";
 import bookReaderCssUrl from "../../styles/book-reader.css?url";
 import bookThemeCssUrl from "../../styles/book-theme.css?url";
 import { ANNOTATION_HIGHLIGHT_CSS } from "./annotation-highlight-style.ts";
 import { ReaderAnnotations } from "./reader-annotations.ts";
-import type { PageTurnViewport } from "./page-rasterizer.ts";
 import { copyAppText } from "../data/desktop-clipboard.ts";
 import { docHasRichFormatting } from "../data/message-doc.ts";
 import { getMessageClient } from "../data/message-adapter.ts";
@@ -35,23 +35,10 @@ import { ensureKernelGlobals } from "./kernel-globals.ts";
 import { DEFAULT_APPLICATION_PREFS } from "../data/reader-application-preferences.ts";
 import { createReaderPreferences, DEFAULT_BOOK_PREFS } from "./preferences.ts";
 
-type PageEffect = "cover" | "curl";
-
-interface PageTurnStage {
-  preview(view: PageTurnViewport, from: number, pages: number, dx: number, effect: PageEffect, y?: number): void;
-  commit(view: PageTurnViewport, from: number, dir: 1 | -1, effect: PageEffect): void;
-  captureNativeSpread(view: PageTurnViewport, from: number, dir: 1 | -1, advance: () => Promise<void>): Promise<void>;
-  cancel(): void;
-  stop(): void;
-}
-
 export interface ReaderEngineCallbacks {
-  getPageTurnStage?: () => PageTurnStage | undefined;
-  pageTurnEffect?: () => PageEffect | null;
   wantsFacingPages?: () => boolean;
   beginVerticalSwipe?: () => ((phase: "move" | "end" | "cancel", deltaY: number) => void) | undefined;
   onToggleChrome: () => void;
-  onOpenNoteThread: (rootId: string) => void;
   onOpenLightbox: (target: HTMLElement) => void;
 }
 
@@ -282,7 +269,7 @@ function hasActiveModalOverlay(event?: Event): boolean {
   if (typeof document === "undefined") return false;
   if (
     Array.from(document.querySelectorAll<HTMLElement>(
-      'dialog[open], [role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"], .atha-lightbox',
+      'dialog[open], [role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]',
     )).some((element) => !element.closest("dialog:not([open]), [inert], [hidden], [aria-hidden=true]") &&
       element.getClientRects().length && getComputedStyle(element).visibility === "visible")
   ) {
@@ -291,7 +278,7 @@ function hasActiveModalOverlay(event?: Event): boolean {
   const target = event?.target;
   if (
     target instanceof Element &&
-    target.closest("input, textarea, select, [contenteditable], .cm-editor, .ProseMirror")
+    target.closest("input, textarea, select, [contenteditable]")
   ) {
     return true;
   }
@@ -587,7 +574,6 @@ export class ReaderEngine {
     this.stats = { todayMs, weekMs, bookMs, streakDays };
   }
 
-  private mountReaderEl: HTMLElement | null = null;
 
   async mount(elements: {
     frame: HTMLElement;
@@ -611,7 +597,6 @@ export class ReaderEngine {
     };
 
     const { frame, reader, page, host, bridgeRoot, isBodyVisible, manifestPath, initialJump } = elements;
-    this.mountReaderEl = reader;
     // After a failed memory jump, merely opening/resizing the fallback reader
     // must not record a new position. Normal saves resume when the user reads.
     let preserveProgress = Boolean(initialJump);
@@ -723,30 +708,7 @@ export class ReaderEngine {
       },
     });
 
-    const stage = () => this.callbacks.getPageTurnStage?.();
-    const reducePageMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
     this.pagination = createPagination({
-      pageTurn: {
-        effect: () => stage() && !reducePageMotion.matches ? this.callbacks.pageTurnEffect?.() ?? null : null,
-        preview: (pageStep: number, from: number, pages: number, dx: number, style: PageEffect, y?: number) =>
-          stage()?.preview({ frame, reader, page, book: this.content.book, pageStep }, from, pages, dx, style, y),
-        commit: (pageStep: number, from: number, dir: 1 | -1, style: PageEffect) =>
-          stage()?.commit({ frame, reader, page, book: this.content.book, pageStep }, from, dir, style),
-        captureNativeSpread: isWebKitGtkRuntime()
-          ? (pageStep: number, from: number, dir: 1 | -1, advance: () => Promise<void>) => {
-            const active = stage();
-            return active
-              ? active.captureNativeSpread({ frame, reader, page, book: this.content.book, pageStep }, from, dir, async () => {
-                await advance();
-                // Capture the destination with its own running head, bookmark and folio.
-                this.syncSnapshots();
-              })
-              : advance();
-          }
-          : undefined,
-        cancel: () => stage()?.cancel(),
-        stop: () => stage()?.stop(),
-      },
       book: this.content.book,
       measureViewportHeight: () => frame.clientHeight,
       wantsFacingPages: this.callbacks.wantsFacingPages,
@@ -878,6 +840,8 @@ export class ReaderEngine {
       preferences: this.prefController,
       locator: this.locator,
       assert,
+      canSampleProgress: () => this.firstScreenReady && isBodyVisible() &&
+        reader.clientWidth > 0 && reader.clientHeight > 0 && this.content.book.getClientRects().length > 0,
       recordShelfReading: true,
     });
 
@@ -1564,6 +1528,7 @@ export class ReaderEngine {
       this.searchResults = [];
       this.searchError = null;
     }
+    return snap;
   }
 
   async jumpToSearchHit(hit: SearchHit) {
@@ -1629,8 +1594,7 @@ export class ReaderEngine {
   flushOnExit() {
     if (this.disposed) return;
     try {
-      if (this.firstScreenReady && this.mountReaderEl?.isConnected) this.readerState?.flushOnExit();
-      else this.readerState?.flushProgress();
+      this.readerState?.flushOnExit();
       this.statistics?.flush();
     } catch {
       // Storage failure must not block exiting
@@ -1639,12 +1603,10 @@ export class ReaderEngine {
 
   destroy() {
     if (this.disposed) return;
+    this.flushOnExit();
     this.disposed = true;
     if (this.toastTimer) clearTimeout(this.toastTimer);
     try {
-      // The leaving route already sampled its live viewport.
-      this.readerState?.flushProgress();
-      this.statistics?.flush();
       this.session?.close();
     } catch {
       // Ignore cleanup errors

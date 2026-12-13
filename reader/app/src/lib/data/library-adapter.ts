@@ -21,7 +21,6 @@ import {
   captureLocalDataState,
   changeShelfGroups as tauriChangeShelfGroups,
   commitLocalDataRestore,
-  coverUrl,
   deleteBooksSerially,
   finishLocalDataRestore,
   importBooks as tauriImportBooks,
@@ -30,19 +29,14 @@ import {
   listShelf as tauriListShelf,
   pendingLocalDataRestore,
   prepareLocalDataRestore,
-  readAppTheme,
   readStorageUsage as tauriReadStorageUsage,
   removeBook as tauriRemoveBook,
   removeBooksSerially,
   replaceLocalDataState,
-  resetBookCover as tauriResetBookCover,
   resetReaderApplicationPreferences,
   rollbackLocalDataRestore,
-  setBookCover as tauriSetBookCover,
   shelfRegistration,
   updateBookOrganization as tauriUpdateBookOrganization,
-  writeAppTheme,
-  type AppTheme,
   type BatchRemoveResult,
   type BookOrganization,
   type ImportReport,
@@ -57,15 +51,12 @@ import {
   DEMO_DICTIONARIES,
   DEMO_DICTIONARY_ENTRIES,
   DEMO_PRIMARY_BOOK_ID,
-  generateDemoCoverSvg,
   seedDemoLocalStorageIfEmpty,
 } from "./demo-seed.ts";
 import { isTauriRuntime } from "./runtime.ts";
-import { syncSystemBarsMode } from "./system-bars.ts";
 
 const DEMO_BOOKS_KEY = "atha.demo.books.v1";
 const DEMO_DICT_KEY = "atha.demo.dictionaries.v1";
-const DEMO_COVER_KEY = "atha.demo.custom_covers.v1";
 const DEMO_GROUPING_KEY = "atha.demo.shelf_groups.v1";
 
 function loadDemoGrouping(books: LibraryBook[]): ShelfGrouping {
@@ -112,24 +103,6 @@ function loadDemoDictionaries(): LocalDictionary[] {
 
 function saveDemoDictionaries(dicts: LocalDictionary[]): void {
   window.localStorage.setItem(DEMO_DICT_KEY, JSON.stringify(dicts));
-}
-
-function loadDemoCustomCovers(): Record<string, string> {
-  try {
-    const raw = window.localStorage.getItem(DEMO_COVER_KEY);
-    return raw ? (JSON.parse(raw) as Record<string, string>) : {};
-  } catch {
-    return {};
-  }
-}
-
-export function resolveBookCoverUrl(book: LibraryBook, index: number, revision = 0): string {
-  if (isTauriRuntime() && libraryAvailable) {
-    return coverUrl(book.id, revision);
-  }
-  const custom = loadDemoCustomCovers()[book.id];
-  if (book.hasCustomCover && custom) return custom;
-  return generateDemoCoverSvg(book.title, book.authors.join(" · "), index);
 }
 
 export async function listLibraryBooks(): Promise<LibraryBook[]> {
@@ -232,33 +205,6 @@ export async function updateLibraryBookOrganization(
   return books;
 }
 
-export async function setLibraryBookCover(id: string): Promise<LibraryBook[] | null> {
-  if (isTauriRuntime() && libraryAvailable) {
-    return tauriSetBookCover(id);
-  }
-  const books = loadDemoBooks();
-  const target = books.find((b) => b.id === id);
-  if (!target) return null;
-  const covers = loadDemoCustomCovers();
-  covers[id] = generateDemoCoverSvg(target.title, target.authors.join(" · "), 5);
-  window.localStorage.setItem(DEMO_COVER_KEY, JSON.stringify(covers));
-  const updated = books.map((b) => (b.id === id ? { ...b, hasCover: true, hasCustomCover: true } : b));
-  saveDemoBooks(updated);
-  return updated;
-}
-
-export async function resetLibraryBookCover(id: string): Promise<LibraryBook[]> {
-  if (isTauriRuntime() && libraryAvailable) {
-    return tauriResetBookCover(id);
-  }
-  const covers = loadDemoCustomCovers();
-  delete covers[id];
-  window.localStorage.setItem(DEMO_COVER_KEY, JSON.stringify(covers));
-  const updated = loadDemoBooks().map((b) => (b.id === id ? { ...b, hasCustomCover: false } : b));
-  saveDemoBooks(updated);
-  return updated;
-}
-
 export async function removeLibraryBook(id: string): Promise<LibraryBook[]> {
   if (isTauriRuntime() && libraryAvailable) {
     return tauriRemoveBook(id);
@@ -284,29 +230,6 @@ async function deleteDemoBookData(id: string): Promise<LibraryBook[]> {
   const updated = loadDemoBooks().filter((b) => b.id !== id);
   saveDemoBooks(updated);
   return updated;
-}
-
-export function getAppTheme(): AppTheme {
-  return readAppTheme();
-}
-
-export function setAppTheme(theme: AppTheme): void {
-  writeAppTheme(theme);
-  applyAppThemeToDocument(theme);
-}
-
-export function applyAppThemeToDocument(theme: AppTheme): void {
-  if (typeof document === "undefined") return;
-  const resolved =
-    theme === "system"
-      ? window.matchMedia?.("(prefers-color-scheme: dark)").matches
-        ? "dark"
-        : "light"
-      : theme;
-  delete document.documentElement.dataset.openingTheme;
-  document.documentElement.dataset.appTheme = resolved;
-  document.documentElement.dataset.themeMode = resolved;
-  syncSystemBarsMode(false, resolved === "dark");
 }
 
 export function resetGlobalReaderDefaults(): boolean {

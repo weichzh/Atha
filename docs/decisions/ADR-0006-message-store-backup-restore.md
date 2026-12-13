@@ -36,7 +36,7 @@ accepted
 4. `restore_backup` 先验证 archive 唯一 / 已知 entry、容量边界、manifest、数据库 / 资产哈希与长度，再打开暂存数据库验证当前 schema 精确签名、`integrity_check`、`foreign_key_check`、消息关系、Edition / 修订 / Locator / Snapshot 内容、Outbox、旧迁移凭据、FTS NULL-safe 精确投影和资产引用集合；任何正式写入都发生在完整验证之后。
 5. 恢复先在 SQLite `IMMEDIATE` writer lock 下复用既有原子资产发布，再通过 Online Backup API 把暂存数据库复制到活动数据库。SQLite 在 backup sequence 未完成时回滚 destination write transaction；已提前发布但未引用的资产由下次 open 清理。
 6. `Assets/.atha-maintenance.lock` 是具体生命周期协调文件：open / recovery 持 exclusive lock，备份持 shared lock，恢复持 exclusive lock。Rust 1.97.1 的标准库 Unix 文件锁没有把 Android 列入支持集合并返回 `Unsupported`，因此仅此协议固定使用 `fs2 0.4.3` 的 shared / exclusive try-lock；它不发展为通用锁服务。
-7. 书架 Tauri Adapter 负责 save / open dialog、content URI cache bridge、书架路由校验与 blocking worker；backend 独占 archive、SQLite、资产和恢复语义。恢复前 UI 明确确认“替换全部消息事实”。Android manifest 以 `allowBackup=false` 和 API 31+ `dataExtractionRules` 排除系统 cloud backup 与 device transfer，避免绕过制品验证复制 MessageStore。
+7. 书架 Tauri Adapter 负责 save / open dialog、content URI cache bridge、书架路由校验与 blocking worker；backend 独占 archive、SQLite、资产和恢复语义。恢复前须确认整库替换范围。Android manifest 以 `allowBackup=false` 和 API 31+ `dataExtractionRules` 排除系统 cloud backup 与 device transfer，避免绕过制品验证复制 MessageStore。
 
 ## 候选、理由与证据
 
@@ -72,10 +72,9 @@ SQLite 官方文档保证成功 backup sequence 产生源数据库一致 snapsho
 ## 实施与检查位置
 
 - backend：`backend/atha-backend/src/messages/backup.rs`、`store.rs`、`model.rs`；
-- Tauri / UI：`reader/app/src-tauri/src/platform_file.rs`、`message_maintenance.rs`、`lib.rs`、`permissions/reader.toml`、Android manifest / backup rules、`reader/app/src/library.ts`、`components/LibraryView.svelte`；
+- 平台适配：`reader/app/src-tauri/src/platform_file.rs`、`message_maintenance.rs`、`lib.rs`、`permissions/reader.toml`、Android manifest / backup rules、`reader/app/src/library.ts`；
 - 失败注入：`backend/atha-backend/tests/message_reading.rs`；
-- 事实：`docs/codebase/DATABASE.md`、`docs/architecture/MESSAGE-READING.md`、`docs/architecture/OVERVIEW.md`；
-- 正式检查：`scripts/check-message-reading.ps1` 与 required `docs` gate。
+- 事实：[DATABASE](../codebase/DATABASE.md)、[MESSAGE-READING](../architecture/MESSAGE-READING.md)、[OVERVIEW](../architecture/OVERVIEW.md)。
 
 ## 回滚与替代
 
@@ -94,9 +93,9 @@ SQLite 官方文档保证成功 backup sequence 产生源数据库一致 snapsho
 
 ## 相关文档
 
-- 资产恢复：`docs/decisions/ADR-0005-message-snapshot-asset-recovery.md`
-- 消息架构：`docs/architecture/MESSAGE-READING.md`
-- 数据库事实：`docs/codebase/DATABASE.md`
+- 资产恢复：[ADR-0005-message-snapshot-asset-recovery](../decisions/ADR-0005-message-snapshot-asset-recovery.md)
+- 消息架构：[MESSAGE-READING](../architecture/MESSAGE-READING.md)
+- 数据库事实：[DATABASE](../codebase/DATABASE.md)
 - SQLite Online Backup API：<https://sqlite.org/backup.html>
 - SQLite Backup C API：<https://sqlite.org/c3ref/backup_finish.html>
 - Rust 1.97.1 Unix 文件锁实现：<https://github.com/rust-lang/rust/blob/1.97.1/library/std/src/sys/fs/unix.rs#L1353-L1550>

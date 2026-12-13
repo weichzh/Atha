@@ -2,10 +2,6 @@
 
 Atha 包含以下第三方资产。它们保留各自的版权与许可证，不因 Atha 采用 AGPL-3.0-or-later 而被重新许可。
 
-## Readest 对页卷曲
-
-- `reader/app/src/lib/engine/spread-fold.ts` 和 `webgl-page-curl.ts` 的对页着色分支改编自 [Readest `pageCurl.ts`](https://github.com/readest/readest/blob/c3a95ba7b35c013baa644358669d28bd55efaba8/apps/readest-app/src/utils/pageCurl.ts)（Readest 贡献者，AGPL-3.0-only，许可全文见根目录 `LICENSE`）。Atha 将其折线、半径和背面映射接入自己的绘制、导航和降级逻辑；未引入 Readest 应用或运行时依赖。
-
 ## Kindle 直接依赖
 
 - `boko 0.5.0`：GPL-3.0-or-later；上游：<https://crates.io/crates/boko/0.5.0>；固定源码：<https://github.com/zacharydenton/boko/tree/8f412fb1a507399bce320d591feb517467cdb5f7>
@@ -20,36 +16,6 @@ GPL-3.0-or-later 全文见 `LICENSES/GPL-3.0-or-later.txt`。
 - `reader::dictionary` 的 INDX/TAGX 行为参考了 `libmobi 0.12`，未复制其源码。固定参考源码：<https://github.com/bfabiszewski/libmobi/tree/85dcfe803fc2a21020ddcf15c3eb66b93d388add>。
 
 `mdict-rs` 与 Atha 的 AGPL-3.0 许可全文见根目录 `LICENSE`；`boko` 的 GPL-3.0-or-later 全文见 `LICENSES/GPL-3.0-or-later.txt`。
-
-## CodeMirror 6
-
-- 直接依赖：`codemirror 6.0.2`、`@codemirror/lang-css 6.3.1`、`@codemirror/language 6.12.4`、`@codemirror/lint 6.9.7`、`@lezer/highlight 1.2.3`。
-- 锁定的配套包：`@codemirror/autocomplete 6.20.3`、`@codemirror/commands 6.10.4`、`@codemirror/search 6.7.1`、`@codemirror/state 6.7.1`、`@codemirror/view 6.43.8`，以及 `@lezer` parser packages。
-- 上游：<https://codemirror.net/>；许可证：MIT；本地修改：无，Atha 只在 CSS 模块页按需组合公开扩展 API。
-
-```text
-MIT License
-
-Copyright (C) 2018-2021 by Marijn Haverbeke <marijn@haverbeke.berlin> and others
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
-```
 
 ## Markdown / TXT 直接依赖
 
@@ -100,47 +66,3 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 - 上游源码：[`gradle/gradle` v8.14.3 wrapper-main](https://github.com/gradle/gradle/tree/v8.14.3/platforms/core-runtime/wrapper-main)
 - 许可证：Apache-2.0；全文见 `LICENSES/Apache-2.0.txt`
 - 本地修改：无；由 Tauri Android 工程生成器写入
-
-## UI 原语与浮层定位
-
-- `bits-ui 2.22.0`：MIT；Copyright (c) 2023 Hunter Johnston；上游：<https://github.com/huntabyte/bits-ui>；本地修改：无，Atha 在 Svelte 5 应用组件中使用其无头 Popover（阅读进度的非模态内容）与 RadioGroup（正文配色预览色片）。
-- `@floating-ui/dom 1.8.0`：MIT；Copyright (c) 2021-present Floating UI contributors；上游：<https://github.com/floating-ui/floating-ui>；本地修改：无，用于选区工具条与单书菜单定位。
-
-## material 3.16.17
-
-- 上游：[floor/material](https://github.com/floor/material)，MIT，未修改。许可见 [LICENSE](reader/app/public/third-party/material/LICENSE)；包中的 Material Symbols / Icons 和颜色工具按 Apache-2.0 分发，原始归属与许可见 [NOTICE](reader/app/public/third-party/material/NOTICE)。
-- 应用打包随附 `third-party/material/LICENSE` 与 `third-party/material/NOTICE`。不从网络加载字体或组件。
-
-## Microsoft Fluent System Icons
-
-- 应用图标目录：[`reader/assets/fluent-icons.json`](reader/assets/fluent-icons.json)。`source` 逐项记录上游 SVG 路径；静态阅读模板与书页图片错误标记由同一目录生成。
-- 保留的独立静态资源：`reader/assets/bookmark-24-regular.svg`。上游文件：[`ic_fluent_bookmark_24_regular.svg`](https://github.com/microsoft/fluentui-system-icons/blob/9e9a1766ae48f4a138fed896b25a59a5f6619230/assets/Bookmark/SVG/ic_fluent_bookmark_24_regular.svg)
-- 上游版本：`9e9a1766ae48f4a138fed896b25a59a5f6619230`
-- 许可证：MIT
-- 本地修改：应用目录保留原始路径与填充规则，统一以 `currentColor` 渲染，略去固定深色填充；独立书签 SVG 仅调整 XML 空白。
-
-以下版权与许可文本原样取自该版本的上游 `LICENSE`：
-
-```text
-MIT License
-
-Copyright (c) 2020 Microsoft Corporation
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
-```

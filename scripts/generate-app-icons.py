@@ -65,7 +65,7 @@ def main():
         }
         (temp / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
         output = temp / "tauri"
-        run(["mise", "exec", "--", "pnpm", "--dir", "reader/app", "tauri", "icon",
+        run(["mise", "exec", "--", "pnpm", "--dir", "reader/app", "exec", "tauri", "icon",
              str(temp / "manifest.json"), "--output", str(output)], cwd=ROOT, check=True)
         for name in ("icon.png", "icon.ico", "icon.icns", "32x32.png", "128x128.png"):
             files.append((output / name, ICONS / name))

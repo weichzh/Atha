@@ -92,5 +92,17 @@ export function createStyleModulePackageCodec(validateStylesheet) {
     return JSON.stringify({ schema: 1, modules: validateModules(modules, true) }, null, 2);
   }
 
-  return Object.freeze({ parse, stringify, validateModules });
+  function migrateStylesheet(css) {
+    ensure(typeof css === "string" && css.length <= STYLE_MODULE_LIMITS.moduleBytes);
+    if (!css) return Object.freeze([]);
+    return validateModules([{
+      id: "legacy-user-css",
+      name: "原有自定义样式",
+      group: "迁移",
+      enabled: STYLE_MODULE_UTF8.encode(css).length <= STYLE_MODULE_LIMITS.combinedBytes,
+      css,
+    }], true);
+  }
+
+  return Object.freeze({ parse, stringify, validateModules, migrateStylesheet });
 }

@@ -2,7 +2,7 @@
 
 ## 状态与位置
 
-正式消息数据库由 `backend::messages::MessageStore` 拥有，使用锁定的 `rusqlite 0.40.1` 与 bundled SQLite。Windows 产品入口把数据放在 `%LOCALAPPDATA%\Atha\Messages\Messages.sqlite3`，快照资源按 SHA-256 内容寻址保存在相邻的 `Assets/`；界面和导出均不暴露该路径。
+正式消息数据库由 `backend::messages::MessageStore` 拥有，使用锁定的 `rusqlite 0.40.1` 与 bundled SQLite。Windows 应用数据位置为 `%LOCALAPPDATA%\Atha\Messages\Messages.sqlite3`，快照资源按 SHA-256 内容寻址保存在相邻的 `Assets/`；界面和导出均不暴露该路径。
 
 数据库当前为 schema v2。`MessageStore::open` 先以 no-follow 元数据确认 `Assets/` 是实际目录并拒绝 Windows reparse point、symlink 或 junction，再独占 `Assets/.atha-maintenance.lock`，按 `PRAGMA user_version` 在 `IMMEDIATE` 事务中顺序执行只向前迁移并拒绝未来版本；每个连接启用外键和 WAL。迁移后，`open` 在同一维护锁与 SQLite writer lock 下清理 Atha 临时资产和数据库未引用的规范哈希文件。P0 的 `p0/sqlite/` 只保留历史对照，不再是正式 schema 来源。
 
@@ -36,7 +36,7 @@
 - FTS 只返回当前未删除修订，可按 Edition 与 section 过滤；对话最近有回复、编辑、重选或删除时，根消息投影随之上浮。
 - 书架移除不触碰消息数据库或快照资产；同内容重新导入后继续使用相同 Edition。
 
-## 公开 interface
+## 查询与备份接口
 
 `MessageStore` 直接提供根消息、对话、搜索、关系、修订、历史捕获与资源查询，以及创建根消息、回复、修订、删除、从回收站恢复、重选、重锚、旧标注导入、自包含交换导出和完整备份 / 恢复。它是唯一 SQLite 实现，不存在 repository trait 或 UI 数据副本。
 
@@ -50,16 +50,10 @@ V1 上限是 16 MiB manifest、单资产 16 MiB、65,536 个资产及 8 GiB 总�
 
 应用级外层制品 `.atha-data` 使用 schema 2，兼容恢复旧版 schema 1。两种版本中的 `Messages.atha-backup` 必须通过上述同一精确校验。`backend::local_data` 在当前数据根的 staging 中验证嵌套备份，提交时仍只调用 `MessageStore::restore_backup`，不复制活动 SQLite、WAL 或 Assets 目录。第一次目录切换前持久写入 `prepared` 日志和旧 `.atha-backup`，发布开始前再写 `publishing` marker；后端全部发布后以独占 commit marker 进入 `committed`，浏览器状态确认后才丢弃消息 rollback。启动遇到 `prepared` 或 `publishing` 恢复旧消息，遇到 `committed` 则等待 WebView 完成或显式回滚。
 
-Tauri 阅读消息 command 只暴露受限 DTO，并校验调用窗口仍位于阅读路由；兼容 `message_maintenance` 与应用级 `local_data_maintenance` 都只接受主窗口资料库根路由，并在 blocking worker 调用 backend。阅读页用 `message_root_index` 读取位置和当前章节引文，`message_roots` 带 `offset` 时返回一页 100 条摘要，省略时保留原 1,000 条上限。`message_links` 按当前版本读取可见的回复与引用关系；`library.ts` 只拥有生产 localStorage allowlist 的捕获、语义校验和事务替换，不解释 ZIP 或 SQLite。
+Tauri 阅读消息 command 只暴露受限 DTO，并校验调用窗口仍位于阅读路由；兼容 `message_maintenance` 与应用级 `local_data_maintenance` 都只接受主窗口资料库根路由，并在 blocking worker 调用 backend。调用方用 `message_root_index` 读取位置和当前章节引文，`message_roots` 带 `offset` 时返回一页 100 条摘要，省略时保留原 1,000 条上限。`message_links` 按当前版本读取可见的回复与引用关系；`library.ts` 只拥有生产 localStorage allowlist 的捕获、语义校验和事务替换，不解释 ZIP 或 SQLite。
 
-`message_search` 默认保留已有 Edition／章节过滤、匹配和返回字段。书内笔记传入可选的 `matchTargets: true`，分别检索当前正文和根引文；三字符以上按列做 FTS 短语匹配，短词使用转义 LIKE。先确认 Edition、章节、当前修订、根 Anchor 和消息／根墓碑，再按更新时间降序、消息身份和命中类型稳定排序，每页 200 条。每个当前根引文只匹配一次，根笔记同时命中正文与原文则是两个导航目标。返回目标带当前修订或 Anchor 身份，点结果时由阅读路由重读对应 Conversation 校验。无 schema、索引写入或权限变化。
+`message_search` 默认保留已有 Edition／章节过滤、匹配和返回字段。书内笔记传入可选的 `matchTargets: true`，分别检索当前正文和根引文；三字符以上按列做 FTS 短语匹配，短词使用转义 LIKE。先确认 Edition、章节、当前修订、根 Anchor 和消息／根墓碑，再按更新时间降序、消息身份和命中类型稳定排序，每页 200 条。每个当前根引文只匹配一次，根笔记同时命中正文与原文则是两个导航目标。返回目标带当前修订或 Anchor 身份，使用命中结果前须重读对应 Conversation 校验。
 
 ## 验证入口
 
-```powershell
-pwsh -NoProfile -File .\scripts\check-message-reading.ps1
-```
-
-该检查覆盖正式迁移、重复打开、未来版本拒绝、外键、FTS5、数据库 / 已引用资产完整性、`Assets` junction 拒绝、symlink 读取 / 导出拒绝、事务回滚后的截断孤儿和临时文件恢复、并发修订、墓碑、重锚、资源、旧标注迁移、关系、书内与跨书搜索、自包含导出、WAL 完整备份、伪造 schema / 活动内容 / FTS `NULL` / 未知 Outbox / 迁移计数不一致拒绝、损坏 / busy 恢复回滚与历史呈现参数解析，并编译 Tauri 前端、维护路由和 command permission seam。跨书阅读记忆的当前组合入口是 `bash scripts/check-memory-center.sh`；Linux 真壳用 `mise run reader:verify -- memory --application "$app"`；将场景换为 `memory-scale`，可验证同一版本 1,003 条根消息中较早三条的回跳、位置排序、重叠高亮命中和删除。
-
-应用级组合检查使用 `bash scripts/check-local-data.sh`；显式 `--private-fixtures fixtures/local` 只增加内容无输出的真实 MDict 往返。它覆盖 `.atha-data` 往返、损坏输入拒绝、prepared / publishing / committed 恢复、存储总计、owned root 越界拒绝、两级删除、MessageStore 回归、浏览器状态事务、Svelte build 和 Tauri command / permission seam。Linux 真壳管理界面另用 `mise run reader:verify -- settings --application "$app"`；这些本地证据不等同于 PCT-AL10 SAF 往返。
+[消息集成测试](../../backend/atha-backend/tests/message_reading.rs)覆盖迁移、并发修订、历史快照、搜索、资产完整性和备份恢复。[整库集成测试](../../backend/atha-backend/tests/local_data.rs)覆盖归档校验、目录边界、恢复中断和两级删除。

@@ -1,12 +1,9 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
 import test from "node:test";
 
 import {
   captureLocalDataState,
-  coverGlyph,
-  coverTone,
   applyBookLocalStateDeletion,
   deleteBooksSerially,
   filterLibraryBooks,
@@ -72,40 +69,6 @@ test("day and night themes round-trip while old appearance records stay byte-for
     const storage = new TestStorage([[key, JSON.stringify(record)]]);
     assert.throws(() => captureLocalDataState(storage), /invalid-browser-state/);
   }
-});
-
-test("feature styles consume the shared theme palette", () => {
-  const featureStyles = [
-    new URL("../src/styles/app.css", import.meta.url),
-    new URL("../../atha-reader.css", import.meta.url),
-  ];
-  const colorDeclaration = /:\s*[^;{]*(?:#[0-9a-f]{3,8}\b|rgba?\()/i;
-  const hardcoded = featureStyles.flatMap((path) =>
-    readFileSync(path, "utf8")
-      .split("\n")
-      .flatMap((line, index) => colorDeclaration.test(line) ? [`${path.pathname}:${index + 1}`] : []),
-  );
-  assert.deepEqual(hardcoded, []);
-  const appTokens = readFileSync(new URL("../src/styles/tokens.css", import.meta.url), "utf8");
-  assert.match(appTokens, /--bg-canvas:/);
-  assert.match(appTokens, /--ink-primary:/);
-  assert.match(appTokens, /--accent:/);
-  assert.match(appTokens, /--bg-canvas:\s*var\(--mtrl-sys-color-surface\)/);
-  assert.match(appTokens, /\[data-theme-mode="dark"\]\s*\{\s*color-scheme:\s*dark/);
-  const adapter = readFileSync(new URL("../src/lib/data/library-adapter.ts", import.meta.url), "utf8");
-  assert.match(adapter, /document\.documentElement\.dataset\.themeMode = resolved;/);
-  assert.doesNotMatch(appTokens, /@media\s*\(prefers-color-scheme:/);
-  const palette = readFileSync(new URL("../../theme.css", import.meta.url), "utf8");
-  assert.match(palette, /--color-ink:/);
-  assert.match(palette, /--library-bg:/);
-  assert.match(palette, /--ui-canvas:/);
-  assert.match(palette, /--ui-preview-ink:\s*#f4efe8\s*;/);
-  // Light ink on paper is the default; both app and reader dark tones share one block.
-  assert.match(palette, /:root\[data-app-tone="dark"\],\s*:root\[data-theme-tone="dark"\]\s*{/);
-  for (const [, declarations] of palette.matchAll(/:root\[data-(?:app|theme)-tone="dark"\]\s*\{([^}]*)\}/g)) {
-    assert.doesNotMatch(declarations, /--ui-preview-ink\s*:/);
-  }
-  assert.doesNotMatch(palette, /@media\s*\(prefers-color-scheme:/);
 });
 
 function progress(id: string) {
@@ -799,17 +762,3 @@ class TestStorage {
     this.values.delete(key);
   }
 }
-
-test("generated covers use a stable glyph and tone", () => {
-  assert.equal(coverGlyph("山间来信"), "山");
-  assert.equal(coverGlyph("《雨后》"), "雨");
-  assert.equal(coverGlyph("  reading without spaces"), "R");
-  assert.equal(coverGlyph("……"), "书");
-  assert.equal(coverGlyph(""), "书");
-  assert.equal(coverGlyph("E\u0301te\u0301"), "É");
-  assert.equal(coverGlyph("ßtraße"), "ß");
-  assert.equal(coverGlyph("हिन्दी"), "हि");
-  const id = "1".padStart(64, "0");
-  assert.equal(coverTone(id), coverTone(id));
-  assert.ok([0, 1, 2, 3].includes(coverTone(id)));
-});

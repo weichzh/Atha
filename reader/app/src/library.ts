@@ -1132,24 +1132,6 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value && typeof value === "object" && !Array.isArray(value));
 }
 
-// Generated covers show one seal-like glyph instead of repeating the title printed below.
-export function coverGlyph(title: string): string {
-  const text = title.normalize("NFC").replace(/^[\s\p{P}\p{S}]+/u, "");
-  const first = typeof Intl.Segmenter === "function"
-    ? new Intl.Segmenter(undefined, { granularity: "grapheme" }).segment(text)[Symbol.iterator]().next().value?.segment ?? ""
-    : Array.from(text)[0] ?? "";
-  if (!/^[\p{L}\p{N}]/u.test(first)) return "书";
-  const upper = first.toLocaleUpperCase();
-  return Array.from(upper).length === Array.from(first).length ? upper : first;
-}
-
-// Stable per book, so sorting or filtering never repaints a cover.
-export function coverTone(id: string, tones = 4): number {
-  let hash = 0;
-  for (const char of id) hash = (hash * 31 + char.codePointAt(0)!) >>> 0;
-  return hash % tones;
-}
-
 export function coverUrl(id: string, revision = 0): string {
   const root = globalThis.location?.protocol === "tauri:"
     ? "atha-cover://localhost/"
