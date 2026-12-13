@@ -14,6 +14,8 @@ HTML、CSS、字体、公式和 SVG 优先使用浏览器原生能力。只针�
 
 [会话](../reader/web/session.mjs)准备新章节时保留当前正文。目标通过解析、校验和资源准备后再替换，排版稳定后才可记录进度。换书、取消或关闭时让在途请求失效，释放会话资源，迟到的结果不得覆盖新会话。失败时保留上一个稳定位置。
 
+从[书架](../reader/app/src/lib/data/library-maintenance.ts)选书后，用 [launchReader](../reader/app/src/lib/data/reader-launch.ts) 准备阅读入口。原地打开时，返回的 manifest 路径供当前会话挂载；返回 `null` 时由宿主跳转或取消，本页不再挂载。桌面宿主已准备好书籍后取消，会重新加载书架以释放待打开的会话。书架传入完整版本 ID，桌面直达链接只有 `state` 时使用其 16 位前缀，打开后以 manifest 的完整版本为准。版本冲突时停止加载，保留原进度。
+
 [挂载阅读内核](../reader/app/tests/kernel.browser.mjs)时提供可测量的视口和正文宿主。每次打开创建一个 `ReaderEngine`，通过方法和状态连接界面。调用 `destroy()` 释放绑定后，新实例可复用同一宿主。先恢复位置，再允许记录进度。离开时若正文已经隐藏，只提交稳定进度，避免把无法测量的滚动位置误记为章末。
 
 ## Locator 与导航

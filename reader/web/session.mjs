@@ -6,7 +6,7 @@ const BOOK_ROOT_URL =
     ? "atha-book://localhost/"
     : "https://atha-book.localhost/";
 
-export function createReadingSession({ params, content, render, onState, assert, fail, localPreview }) {
+export function createReadingSession({ params, content, render, onState, assert, fail, localPreview, acceptsVersion }) {
   const bookRoot = localPreview ? new URL("./", location.href) : BOOK_ROOT_URL;
   let manifest;
   let currentIndex = -1;
@@ -282,6 +282,8 @@ export function createReadingSession({ params, content, render, onState, assert,
     onState(state);
     try {
       const book = await loadManifest();
+      if (token !== lifecycle) return false;
+      if (acceptsVersion && !acceptsVersion(book.contentVersion)) throw new Error("edition-mismatch");
       if (!Number.isInteger(index) || index < 0 || index >= book.sections.length) {
         throw new Error("section-index");
       }

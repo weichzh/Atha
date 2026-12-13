@@ -105,6 +105,7 @@ async function warmForVerification() {
 
 const session = createReadingSession({
   localPreview: false,
+  acceptsVersion: null,
   params,
   content,
   render: renderCachedSource,

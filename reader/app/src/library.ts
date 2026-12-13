@@ -724,7 +724,7 @@ export async function openBook(id: string): Promise<void> {
   location.assign(launch.href);
 }
 
-export async function prepareReadingMemoryLaunch(hit: ReadingMemoryJump): Promise<string> {
+export function readingMemoryParams(hit: ReadingMemoryJump): URLSearchParams {
   if (
     !/^[a-f0-9]{64}$/.test(hit.editionId) ||
     ![hit.messageId, hit.rootMessageId, hit.conversationId].every((id) =>
@@ -734,13 +734,17 @@ export async function prepareReadingMemoryLaunch(hit: ReadingMemoryJump): Promis
   ) {
     throw new Error("invalid-reading-memory-hit");
   }
-  const launch = await invoke<ReaderLaunch>("open_library_book", { id: hit.editionId });
-  const memory = new URLSearchParams({
+  return new URLSearchParams({
     version: hit.editionId,
     "memory-conversation": hit.conversationId,
     "memory-message": hit.messageId,
     "memory-root": hit.rootMessageId,
   });
+}
+
+export async function prepareReadingMemoryLaunch(hit: ReadingMemoryJump): Promise<string> {
+  const memory = readingMemoryParams(hit);
+  const launch = await prepareBookLaunch(hit.editionId);
   return `${launch.href}&${memory}`;
 }
 
@@ -1250,6 +1254,10 @@ export function importFailureMessage(code: string): string {
 export function openFailureMessage(error: unknown): string {
   const code = typeof error === "string" ? error : error instanceof Error ? error.message : "";
   switch (code) {
+    case "demo-source-unavailable":
+      return "这条样例记录没有正文，请打开《潮汐与纸页》";
+    case "edition-mismatch":
+      return "书籍版本不匹配，请返回书架重新打开";
     case "unknown-library-book":
       return "书籍已不在书架中";
     case "corrupt-library-record":

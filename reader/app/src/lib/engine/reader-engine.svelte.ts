@@ -348,7 +348,10 @@ export class ReaderEngine {
       params.set("manifest", manifestPath);
       params.set("version", this.contentVersion);
     }
-    const bookKey = params.get("state") || this.contentVersion.slice(0, 16);
+    const selectedEdition = this.contentVersion;
+    const routeVersion = params.get("version");
+    const stateKey = params.get("state");
+    const bookKey = stateKey || selectedEdition.slice(0, 16);
 
     this.locator = createLocator({ assert });
     const webKitGtk = isWebKitGtkRuntime();
@@ -400,6 +403,12 @@ export class ReaderEngine {
 
     this.session = createReadingSession({
       localPreview: !isTauriRuntime(),
+      acceptsVersion: (id: string) => {
+        const prefix = id.slice(0, 16);
+        if (routeVersion !== null && routeVersion !== id) return false;
+        if (stateKey && /^[a-f0-9]{16}$/.test(stateKey) && stateKey !== prefix) return false;
+        return selectedEdition === id || (selectedEdition === prefix && stateKey === prefix);
+      },
       params,
       content: this.content,
       render: async () => {

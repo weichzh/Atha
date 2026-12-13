@@ -38,26 +38,12 @@ test(large ? "大书全文检索" : "独立阅读内核与本地资料恢复", a
         window.originals = [fetch, setInterval, window.addEventListener, document.addEventListener];
       });
     }
-    const state = await page.evaluate(async ({ manifestPath, initialJump }) => {
+    const manifestPath = large ? "book/manifest.json" : "demo/manifest.json";
+    const contentVersion = await page.evaluate(async path => {
       history.replaceState(null, "", "/");
-      const { ReaderEngine } = await import("/reader.js");
-      const { contentVersion } = await (await fetch(manifestPath)).json();
-      const frame = document.querySelector(".reader-frame");
-      const engine = new ReaderEngine({
-        contentVersion, bookTitle: "公开样书",
-        callbacks: {
-          onToggleChrome: () => frame.toggleAttribute("data-active"),
-          onOpenLightbox: target => target.focus(),
-        },
-      });
-      window.engine = engine;
-      await engine.mount({
-        frame, reader: frame.querySelector(".reader"), page: frame.querySelector(".page"),
-        host: frame.querySelector(".reader-content-host"),
-        isBodyVisible: () => frame.checkVisibility(), manifestPath, initialJump,
-      });
-      return { error: engine.error, ready: engine.ready, pages: engine.pages, page: engine.page, bookmarked: engine.isBookmarked };
-    }, { manifestPath: large ? "book/manifest.json" : "demo/manifest.json", initialJump });
+      return (await (await fetch(path)).json()).contentVersion;
+    }, manifestPath);
+    const state = await page.evaluate(mountReader, { manifestPath, initialJump, contentVersion, bookTitle: "公开样书" });
     assert.equal(state.error, null);
     assert.equal(state.ready, true);
     assert.ok(state.pages > 0);
@@ -75,6 +61,14 @@ test(large ? "大书全文检索" : "独立阅读内核与本地资料恢复", a
     assert.deepEqual(errors, []);
     return;
   }
+  await t.test("书架交接、开书取消、版本隔离与记忆回跳", async subtest => {
+    const shelf = await browser.newPage();
+    subtest.after(() => shelf.close());
+    shelf.on("pageerror", error => errors.push(error.message));
+    await shelf.goto(server.resolvedUrls.local[0] + "tests/kernel.html");
+    await shelf.addStyleTag({ url: "/assets/" + css });
+    await verifyLaunch(shelf);
+  });
   await t.test("同页重挂、关闭队列和失效记忆后的续读", () => verifySessions(page, open, initial));
   await t.test("检索取消、原文回跳、翻页和书签写入失败", () => verifyNavigation(page));
   await t.test("快照、草稿并发、刷新失败和修订冲突", () => verifyNotes(page));
@@ -82,6 +76,118 @@ test(large ? "大书全文检索" : "独立阅读内核与本地资料恢复", a
   await t.test("备份下载、拒绝损坏数据与恢复分组", () => verifyRecovery(page));
   assert.deepEqual(errors, []);
 });
+
+async function mountReader({ manifestPath, initialJump, contentVersion, bookTitle }) {
+  const { ReaderEngine } = await import("/reader.js");
+  const frame = document.querySelector(".reader-frame");
+  const engine = new ReaderEngine({
+    contentVersion, bookTitle,
+    callbacks: {
+      onToggleChrome: () => frame.toggleAttribute("data-active"),
+      onOpenLightbox: target => target.focus(),
+    },
+  });
+  window.engine = engine;
+  await engine.mount({
+    frame, reader: frame.querySelector(".reader"), page: frame.querySelector(".page"),
+    host: frame.querySelector(".reader-content-host"),
+    isBodyVisible: () => frame.checkVisibility(), manifestPath, initialJump,
+  });
+  return {
+    section: engine.currentSectionId, located: engine.initialJumpLocated, error: engine.error,
+    ready: engine.ready, pages: engine.pages, page: engine.page, bookmarked: engine.isBookmarked,
+  };
+}
+
+async function verifyLaunch(page) {
+  const prepared = await page.evaluate(async () => {
+    history.replaceState(null, "", "/");
+    const { loadLibraryShelfResult } = await import("/src/lib/data/library-maintenance.ts");
+    const { isPrimaryDemoBook } = await import("/src/lib/data/library-adapter.ts");
+    const { launchReader } = await import("/src/lib/data/reader-launch.ts");
+    const { getMessageClient } = await import("/src/lib/data/message-adapter.ts");
+    const { parseInitialJump } = await import("/src/route.ts");
+    const shelf = await loadLibraryShelfResult(false, () => true);
+    if (!shelf.ok) throw new Error(shelf.reason);
+    const book = shelf.shelf.books.find(item => isPrimaryDemoBook(item.id));
+    const other = shelf.shelf.books.find(item => item.id !== book.id);
+    const load = async () => { await import("/reader.js"); };
+    const first = new AbortController();
+    const pending = launchReader(book, null, first.signal, load);
+    first.abort();
+    const canceled = await pending;
+    const signal = new AbortController().signal;
+    const unavailable = await launchReader(other, null, signal, load).catch(error => error.message);
+    const untouched = location.search === "";
+    const threads = await getMessageClient().conversations(book.id);
+    const thread = threads.find(item => item.messages[0].source.section === "ch2");
+    const root = thread.messages[0];
+    const jump = {
+      editionId: book.id, conversationId: thread.id, messageId: root.id,
+      rootMessageId: root.id, canonicalLocator: root.source.canonicalLocator,
+    };
+    const manifestPath = await launchReader(book, jump, signal, load);
+    const initialJump = parseInitialJump(new URLSearchParams(location.search), book.id);
+    return {
+      canceled, unavailable, untouched, other: other.id,
+      input: { manifestPath, initialJump, contentVersion: book.id, bookTitle: book.title },
+    };
+  });
+  assert.equal(prepared.canceled, null);
+  assert.equal(prepared.unavailable, "demo-source-unavailable");
+  assert.equal(prepared.untouched, true);
+  const before = await page.evaluate(() => JSON.stringify(localStorage));
+  const original = page.url();
+  for (const field of ["selection", "version", "state"]) {
+    const url = new URL(original);
+    if (field === "version") url.searchParams.set(field, prepared.other);
+    if (field === "state") url.searchParams.set(field, prepared.other.slice(0, 16));
+    await page.evaluate(href => history.replaceState(null, "", href), url.href);
+    const input = field === "selection" ? { ...prepared.input, contentVersion: prepared.other } : prepared.input;
+    const mismatch = await page.evaluate(mountReader, input);
+    assert.equal(mismatch.error, "edition-mismatch", field);
+    assert.equal(mismatch.ready, false);
+    const after = await page.evaluate(() => {
+      window.engine.destroy();
+      return JSON.stringify(localStorage);
+    });
+    assert.equal(after, before);
+  }
+  await page.evaluate(href => history.replaceState(null, "", href), original);
+  const located = await page.evaluate(mountReader, prepared.input);
+  assert.equal(located.located, true);
+  assert.equal(located.section, "ch2");
+  const resume = await page.evaluate(async input => {
+    window.engine.destroy();
+    history.replaceState(null, "", "/");
+    const { loadLibraryShelfResult } = await import("/src/lib/data/library-maintenance.ts");
+    const { readShelfReading } = await import("/src/shelf-reading.ts");
+    const { launchReader } = await import("/src/lib/data/reader-launch.ts");
+    const { shelf } = await loadLibraryShelfResult(true, () => true);
+    const book = shelf.books.find(item => item.id === input.contentVersion);
+    const reading = readShelfReading(shelf.books).get(book.id);
+    const manifestPath = await launchReader(book, null, new AbortController().signal, () => import("/reader.js"));
+    return { manifestPath, status: reading.status, hasJump: location.search.includes("memory-") };
+  }, prepared.input);
+  assert.equal(resume.status, "reading");
+  assert.equal(resume.hasJump, false);
+  const reopened = await page.evaluate(mountReader, {
+    ...prepared.input, manifestPath: resume.manifestPath, initialJump: null,
+  });
+  assert.equal(reopened.section, "ch2");
+  assert.equal(reopened.page, located.page);
+  const prefix = prepared.input.contentVersion.slice(0, 16);
+  await page.evaluate(key => {
+    window.engine.destroy();
+    history.replaceState(null, "", "/index.html?manifest=demo/manifest.json&state=" + key);
+  }, prefix);
+  const direct = await page.evaluate(mountReader, {
+    ...prepared.input, contentVersion: prefix, initialJump: null,
+  });
+  assert.equal(direct.ready, true);
+  assert.equal(direct.section, "ch2");
+  await page.evaluate(() => window.engine.destroy());
+}
 
 async function verifySessions(page, open, initial) {
   assert.ok(initial.pages > 1);
