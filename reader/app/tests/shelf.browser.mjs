@@ -3,6 +3,23 @@ import test from "node:test";
 import { chromium } from "playwright";
 import { preview } from "vite";
 
+async function showReaderTools(page) {
+  await page.locator(".folio").waitFor();
+  await page.locator(".opening").waitFor({ state: "hidden" });
+  const body = page.locator(".reader-frame");
+  const before = await body.boundingBox();
+  const { width, height } = page.viewportSize();
+  await page.touchscreen.tap(width / 2, height / 2);
+  await page.locator("header.reader-tools").waitFor();
+  assert.deepEqual(await body.boundingBox(), before);
+  const header = await page.locator("header.reader-tools").boundingBox();
+  const footer = await page.locator("footer.reader-tools").boundingBox();
+  assert.deepEqual(header, await page.locator(".running-head").boundingBox());
+  assert.deepEqual(footer, await page.locator(".folio").boundingBox());
+  assert.equal(before.y, header.y + header.height);
+  assert.equal(before.y + before.height, footer.y);
+}
+
 test("从书架搜索样书，翻页后返回并在刷新后续读", async t => {
   const server = await preview({ preview: { host: "127.0.0.1", port: 0 } });
   t.after(() => server.close());
@@ -60,7 +77,8 @@ test("从书架搜索样书，翻页后返回并在刷新后续读", async t => 
   await field.fill("vance");
   await page.getByRole("button", { name: /潮汐与纸页/ }).click();
   await page.locator("html[data-reader-ready]").waitFor();
-  const position = page.locator("footer span");
+  await showReaderTools(page);
+  const position = page.locator(".folio span");
   const start = await position.innerText();
   assert.equal(await page.locator(".reader-content-host").evaluate(selectionMode), "text");
   const menu = page.getByRole("group", { name: "正文选区" });
@@ -90,8 +108,8 @@ test("从书架搜索样书，翻页后返回并在刷新后续读", async t => 
     const box = await item.boundingBox();
     assert.ok(box && box.x >= 0 && box.x + box.width <= 360 && box.y + box.height <= 720);
   }
-  await page.getByRole("button", { name: "下一页" }).click();
-  await page.waitForFunction(first => document.querySelector("footer span")?.innerText !== first, start);
+  await page.touchscreen.tap(332, 460);
+  await page.waitForFunction(first => document.querySelector(".folio span")?.innerText !== first, start);
   const saved = await position.innerText();
   await page.getByRole("button", { name: /书架/ }).click();
   assert.equal(await field.inputValue(), "vance");
@@ -109,6 +127,7 @@ test("从书架搜索样书，翻页后返回并在刷新后续读", async t => 
   await sheet.waitFor({ state: "hidden" });
   await page.getByRole("button", { name: /继续阅读/ }).tap();
   await page.locator("html[data-reader-ready]").waitFor();
+  await showReaderTools(page);
   assert.equal(await position.innerText(), saved);
   await page.keyboard.press("Escape");
   await page.getByLabel("搜索", { exact: true }).waitFor();
@@ -117,6 +136,7 @@ test("从书架搜索样书，翻页后返回并在刷新后续读", async t => 
   await page.reload();
   await resume.tap();
   await page.locator("html[data-reader-ready]").waitFor();
+  await showReaderTools(page);
   const dragDown = async y => {
     for (let offset = 0; offset <= 400; offset += 50) {
       await touch.send("Input.dispatchTouchEvent", {
@@ -133,12 +153,17 @@ test("从书架搜索样书，翻页后返回并在刷新后续读", async t => 
   await page.locator(".popup").waitFor({ state: "hidden" });
   await resume.waitFor();
   await resume.tap();
+  await showReaderTools(page);
   await position.waitFor();
-  const next = page.getByRole("button", { name: "下一页" });
-  for (let i = 0; i < 30 && await next.isEnabled(); i++) {
+  for (let i = 0; i < 30; i++) {
+    const chapter = await page.locator(".running-head span").innerText();
     const before = await position.innerText();
-    await next.tap();
-    await page.waitForFunction(previous => document.querySelector("footer span")?.innerText !== previous, before);
+    const [current, total] = before.split(" / ");
+    if (chapter.includes("第三章") && current === total) break;
+    await page.touchscreen.tap(332, 460);
+    await page.waitForFunction(([title, folio]) =>
+      document.querySelector(".running-head span")?.innerText !== title ||
+      document.querySelector(".folio span")?.innerText !== folio, [chapter, before]);
   }
   await page.getByRole("button", { name: /书架/ }).tap();
   await resume.waitFor();
@@ -212,7 +237,8 @@ test("选择模式替换续读栏，搜索、详情和返回操作保留上下�
   await button("退出选择").tap();
   await actions.waitFor({ state: "hidden" });
   await book.tap();
-  await button("下一页").waitFor();
+  await showReaderTools(page);
+  await button("进度").waitFor();
   await page.keyboard.press("Escape");
   const resume = page.getByRole("button", { name: /继续阅读/ });
   await resume.waitFor();
@@ -231,5 +257,132 @@ test("选择模式替换续读栏，搜索、详情和返回操作保留上下�
   await page.keyboard.press("Escape");
   await resume.waitFor();
   assert.equal(await page.getByRole("searchbox").inputValue(), "vance");
+  assert.deepEqual(errors, []);
+});
+
+test("沉浸阅读、目录跳转、进度回跳和排版恢复", async t => {
+  const server = await preview({ preview: { host: "127.0.0.1", port: 0 } });
+  t.after(() => server.close());
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage({ viewport: { width: 320, height: 640 }, hasTouch: true, isMobile: true });
+  page.setDefaultTimeout(5000);
+  const errors = [];
+  page.on("pageerror", error => errors.push(error.message));
+  await page.goto(server.resolvedUrls.local[0]);
+  const button = name => page.getByRole("button", { name, exact: true });
+  const dialog = page.getByRole("dialog");
+  const fullscreen = async () => {
+    await page.waitForFunction(() => {
+      const rect = document.querySelector(".reader-fullscreen [role=dialog]")?.getBoundingClientRect();
+      return rect && rect.y === 0 && rect.height === innerHeight && rect.width === innerWidth;
+    });
+  };
+  await page.getByRole("button", { name: /潮汐与纸页/ }).first().tap();
+  await page.locator(".opening.ready").waitFor();
+  assert.equal(await page.locator("html[data-reader-ready]").count(), 1);
+  assert.equal(await page.locator(".preloader:visible").count(), 0);
+  await page.locator(".folio").waitFor();
+  assert.match(await page.locator(".folio time").innerText(), /^\d{2}:\d{2}$/);
+  assert.equal(await button("目录").count(), 0);
+  await showReaderTools(page);
+  await page.touchscreen.tap(160, 320);
+  await showReaderTools(page);
+  const position = page.locator(".folio span");
+  const start = await position.innerText();
+  assert.deepEqual(await page.locator("footer button").evaluateAll(nodes => nodes.map(n => n.ariaLabel)),
+    ["目录", "笔记", "进度", "切换到夜间", "排版"]);
+  await button("进度").tap();
+  await page.waitForFunction(() => document.querySelector(".reader-sheet")?.getBoundingClientRect().bottom === innerHeight);
+  const handle = await dialog.locator(".reader-handle").boundingBox();
+  const touch = await page.context().newCDPSession(page);
+  for (let delta = 0; delta <= 200; delta += 25) {
+    await touch.send("Input.dispatchTouchEvent", {
+      type: delta ? "touchMove" : "touchStart",
+      touchPoints: [{ x: 160, y: handle.y + 15 + delta }],
+    });
+  }
+  await touch.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  await dialog.waitFor({ state: "hidden" });
+  await button("排版").tap();
+  await button("增大字号").tap();
+  await page.waitForFunction(old => document.querySelector(".folio span").innerText !== old, start);
+  await button("减小字号").tap();
+  await page.waitForFunction(old => document.querySelector(".folio span").innerText === old, start);
+  await button("关闭").tap();
+  await button("目录").tap();
+  assert.match(await dialog.locator('[aria-current="location"]').innerText(), /第一章/);
+  await fullscreen();
+  const search = dialog.getByRole("searchbox");
+  await search.fill("纸页上的时间层");
+  assert.equal(await dialog.locator(".results button").count(), 1);
+  await dialog.getByRole("button", { name: /第二章/ }).tap();
+  await button("进度").tap();
+  await dialog.getByText(/第 2\/3 节/).waitFor();
+  await button("返回原位").tap();
+  await dialog.waitFor({ state: "hidden" });
+  assert.equal(await position.innerText(), start);
+  await button("进度").tap();
+  await dialog.getByRole("slider").press("End");
+  await dialog.waitFor({ state: "hidden" });
+  await button("进度").tap();
+  assert.equal(await dialog.getByRole("slider").inputValue(), "100");
+  await button("关闭").tap();
+  await button("添加书签").tap();
+  await button("移除书签").waitFor();
+  await button("更多").tap();
+  await dialog.getByText("阅读统计").waitFor();
+  await page.waitForFunction(() => document.querySelector(".reader-sheet")?.getBoundingClientRect().bottom === innerHeight);
+  await page.touchscreen.tap(150, 150);
+  await button("目录").tap();
+  await button("书签").tap();
+  await search.fill("无匹配");
+  await dialog.getByText("没有匹配的书签").waitFor();
+  await search.fill("第三章");
+  await dialog.locator(".results button").first().tap();
+  await button("移除书签").tap();
+  await button("笔记").tap();
+  await fullscreen();
+  await dialog.locator(".entry span").first().waitFor();
+  await dialog.locator(".entry").first().tap();
+  await dialog.waitFor({ state: "hidden" });
+  assert.match(await page.locator(".running-head span").innerText(), /第二章/);
+  await button("目录").tap();
+  await button("正文").tap();
+  await search.fill("潮汐");
+  await dialog.locator(".results button mark").first().waitFor();
+  await dialog.locator(".results button").first().tap();
+  await dialog.waitFor({ state: "hidden" });
+  assert.match(await page.locator(".running-head span").innerText(), /第一章/);
+  await button("切换到夜间").tap();
+  await button("切换到白天").tap();
+  await button("切换到夜间").waitFor();
+  await button("排版").tap();
+  await button("增大字号").tap();
+  await dialog.getByText("20", { exact: true }).waitFor();
+  await button("深色").tap();
+  await page.locator('.reader[data-theme-palette="dark"]').waitFor();
+  await button("窄").tap();
+  await button("滚动").tap();
+  await page.locator('.reader[data-reading-mode="scroll"]').waitFor();
+  await page.keyboard.press("Escape");
+  await dialog.waitFor({ state: "hidden" });
+  await page.touchscreen.tap(160, 320);
+  await page.touchscreen.tap(180, 360);
+  await button("返回书架").tap();
+  await page.getByRole("button", { name: /继续阅读/ }).waitFor();
+  await page.reload();
+  await page.getByRole("button", { name: /继续阅读/ }).tap();
+  await page.locator('html[data-reader-ready] .reader[data-reading-mode="scroll"][data-theme-palette="dark"]').waitFor();
+  await page.locator(".opening").waitFor({ state: "hidden" });
+  await page.touchscreen.tap(180, 360);
+  await button("排版").tap();
+  await dialog.getByText("20", { exact: true }).waitFor();
+  assert.equal(await button("窄").getAttribute("aria-pressed"), "true");
+  await button("翻页").tap();
+  await button("关闭").tap();
+  await dialog.waitFor({ state: "hidden" });
+  await page.touchscreen.tap(160, 320);
+  await page.locator(".folio").waitFor();
   assert.deepEqual(errors, []);
 });
