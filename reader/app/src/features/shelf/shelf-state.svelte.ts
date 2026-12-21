@@ -16,6 +16,7 @@ export class ShelfState {
   private session = readShelfSession();
   private alive = true;
   private books = $state.raw<LibraryBook[]>([]);
+  openingBook = $state.raw<LibraryBook | null>(null);
   private opening = $state.raw<AbortController | null>(null);
   private entries = $state.raw<ReturnType<typeof indexShelf>>([]);
   loading = $state(true);
@@ -174,6 +175,7 @@ export class ShelfState {
   async open(book: LibraryBook) {
     if (this.busy || this.sorting || this.selection.active) return;
     const request = new AbortController();
+    this.openingBook = book;
     this.opening = request;
     this.notice = "";
     writeShelfSession({

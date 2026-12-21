@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import { App as FrameworkApp, Popup, Preloader } from "framework7-svelte";
+  import { App as FrameworkApp, Popup } from "framework7-svelte";
   import LibraryView from "./LibraryView.svelte";
   import Reader from "../features/reader/ReaderPage.svelte";
   import { consumeReaderLaunchLabel } from "../lib/data/reader-launch.ts";
@@ -20,11 +20,15 @@
 
   let opened = $state(false);
   let visible = $state(false);
+  let ready = $state(false);
+  let failed = $state(false);
 
   function leave() {
     if (direct) return returnToLibrary(canReturn);
     history.replaceState(null, "", "/");
     reading = null;
+    ready = false;
+    failed = false;
   }
 
   onMount(() => {
@@ -44,17 +48,15 @@
   {#if direct && reading}
     <Reader {...reading} {leave} />
   {:else}
-    <LibraryView reading={!!reading} enter={(book, manifest) => {
+    <LibraryView reading={!!reading} {ready} {failed} enter={(book, manifest) => {
       reading = { id: book.id, title: book.title, manifest };
       opened = true;
     }} />
     <Popup class="reading-popup" {opened} tabletFullscreen swipeToClose="to-bottom" swipeHandler="header.reader-tools"
-      animate={!matchMedia("(prefers-reduced-motion: reduce)").matches}
+      animate={false}
       onPopupOpened={() => visible = true} onPopupClose={() => opened = false} onPopupClosed={() => { visible = false; leave(); }}>
       {#if visible && reading}
-        <Reader {...reading} leave={() => opened = false} />
-      {:else}
-        <div class="overlay"><Preloader /></div>
+        <Reader {...reading} leave={() => opened = false} onLoad={ok => { ready = ok; failed = !ok; }} />
       {/if}
     </Popup>
   {/if}

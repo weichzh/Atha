@@ -49,6 +49,7 @@ export interface ReaderEngineCallbacks {
   wantsFacingPages?: () => boolean;
   beginVerticalSwipe?: () => ((phase: "move" | "end" | "cancel", deltaY: number) => void) | undefined;
   onToggleChrome: () => void;
+  onHighlightTap?: () => void;
   onOpenLightbox: (target: HTMLElement) => void;
 }
 
@@ -472,7 +473,7 @@ export class ReaderEngine {
         if (!contentAction) this.callbacks.onToggleChrome();
       },
       onTextTap: (point: { clientX: number; clientY: number }) =>
-        this.showStoredHighlightAt(point.clientX, point.clientY),
+        this.showStoredHighlightAt(point.clientX, point.clientY, this.callbacks.onHighlightTap),
       beginVerticalSwipe: this.callbacks.beginVerticalSwipe,
       assert,
       fail,
@@ -664,12 +665,16 @@ export class ReaderEngine {
     }
   }
 
-  private showStoredHighlightAt(x: number, y: number): boolean {
+  private showStoredHighlightAt(x: number, y: number, onTap?: () => void): boolean {
     for (const { rootId, range } of this.activeSectionRanges) {
       const rect = markedTextRectAt(range, x, y);
       if (!rect) continue;
       const root = this.sectionAnnotations?.root(rootId);
       if (!root) continue;
+      if (onTap) {
+        onTap();
+        return true;
+      }
       this.selection = { text: root.selectedText, rect, range, existingRootId: root.id };
       return true;
     }
@@ -1176,7 +1181,7 @@ export class ReaderEngine {
   }
 
   async goToToc(index: number) {
-    await this.jump(() => this.navigation.goToToc(index));
+    return this.jump(() => this.navigation.goToToc(index));
   }
 
   async goToAdjacentSection(direction: -1 | 1) {
