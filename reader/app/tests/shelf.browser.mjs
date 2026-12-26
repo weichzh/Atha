@@ -291,25 +291,36 @@ test("沉浸阅读、目录跳转、进度回跳和排版恢复", async t => {
   const position = page.locator(".folio span");
   const start = await position.innerText();
   assert.deepEqual(await page.locator("footer button").evaluateAll(nodes => nodes.map(n => n.ariaLabel)),
-    ["目录", "笔记", "进度", "切换到夜间", "排版"]);
+    ["目录", "笔记", "进度", "主题", "排版"]);
+  const bodyBox = await page.locator(".reader-frame").boundingBox();
   await button("进度").tap();
-  await page.waitForFunction(() => document.querySelector(".reader-sheet")?.getBoundingClientRect().bottom === innerHeight);
-  const handle = await dialog.locator(".reader-handle").boundingBox();
+  await page.waitForFunction(() => document.querySelector(".dock-sheet.opened")?.getBoundingClientRect().bottom === innerHeight);
+  assert.deepEqual(await page.locator(".reader-frame").boundingBox(), bodyBox);
+  assert.equal(await page.locator(".dismiss-zone").evaluate(node => getComputedStyle(node).backgroundColor), "rgba(0, 0, 0, 0)");
+  const sheetBox = await dialog.boundingBox();
   const touch = await page.context().newCDPSession(page);
-  for (let delta = 0; delta <= 200; delta += 25) {
+  for (let delta = 0; delta <= 180; delta += 30) {
     await touch.send("Input.dispatchTouchEvent", {
       type: delta ? "touchMove" : "touchStart",
-      touchPoints: [{ x: 160, y: handle.y + 15 + delta }],
+      touchPoints: [{ x: 160, y: sheetBox.y + 16 + delta }],
     });
   }
   await touch.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
-  await dialog.waitFor({ state: "hidden" });
+  await dialog.waitFor({ state: "detached" });
   await button("排版").tap();
+  await dialog.waitFor();
+  assert.deepEqual(await page.locator(".reader-frame").boundingBox(), bodyBox);
   await button("增大字号").tap();
   await page.waitForFunction(old => document.querySelector(".folio span").innerText !== old, start);
   await button("减小字号").tap();
   await page.waitForFunction(old => document.querySelector(".folio span").innerText === old, start);
-  await button("关闭").tap();
+  // Check narrow 320px layout has no horizontal overflow inside typography panel
+  assert.equal(await dialog.evaluate(node => node.scrollWidth <= node.clientWidth), true);
+  // Switch directly via persistent dock tabs to theme panel and back
+  await dialog.getByRole("button", { name: "主题", exact: true }).tap();
+  await dialog.getByRole("button", { name: "纸张" }).waitFor();
+  await page.touchscreen.tap(160, 140);
+  await dialog.waitFor({ state: "detached" });
   await button("目录").tap();
   assert.match(await dialog.locator('[aria-current="location"]').innerText(), /第一章/);
   await fullscreen();
@@ -318,22 +329,25 @@ test("沉浸阅读、目录跳转、进度回跳和排版恢复", async t => {
   assert.equal(await dialog.locator(".results button").count(), 1);
   await dialog.getByRole("button", { name: /第二章/ }).tap();
   await button("进度").tap();
-  await dialog.getByText(/第 2\/3 节/).waitFor();
+  await dialog.getByText(/第二章/).waitFor();
   await button("返回原位").tap();
-  await dialog.waitFor({ state: "hidden" });
+  await dialog.waitFor({ state: "detached" });
   assert.equal(await position.innerText(), start);
   await button("进度").tap();
   await dialog.getByRole("slider").press("End");
-  await dialog.waitFor({ state: "hidden" });
+  await dialog.waitFor({ state: "detached" });
   await button("进度").tap();
-  assert.equal(await dialog.getByRole("slider").inputValue(), "100");
-  await button("关闭").tap();
+  await dialog.getByRole("slider", { name: "全书进度" }).waitFor();
+  assert.equal(await dialog.getByRole("slider").getAttribute("aria-valuenow"), "100");
+  await page.touchscreen.tap(160, 140);
+  await dialog.waitFor({ state: "detached" });
   await button("添加书签").tap();
   await button("移除书签").waitFor();
   await button("更多").tap();
   await dialog.getByText("阅读统计").waitFor();
-  await page.waitForFunction(() => document.querySelector(".reader-sheet")?.getBoundingClientRect().bottom === innerHeight);
+  await page.waitForFunction(() => document.querySelector(".dock-sheet.opened")?.getBoundingClientRect().bottom === innerHeight);
   await page.touchscreen.tap(150, 150);
+  await dialog.waitFor({ state: "detached" });
   await button("目录").tap();
   await button("书签").tap();
   await search.fill("无匹配");
@@ -354,19 +368,41 @@ test("沉浸阅读、目录跳转、进度回跳和排版恢复", async t => {
   await dialog.locator(".results button").first().tap();
   await dialog.waitFor({ state: "hidden" });
   assert.match(await page.locator(".running-head span").innerText(), /第一章/);
-  await button("切换到夜间").tap();
-  await button("切换到白天").tap();
-  await button("切换到夜间").waitFor();
-  await button("排版").tap();
-  await button("增大字号").tap();
-  await dialog.getByText("20", { exact: true }).waitFor();
-  await button("深色").tap();
+  await button("主题").tap();
+  await dialog.getByRole("button", { name: "切换到夜间" }).tap();
+  await dialog.getByRole("button", { name: "切换到白天" }).waitFor();
+  await dialog.getByRole("button", { name: "切换到白天" }).tap();
+  await dialog.getByRole("button", { name: "切换到夜间" }).waitFor();
+  await dialog.getByRole("button", { name: "深色" }).tap();
   await page.locator('.reader[data-theme-palette="dark"]').waitFor();
-  await button("窄").tap();
-  await button("滚动").tap();
-  await page.locator('.reader[data-reading-mode="scroll"]').waitFor();
+  await dialog.getByRole("button", { name: "排版", exact: true }).tap();
+  await button("增大字号").tap();
+  await page.waitForFunction(() =>
+    document.querySelector('[role="slider"][aria-label="字号"]')?.getAttribute("aria-valuenow") === "20" &&
+    document.querySelector('[role="slider"][aria-label="页边距"]')?.getAttribute("aria-disabled") === "false");
+  await dialog.getByRole("slider", { name: "页边距" }).press("Home");
+  await page.waitForFunction(() =>
+    document.querySelector('[role="slider"][aria-label="页边距"]')?.getAttribute("aria-valuenow") === "0" &&
+    document.querySelector('[role="slider"][aria-label="页边距"]')?.getAttribute("aria-disabled") === "false");
+  await dialog.getByRole("button", { name: "原书" }).tap();
+  await dialog.getByRole("button", { name: "人文衬线" }).tap();
+  await page.locator('.reader-content-host[data-font-family="serif"]').waitFor();
   await page.keyboard.press("Escape");
-  await dialog.waitFor({ state: "hidden" });
+  await dialog.getByRole("button", { name: "翻页", exact: true }).waitFor();
+  await dialog.getByRole("button", { name: "翻页", exact: true }).tap();
+  await page.locator('.reader[data-reading-mode="scroll"]').waitFor();
+  await dialog.getByRole("button", { name: "样式 CSS" }).tap();
+  await dialog.getByRole("button", { name: "新建" }).tap();
+  await dialog.getByPlaceholder("名称").fill("测试间距");
+  await dialog.getByPlaceholder("CSS").fill("p { letter-spacing: 0.02em; }");
+  await dialog.getByRole("button", { name: "保存" }).tap();
+  await dialog.getByRole("switch", { name: "启用自定义样式" }).waitFor();
+  await dialog.getByRole("switch", { name: "启用自定义样式" }).tap();
+  assert.equal(await dialog.getByRole("switch", { name: "启用自定义样式" }).getAttribute("aria-checked"), "false");
+  await page.keyboard.press("Escape");
+  await dialog.getByRole("button", { name: "样式 CSS" }).waitFor();
+  await page.keyboard.press("Escape");
+  await dialog.waitFor({ state: "detached" });
   await page.touchscreen.tap(160, 320);
   await page.touchscreen.tap(180, 360);
   await button("返回书架").tap();
@@ -377,11 +413,12 @@ test("沉浸阅读、目录跳转、进度回跳和排版恢复", async t => {
   await page.locator(".opening").waitFor({ state: "hidden" });
   await page.touchscreen.tap(180, 360);
   await button("排版").tap();
-  await dialog.getByText("20", { exact: true }).waitFor();
-  assert.equal(await button("窄").getAttribute("aria-pressed"), "true");
-  await button("翻页").tap();
-  await button("关闭").tap();
-  await dialog.waitFor({ state: "hidden" });
+  await page.waitForFunction(() => document.querySelector('[role="slider"][aria-label="字号"]')?.getAttribute("aria-valuenow") === "20");
+  assert.equal(await dialog.getByRole("slider", { name: "页边距" }).getAttribute("aria-valuenow"), "0");
+  await dialog.getByRole("button", { name: "滚动", exact: true }).tap();
+  await page.locator('.reader[data-reading-mode="paged"]').waitFor();
+  await page.touchscreen.tap(160, 140);
+  await dialog.waitFor({ state: "detached" });
   await page.touchscreen.tap(160, 320);
   await page.locator(".folio").waitFor();
   assert.deepEqual(errors, []);
