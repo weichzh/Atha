@@ -380,7 +380,7 @@ test("沉浸阅读、目录跳转、进度回跳和排版恢复", async t => {
   await page.waitForFunction(() =>
     document.querySelector('[role="slider"][aria-label="字号"]')?.getAttribute("aria-valuenow") === "20" &&
     document.querySelector('[role="slider"][aria-label="页边距"]')?.getAttribute("aria-disabled") === "false");
-  await dialog.getByRole("slider", { name: "页边距" }).press("Home");
+  await dialog.getByRole("slider", { name: "页边距" }).tap({ position: { x: 22, y: 20 } });
   await page.waitForFunction(() =>
     document.querySelector('[role="slider"][aria-label="页边距"]')?.getAttribute("aria-valuenow") === "0" &&
     document.querySelector('[role="slider"][aria-label="页边距"]')?.getAttribute("aria-disabled") === "false");

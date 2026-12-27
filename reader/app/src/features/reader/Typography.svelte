@@ -154,7 +154,7 @@
   {#if subview === "main"}
     <div class="view main-view">
       <CapsuleSlider
-        value={displayFontSize}
+        value={app.fontSize}
         min={readerTypography.fontSize.min}
         max={readerTypography.fontSize.max}
         step={1}
@@ -174,7 +174,7 @@
 
       <div class="pair">
         <CapsuleSlider
-          value={marginIndex}
+          value={Math.max(0, marginSteps.indexOf(book.pageMargin))}
           min={0}
           max={2}
           step={1}
@@ -189,7 +189,7 @@
           onCommit={next => change("book", { pageMargin: marginSteps[next] })}
         />
         <CapsuleSlider
-          value={densityIndex}
+          value={Math.max(0, densitySteps.indexOf(app.density))}
           min={0}
           max={2}
           step={1}

@@ -62,7 +62,7 @@
   <div class="top-row">
     <div class="slider-wrap">
       <CapsuleSlider
-        value={brightness}
+        value={app.brightness}
         min={readerTypography.brightness.min}
         max={readerTypography.brightness.max}
         step={5}
