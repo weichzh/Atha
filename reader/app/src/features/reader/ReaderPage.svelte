@@ -18,7 +18,7 @@
   let host: HTMLElement;
   let failed = $state(false);
   let controls = $state(false);
-  let panel = $state<"目录" | "进度" | "排版" | "笔记" | "更多" | null>(null);
+  let panel = $state<"目录" | "进度" | "主题" | "排版" | "笔记" | "更多" | null>(null);
   let activePanel: ReaderPanel | undefined = $state();
   let exiting = false;
 
@@ -47,15 +47,6 @@
   async function bookmark() {
     const result = await engine.toggleBookmark();
     engine.showToast(result.ok ? engine.isBookmarked ? "已添加书签" : "已移除书签" : "书签保存失败");
-  }
-
-  async function changeTheme() {
-    const { dayTheme, nightTheme } = engine.preferences.application;
-    try {
-      await engine.updatePreferences("application", { theme: dark ? dayTheme ?? "light" : nightTheme ?? "dark" });
-    } catch {
-      engine.showToast("配色切换失败");
-    }
   }
 
   function close() {
@@ -145,7 +136,7 @@
       {#if engine.selection && !engine.selection.existingRootId}
         <SelectionMenu {engine} rect={engine.selection.rect} />
       {:else if panel}
-        <ReaderPanel bind:this={activePanel} {engine} {panel} dismiss={() => panel = null} />
+        <ReaderPanel bind:this={activePanel} {engine} {panel} dismiss={() => panel = null} switchPanel={next => panel = next} />
       {:else if menu}
         <header class="reader-tools">
           <button aria-label="返回书架" onclick={close}><Icon name="back" /></button>
@@ -157,7 +148,7 @@
           <button aria-label="目录" onclick={() => panel = "目录"}><Icon name="contents" /></button>
           <button aria-label="笔记" onclick={() => panel = "笔记"}><Icon name="notes" /></button>
           <button aria-label="进度" onclick={() => panel = "进度"}><Icon name="progress" /></button>
-          <button aria-label={dark ? "切换到白天" : "切换到夜间"} onclick={changeTheme}><Icon name={dark ? "sun" : "moon"} /></button>
+          <button aria-label="主题" onclick={() => panel = "主题"}><Icon name={dark ? "sun" : "moon"} /></button>
           <button aria-label="排版" onclick={() => panel = "排版"}><Icon name="type" /></button>
         </footer>
       {:else}
@@ -201,6 +192,13 @@
     padding-inline: 8px;
     color: var(--ink);
   }
+  .reader-tools {
+    animation: chromeFade 160ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  @keyframes chromeFade {
+    from { opacity: 0; }
+    to { opacity: 1; }
+  }
   .running-head, .folio {
     font-size: 12px;
     font-variant-numeric: tabular-nums;
@@ -226,8 +224,15 @@
     min-height: 48px;
     color: inherit;
     border-radius: 24px;
+    transition: transform 120ms ease;
   }
+  .reader-tools button:active { transform: scale(0.92); }
   .reader-tools button[aria-pressed=true] :global(svg) { fill: var(--accent); stroke: var(--accent); }
   footer.reader-tools { justify-content: space-evenly; }
   footer button { flex: 1; max-width: 96px; }
+  @media (prefers-reduced-motion: reduce) {
+    .reader-tools { animation: none; }
+    .reader-tools button { transition: none; }
+    .reader-tools button:active { transform: none; }
+  }
 </style>

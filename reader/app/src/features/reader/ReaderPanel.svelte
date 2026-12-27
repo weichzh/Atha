@@ -1,25 +1,68 @@
 <script lang="ts">
   import { onMount, tick } from "svelte";
-  import { Popup, Sheet } from "framework7-svelte";
+  import { Popup } from "framework7-svelte";
+  import CapsuleSlider from "./CapsuleSlider.svelte";
   import ReaderCatalog from "./ReaderCatalog.svelte";
+  import ThemePanel from "./ThemePanel.svelte";
+  import Typography from "./Typography.svelte";
   import Icon from "../../shared/components/Icon.svelte";
   import type { ReaderEngine } from "../../lib/engine/reader-engine.svelte.ts";
   import { getMessageClient } from "../../lib/data/message-adapter.ts";
   import type { RootMessageView } from "../../messages.ts";
-  import Typography from "./Typography.svelte";
 
-  let { engine, panel, dismiss }: {
+  type PanelKind = "目录" | "进度" | "主题" | "排版" | "笔记" | "更多";
+
+  let { engine, panel, dismiss, switchPanel }: {
     engine: ReaderEngine;
-    panel: "目录" | "进度" | "排版" | "笔记" | "更多";
+    panel: PanelKind;
     dismiss: () => void;
+    switchPanel: (next: PanelKind) => void;
   } = $props();
 
   let opened = $state(false);
+  let closing = $state(false);
+  let closeTimer: ReturnType<typeof setTimeout> | null = null;
+  let sheetEl: HTMLDivElement | undefined = $state();
   let catalog: ReaderCatalog | undefined = $state();
-  const animate = !matchMedia("(prefers-reduced-motion: reduce)").matches;
+  let typography: Typography | undefined = $state();
+  let dragOffset = $state(0);
+  let dragging = $state(false);
+  let dragPointerId: number | null = null;
+  let dragStartY = 0;
+  let dragStartAt = 0;
+  const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const animate = !reducedMotion;
+
+  const isFullscreen = $derived(panel === "目录" || panel === "笔记");
+  const hasFooter = $derived(panel === "进度" || panel === "主题" || panel === "排版");
+
+  function cancelClose() {
+    if (closeTimer !== null) {
+      clearTimeout(closeTimer);
+      closeTimer = null;
+    }
+    closing = false;
+  }
+
+  function handleSwitch(next: PanelKind) {
+    cancelClose();
+    opened = true;
+    switchPanel(next);
+  }
 
   export function close() {
+    if (panel === "排版" && typography?.back()) return;
+    if (isFullscreen) {
+      opened = false;
+      return;
+    }
+    if (closing) return;
+    closing = true;
     opened = false;
+    dragOffset = 0;
+    dragging = false;
+    if (reducedMotion) dismiss();
+    else closeTimer = setTimeout(() => { closeTimer = null; dismiss(); }, 220);
   }
 
   let preview = $state<number | null>(null);
@@ -44,9 +87,23 @@
     }
   }
 
+  $effect(() => {
+    const el = sheetEl;
+    if (!el) return;
+    const onTouchMove = (event: TouchEvent) => {
+      if (dragPointerId !== null && event.cancelable) event.preventDefault();
+    };
+    el.addEventListener("touchmove", onTouchMove, { passive: false });
+    return () => el.removeEventListener("touchmove", onTouchMove);
+  });
+
   onMount(() => {
     if (panel === "笔记") void loadNotes();
-    void tick().then(() => opened = true);
+    void tick().then(() => {
+      if (isFullscreen) opened = true;
+      else requestAnimationFrame(() => (opened = true));
+    });
+    return () => cancelClose();
   });
 
   async function jump(move: () => Promise<unknown>) {
@@ -63,9 +120,54 @@
       preview = null;
     }
   }
+
+  function onSheetPointerDown(event: PointerEvent) {
+    if (closing || !event.isPrimary) return;
+    const target = event.target as Element | null;
+    if (target?.closest('[role="slider"], input, textarea, button')) return;
+    const scroller = target?.closest<HTMLElement>(".scrollable");
+    if (scroller && scroller.scrollHeight > scroller.clientHeight + 1 && scroller.scrollTop > 0) return;
+    dragPointerId = event.pointerId;
+    dragStartY = event.clientY;
+    dragStartAt = performance.now();
+    dragging = false;
+    (event.currentTarget as HTMLElement).setPointerCapture?.(event.pointerId);
+  }
+
+  function onSheetPointerMove(event: PointerEvent) {
+    if (dragPointerId !== event.pointerId) return;
+    const delta = event.clientY - dragStartY;
+    if (!dragging && delta > 6) dragging = true;
+    if (dragging) dragOffset = Math.max(0, delta);
+  }
+
+  function onSheetPointerUp(event: PointerEvent) {
+    if (dragPointerId !== event.pointerId) return;
+    (event.currentTarget as HTMLElement).releasePointerCapture?.(event.pointerId);
+    const delta = dragOffset;
+    const elapsed = Math.max(1, performance.now() - dragStartAt);
+    const velocity = delta / elapsed;
+    dragPointerId = null;
+    if (dragging && (delta > 72 || (delta > 28 && velocity > 0.4))) {
+      close();
+    } else {
+      dragging = false;
+      dragOffset = 0;
+    }
+  }
+
+  function onSheetPointerCancel(event: PointerEvent) {
+    if (dragPointerId !== event.pointerId) return;
+    (event.currentTarget as HTMLElement).releasePointerCapture?.(event.pointerId);
+    dragPointerId = null;
+    dragging = false;
+    dragOffset = 0;
+  }
+
+  const dark = $derived(["dark", "warm-dark"].includes(engine.preferences.palette));
 </script>
 
-{#if panel === "目录" || panel === "笔记"}
+{#if isFullscreen}
   <Popup class="reader-fullscreen" containerEl=".reading-view" {opened} {animate} tabletFullscreen
     backdrop={false} onPopupOpened={() => catalog?.locate()} onPopupClosed={dismiss}>
     <div class="fullscreen" role="dialog" aria-modal="true" aria-label={panel}>
@@ -93,16 +195,30 @@
     </div>
   </Popup>
 {:else}
-  <Sheet class="reader-sheet" containerEl=".reading-view" {opened} {animate} style="height:auto"
-    backdrop swipeToClose swipeHandler=".reader-handle" closeByBackdropClick onSheetClosed={dismiss}>
-    <div class="drawer" role="dialog" aria-modal="true" aria-label={panel}>
-      <header class="reader-handle">
-        <h2>{panel === "更多" ? "阅读统计" : panel}</h2>
-        <button aria-label="关闭" onclick={close}><Icon name="clear" /></button>
-      </header>
-      {#if error}<p role="alert">{error}</p>{/if}
-      <div class="body">
+  <div class="dock-root" class:closing>
+    <button type="button" class="dismiss-zone" aria-label="关闭面板" tabindex="-1" onclick={close}></button>
+    <div
+      bind:this={sheetEl}
+      class="dock-sheet"
+      class:opened
+      class:dragging
+      inert={closing}
+      style:transform={dragging ? `translateY(${dragOffset}px)` : undefined}
+      role="dialog"
+      tabindex="-1"
+      aria-modal="true"
+      aria-label={panel}
+      onpointerdown={onSheetPointerDown}
+      onpointermove={onSheetPointerMove}
+      onpointerup={onSheetPointerUp}
+      onpointercancel={onSheetPointerCancel}
+    >
+      {#if error}<p class="sheet-error" role="alert">{error}</p>{/if}
+      <div class="dock-body scrollable">
         {#if panel === "更多"}
+          <header class="stats-head">
+            <h2>阅读统计</h2>
+          </header>
           <dl>
             <dt>本书阅读</dt><dd>{Math.floor(engine.stats.bookMs / 60000)} 分钟</dd>
             <dt>今日阅读</dt><dd>{Math.floor(engine.stats.todayMs / 60000)} 分钟</dd>
@@ -111,61 +227,76 @@
           </dl>
         {:else if panel === "进度"}
           <div class="progress">
-            <strong>{engine.chapterLabel}</strong>
-            <div>{engine.progressPosition}</div>
-            <label for="read-progress">全书进度 <b>{percent === null ? "—" : percent + "%"}</b></label>
-            <input id="read-progress" type="range" min="0" max="100" value={percent ?? 0}
+            <div class="progress-meta">
+              <strong>{engine.chapterLabel}</strong>
+              <span>{percent === null ? "—" : percent + "%"}</span>
+            </div>
+            <CapsuleSlider
+              value={percent ?? 0}
+              min={0}
+              max={100}
+              step={1}
+              label="全书进度"
+              valuetext={percent === null ? "未知" : percent + "%"}
+              thumbText={percent === null ? "—" : String(percent)}
               disabled={busy || percent === null}
-              oninput={event => preview = event.currentTarget.valueAsNumber}
-              onpointercancel={() => preview = null}
-              onchange={event => {
-                const value = event.currentTarget.valueAsNumber;
-                void jump(() => engine.goToProgressPercent(value));
-              }} />
+              onPreview={next => (preview = next)}
+              onCommit={next => jump(() => engine.goToProgressPercent(next))}
+            />
             <nav>
               <button disabled={busy || engine.sectionIndex === 0} onclick={() => jump(() => engine.goToAdjacentSection(-1))}>上一节</button>
               <button disabled={busy || !engine.canGoBack} onclick={() => jump(() => engine.visitHistory(-1))}>返回原位</button>
               <button disabled={busy || engine.sectionIndex + 1 >= engine.sectionCount} onclick={() => jump(() => engine.goToAdjacentSection(1))}>下一节</button>
             </nav>
           </div>
+        {:else if panel === "主题"}
+          <ThemePanel {engine} />
         {:else}
-          <Typography {engine} />
+          <Typography bind:this={typography} {engine} />
         {/if}
       </div>
+
+      {#if hasFooter}
+        <nav class="dock-tabs" aria-label="阅读工具">
+          <button type="button" aria-label="目录" onclick={() => handleSwitch("目录")}><Icon name="contents" /></button>
+          <button type="button" aria-label="笔记" onclick={() => handleSwitch("笔记")}><Icon name="notes" /></button>
+          <button type="button" aria-label="进度" aria-pressed={panel === "进度"} onclick={() => handleSwitch("进度")}><Icon name="progress" /></button>
+          <button type="button" aria-label="主题" aria-pressed={panel === "主题"} onclick={() => handleSwitch("主题")}><Icon name={dark ? "sun" : "moon"} /></button>
+          <button type="button" aria-label="排版" aria-pressed={panel === "排版"} onclick={() => handleSwitch("排版")}><Icon name="type" /></button>
+        </nav>
+      {/if}
     </div>
-  </Sheet>
+  </div>
 {/if}
 
 <style>
-  .fullscreen, .drawer {
+  .fullscreen {
     display: flex;
     flex-direction: column;
+    height: 100%;
     color: var(--ink);
     background: var(--surface);
     box-sizing: border-box;
+    padding-top: var(--safe-area-top, var(--top));
     padding-inline: var(--safe-area-left, 0px) var(--safe-area-right, 0px);
   }
-  .fullscreen { height: 100%; padding-top: var(--safe-area-top, var(--top)); }
-  .drawer { max-height: min(80dvh, 640px); }
-  header, label, nav { display: flex; align-items: center; justify-content: space-between; }
-  header { flex: none; padding: 4px 8px; gap: 8px; }
-  .fullscreen header { justify-content: start; }
-  .reader-handle { position: relative; padding: 12px 8px 0 20px; }
-  .reader-handle::before {
-    content: "";
-    position: absolute;
-    top: 8px;
-    left: calc(50% - 16px);
-    width: 32px;
-    height: 4px;
-    background: var(--rule);
-    border-radius: 2px;
+  .fullscreen header {
+    flex: none;
+    display: flex;
+    align-items: center;
+    justify-content: start;
+    padding: 4px 8px;
+    gap: 8px;
   }
-  h2 { font-size: 19px; font-weight: 500; margin: 0; }
-  header button { display: grid; place-items: center; min-width: 48px; min-height: 48px; color: inherit; }
+  .fullscreen header button {
+    display: grid;
+    place-items: center;
+    min-width: 48px;
+    min-height: 48px;
+    color: inherit;
+  }
+  h2 { font-size: 18px; font-weight: 500; margin: 0; }
   .body { overflow-y: auto; overscroll-behavior: contain; padding-bottom: calc(10px + var(--bottom)); }
-  dl { display: grid; grid-template-columns: 1fr auto; gap: 16px; margin: 12px 20px; }
-  dd { text-align: right; font-variant-numeric: tabular-nums; }
   .notes .entry { border-bottom: 1px solid var(--rule); }
   .entry {
     display: block;
@@ -177,13 +308,134 @@
   }
   .entry small, .entry strong, .entry span { display: block; margin-block: 4px; }
   .entry small { color: var(--accent); }
-  .entry .quote { border-inline-start: 2px solid var(--rule); padding-inline-start: 10px; font-size: 14px; opacity: .78; }
+  .entry .quote { border-inline-start: 2px solid var(--rule); padding-inline-start: 10px; font-size: 14px; opacity: 0.78; }
   .entry strong { font-weight: 500; white-space: pre-wrap; }
   p { margin: 16px 20px; }
-  .progress { padding: 18px 20px 0; font-variant-numeric: tabular-nums; }
-  strong { display: block; overflow-wrap: anywhere; margin-bottom: 6px; }
-  .progress div { font-size: 14px; }
-  label { margin-top: 24px; }
-  input { width: 100%; height: 44px; margin: 0; accent-color: var(--accent); }
-  nav button { min-width: 64px; }
+
+  .dock-root {
+    position: absolute;
+    inset: 0;
+    z-index: 6;
+    pointer-events: none;
+  }
+  .dismiss-zone {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    min-height: 0;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    pointer-events: auto;
+    cursor: default;
+  }
+  .dock-root.closing .dismiss-zone,
+  .dock-root.closing .dock-sheet { pointer-events: none; }
+  .dock-root .dismiss-zone:active { background: transparent; }
+  .dock-sheet {
+    position: absolute;
+    inset-inline: var(--safe-area-left, 0px) var(--safe-area-right, 0px);
+    bottom: 0;
+    display: flex;
+    flex-direction: column;
+    max-height: min(74dvh, 560px);
+    border-radius: 20px 20px 0 0;
+    background: var(--panel-surface);
+    color: var(--ink);
+    box-shadow: var(--panel-shadow);
+    pointer-events: auto;
+    transform: translateY(100%);
+    transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1);
+    will-change: transform;
+    touch-action: none;
+  }
+  .dock-sheet.opened { transform: translateY(0); }
+  .dock-sheet.dragging { transition: none; }
+  .dock-body {
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    touch-action: none;
+  }
+  .sheet-error {
+    margin: 12px 18px 0;
+    font-size: 13px;
+    color: #b43c2c;
+  }
+  .stats-head {
+    padding: 18px 20px 4px;
+  }
+  dl {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: 14px;
+    margin: 12px 20px calc(20px + var(--bottom));
+  }
+  dd { text-align: right; font-variant-numeric: tabular-nums; margin: 0; }
+  .progress {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    padding: 18px 18px 12px;
+    font-variant-numeric: tabular-nums;
+  }
+  .progress-meta {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 12px;
+  }
+  .progress-meta strong {
+    font-size: 14px;
+    font-weight: 500;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+  .progress-meta span {
+    flex: none;
+    font-size: 13px;
+    color: color-mix(in srgb, var(--ink) 64%, transparent);
+  }
+  .progress nav {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .progress nav button {
+    min-width: 68px;
+    min-height: 40px;
+    padding-inline: 10px;
+    border-radius: 999px;
+    font-size: 13.5px;
+    color: var(--accent);
+  }
+  .progress nav button:disabled { color: color-mix(in srgb, var(--ink) 35%, transparent); opacity: 1; }
+  .dock-tabs {
+    flex: none;
+    display: flex;
+    align-items: center;
+    justify-content: space-evenly;
+    height: 48px;
+    padding-inline: 8px;
+    padding-bottom: var(--safe-area-bottom, var(--bottom));
+    border-top: 1px solid var(--rule);
+  }
+  .dock-tabs button {
+    flex: 1;
+    max-width: 96px;
+    display: grid;
+    place-items: center;
+    min-width: 48px;
+    min-height: 48px;
+    border-radius: 24px;
+    color: color-mix(in srgb, var(--ink) 78%, transparent);
+    transition: color 150ms ease, transform 120ms ease;
+  }
+  .dock-tabs button[aria-pressed="true"] { color: var(--accent); }
+  .dock-tabs button:active { transform: scale(0.92); }
+  @media (prefers-reduced-motion: reduce) {
+    .dock-sheet, .dock-tabs button { transition: none; }
+    .dock-tabs button:active { transform: none; }
+  }
 </style>
