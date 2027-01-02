@@ -17,6 +17,7 @@ Atha 的交互动效以阅读专注为前提：提供克制的空间方向感与
   - `SPRING_INDICATOR`：`{ stiffness: 0.24, damping: 0.8 }`（标签/分段滑块指示器）。
   - `SPRING_GESTURE`：`{ stiffness: 0.28, damping: 0.72 }`（左滑回复、底部抽屉拖拽回弹）。
   - `DURATION`：标准毫秒常量（`fast: 120`、`crossfade: 140`、`base: 160`、`floating: 170`、`medium: 180`、`item: 200`、`disclosure: 210`、`panel: 240`、`swiper: 280`、`exitFast: 100`、`exitMenu: 110`、`exitBase: 130`、`exitPanel: 180`）。
+  - `BOOK_OPENING`：开书过渡分阶段时长（`zoom: 420`、`turn: 640`、`hold: 180`、`enter: 420`）。
   - `motion.*`：预设工厂，自动处理减少动态效果。
   - `rubberBand(distance, maxOffset = 68, resistance = 88)`：非线性橡皮筋阻力曲线。
   - `bindSheetBackdropDismiss(containerSelector, onDismiss)`：在宿主容器上绑定 `.sheet-backdrop` 点击委托并在卸载时清理，避免 Framework7 Sheet 反复开关导致遮罩监听泄漏。

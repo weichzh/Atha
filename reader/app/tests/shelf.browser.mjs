@@ -285,9 +285,27 @@ test("沉浸阅读、目录跳转、进度回跳和排版恢复", async t => {
   };
   await page.getByRole("button", { name: /潮汐与纸页/ }).first().tap();
   await page.locator(".opening.ready").waitFor();
+  const stageBox = await page.locator(".opening .stage").boundingBox();
+  assert.ok(stageBox && stageBox.width >= 320 * 0.75, `expected large zoomed book, got ${stageBox?.width}`);
+  await page.locator('.opening.ready[data-phase="opening"]').waitFor();
+  const framedReader = await page.locator(".reading-view").evaluate(el => {
+    const cs = getComputedStyle(el);
+    return { opacity: cs.opacity, transform: cs.transform, clipPath: cs.clipPath };
+  });
+  assert.equal(framedReader.opacity, "1");
+  assert.notEqual(framedReader.transform, "none");
+  assert.notEqual(framedReader.clipPath, "none");
   assert.equal(await page.locator("html[data-reader-ready]").count(), 1);
   assert.equal(await page.locator(".preloader:visible").count(), 0);
   await page.locator(".folio").waitFor();
+  await page.locator(".opening").waitFor({ state: "hidden" });
+  const settledReader = await page.locator(".reading-view").evaluate(el => {
+    const cs = getComputedStyle(el);
+    return { opacity: cs.opacity, transform: cs.transform, clipPath: cs.clipPath };
+  });
+  assert.equal(settledReader.opacity, "1");
+  assert.equal(settledReader.transform, "none");
+  assert.equal(settledReader.clipPath, "none");
   assert.match(await page.locator(".folio time").innerText(), /^\d{2}:\d{2}$/);
   assert.equal(await button("目录").count(), 0);
   await showReaderTools(page);

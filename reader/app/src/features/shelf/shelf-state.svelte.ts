@@ -9,6 +9,7 @@ import { readShelfReading } from "../../shelf-reading.ts";
 import { readShelfSession, writeShelfSession } from "../../shelf-session.ts";
 import { ShelfSelection } from "./shelf-selection.svelte.ts";
 import { importLocalBooks, loadShelf, prepareReader } from "./shelf-actions.ts";
+import type { BookOpeningOrigin } from "../reader/book-opening.ts";
 
 export type EnterReader = (book: LibraryBook, manifest: string) => void;
 
@@ -17,6 +18,7 @@ export class ShelfState {
   private alive = true;
   private books = $state.raw<LibraryBook[]>([]);
   openingBook = $state.raw<LibraryBook | null>(null);
+  openingOrigin = $state.raw<BookOpeningOrigin | null>(null);
   private opening = $state.raw<AbortController | null>(null);
   private entries = $state.raw<ReturnType<typeof indexShelf>>([]);
   loading = $state(true);
@@ -172,10 +174,11 @@ export class ShelfState {
     }
   }
 
-  async open(book: LibraryBook) {
+  async open(book: LibraryBook, origin: BookOpeningOrigin | null = null) {
     if (this.busy || this.sorting || this.selection.active) return;
     const request = new AbortController();
     this.openingBook = book;
+    this.openingOrigin = origin;
     this.opening = request;
     this.notice = "";
     writeShelfSession({

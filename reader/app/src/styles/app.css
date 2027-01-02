@@ -152,7 +152,7 @@
 }
 .library .navbar-bg::after, .library .subnavbar::after { display: none; }
 .library .subnavbar-inner { padding-inline: var(--f7-subnavbar-inner-padding-left) var(--f7-subnavbar-inner-padding-right); }
-#app .reading-popup { transition: none; }
+#app .reading-popup { transition: none; background: transparent; }
 #app, #app button, #app .navbar, #app .sheet-modal {
   -webkit-user-select: none;
   user-select: none;

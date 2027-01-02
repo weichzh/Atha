@@ -1,13 +1,14 @@
 <script lang="ts">
   import { fade, scale } from "svelte/transition";
   import { haptic, motion } from "../../shared/motion.ts";
+  import { captureBookCoverOrigin, type BookOpeningOrigin } from "../reader/book-opening.ts";
   import type { ShelfSelection } from "./shelf-selection.svelte.ts";
   import { itemId, type ShelfItem } from "../../shelf-arrangement.ts";
   import GroupCover from "./GroupCover.svelte";
   import BookCover from "../../shared/components/BookCover.svelte";
   import Icon from "../../shared/components/Icon.svelte";
-  let { item, current, selection, open, pinned }: {
-    item: ShelfItem; current: boolean; selection: ShelfSelection; open: () => void; pinned: boolean;
+  let { item, current, selection, open, pinned, lifted = false }: {
+    item: ShelfItem; current: boolean; selection: ShelfSelection; open: (origin?: BookOpeningOrigin | null) => void; pinned: boolean; lifted?: boolean;
   } = $props();
   const id = $derived(itemId(item));
   const checked = $derived(selection.ids.has(id));
@@ -40,16 +41,16 @@
       return;
     }
     if (selection.active) selection.toggle(id);
-    else open();
+    else open(captureBookCoverOrigin(event.currentTarget as Element));
   }
 </script>
 
-<button aria-current={current && !selection.active ? "true" : undefined}
+<button class="no-ripple" aria-current={current && !selection.active ? "true" : undefined}
   aria-pressed={selection.active ? checked : undefined} onclick={activate}
   onpointerdown={start} onpointermove={move}
   onpointerup={() => clearTimeout(timer)} onpointercancel={() => clearTimeout(timer)}
   onpointerleave={() => clearTimeout(timer)}>
-  <span class="art">
+  <span class="art" class:lifted>
     {#if "book" in item}
       <BookCover book={item.book} />
     {:else}
@@ -75,10 +76,11 @@
 </button>
 
 <style>
-  button { position: relative; overflow: hidden; width: 100%; min-width: 0; text-align: left; font: inherit; background: none; padding: 0; border: 0; color: inherit; transition: opacity var(--motion-fast) var(--motion-ease-std); }
+  button { position: relative; overflow: hidden; width: 100%; min-width: 0; text-align: left; font: inherit; background: none; padding: 0; border: 0; color: inherit; -webkit-tap-highlight-color: transparent; transition: opacity var(--motion-fast) var(--motion-ease-std); }
   button:active { opacity: .82; }
   .art :global(img) { -webkit-user-drag: none; }
   .art { position: relative; display: block; transition: transform var(--motion-fast) var(--motion-ease-out); }
+  .art.lifted { opacity: 0; transition: none; }
   button:active .art { transform: scale(var(--motion-press-card)); }
   .group { align-items: center; }
   .group :global(svg) { width: 14px; height: 14px; }
