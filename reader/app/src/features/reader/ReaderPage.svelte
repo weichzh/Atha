@@ -1,6 +1,7 @@
 <script lang="ts">
   import BookOpening from "./BookOpening.svelte";
   import { onMount } from "svelte";
+  import ConversationPanel, { type ConversationTarget } from "./ConversationPanel.svelte";
   import ReaderPanel from "./ReaderPanel.svelte";
   import Icon from "../../shared/components/Icon.svelte";
   import SelectionMenu from "./SelectionMenu.svelte";
@@ -8,6 +9,7 @@
   import { registerBackHandler } from "../../lib/data/back-stack.ts";
   import { setNativeSelectionSuppressed, syncSystemBarsMode, watchReaderBattery } from "../../lib/data/system-bars.ts";
   import { openFailureMessage } from "../../library.ts";
+  import type { RootIndexEntry } from "../../messages.ts";
 
   let { id, title, manifest, leave, onLoad }: {
     id: string; title: string; manifest: string; leave: () => void; onLoad?: (ok: boolean) => void;
@@ -20,10 +22,32 @@
   let controls = $state(false);
   let panel = $state<"目录" | "进度" | "主题" | "排版" | "笔记" | "更多" | null>(null);
   let activePanel: ReaderPanel | undefined = $state();
+  let storedHighlight = $state<{ root: RootIndexEntry; rect: DOMRect } | null>(null);
+  let conversation = $state<ConversationTarget | null>(null);
+  let activeConversation: ConversationPanel | undefined = $state();
   let exiting = false;
 
   function toggleControls() {
     controls = !controls;
+  }
+
+  function dismissStoredHighlight() {
+    storedHighlight = null;
+    if (!conversation) engine.setActiveRootHighlight(null);
+  }
+
+  function closeConversation() {
+    conversation = null;
+    if (!storedHighlight) engine.setActiveRootHighlight(null);
+  }
+
+  async function jumpFromConversation(locator: string, rootId: string) {
+    conversation = null;
+    panel = null;
+    storedHighlight = null;
+    const ok = await engine.jumpToLocator(locator);
+    if (ok) engine.setActiveRootHighlight(rootId);
+    else engine.showToast("无法跳回原文位置");
   }
 
   function createEngine() {
@@ -32,7 +56,16 @@
       bookTitle: title,
       callbacks: {
         onToggleChrome: toggleControls,
-        onHighlightTap: toggleControls,
+        onHighlightTap: (root, rect) => {
+          controls = false;
+          engine.setActiveRootHighlight(root.id);
+          if (root.note) {
+            storedHighlight = null;
+            conversation = { kind: "conversation", conversationId: root.conversationId };
+          } else {
+            storedHighlight = { root, rect };
+          }
+        },
         onOpenLightbox: () => controls = true,
       },
     });
@@ -42,7 +75,13 @@
   const clock = new Intl.DateTimeFormat("zh-CN", { hour: "2-digit", minute: "2-digit", hour12: false });
   let time = $state(clock.format(new Date()));
   const error = $derived(failed || !!engine.error);
-  const menu = $derived(controls && !panel && !engine.selection);
+  const menu = $derived(controls && !panel && !conversation && !engine.selection && !storedHighlight);
+
+  $effect(() => {
+    if (engine.selection && !engine.selection.existingRootId) {
+      storedHighlight = null;
+    }
+  });
 
   async function bookmark() {
     const result = await engine.toggleBookmark();
@@ -77,7 +116,9 @@
     }
     updateClock();
     const unregister = registerBackHandler(() => {
-      if (panel) activePanel?.close();
+      if (conversation) activeConversation?.handleBack();
+      else if (panel) activePanel?.close();
+      else if (storedHighlight) dismissStoredHighlight();
       else if (engine.selection) engine.clearSelection();
       else close();
       return true;
@@ -101,7 +142,7 @@
 <svelte:document onvisibilitychange={visibility} />
 <svelte:window onpagehide={() => engine.flushOnExit()} />
 <main class="reading-view" class:dark data-palette={engine.preferences.palette}>
-  <div class="reader-frame" inert={!!panel} bind:this={frame}>
+  <div class="reader-frame" inert={!!panel || !!conversation} bind:this={frame}>
     <div class="reader" bind:this={reader}>
       <div class="reader-page" bind:this={page}>
         <div class="reader-content-host" bind:this={host}></div>
@@ -133,10 +174,54 @@
         <time>{time}</time>
         <span aria-label="本章页码">{engine.page + 1} / {engine.pages}</span>
       </div>
+      {#if conversation}
+        <ConversationPanel
+          bind:this={activeConversation}
+          {engine}
+          target={conversation}
+          canJumpToSource={!!panel}
+          onClose={closeConversation}
+          onJumpToSource={jumpFromConversation}
+          onSwitchConversation={(conversationId, highlightMessageId) => {
+            conversation = { kind: "conversation", conversationId, highlightMessageId };
+          }}
+          onMutated={() => activePanel?.refreshNotes()}
+        />
+      {/if}
       {#if engine.selection && !engine.selection.existingRootId}
-        <SelectionMenu {engine} rect={engine.selection.rect} />
+        <SelectionMenu
+          {engine}
+          rect={engine.selection.rect}
+          onCompose={draft => {
+            storedHighlight = null;
+            conversation = { kind: "new", draft };
+          }}
+        />
+      {:else if storedHighlight && !conversation && !panel}
+        <SelectionMenu
+          {engine}
+          rect={storedHighlight.rect}
+          stored={storedHighlight}
+          onOpenConversation={(conversationId, autoFocus) => {
+            storedHighlight = null;
+            conversation = { kind: "conversation", conversationId, autoFocus };
+          }}
+          onDismissStored={dismissStoredHighlight}
+        />
       {:else if panel}
-        <ReaderPanel bind:this={activePanel} {engine} {panel} dismiss={() => panel = null} switchPanel={next => panel = next} />
+        <ReaderPanel
+          bind:this={activePanel}
+          {engine}
+          {panel}
+          dismiss={() => panel = null}
+          switchPanel={next => panel = next}
+          onOpenConversation={(conversationId, highlightMessageId) => {
+            conversation = { kind: "conversation", conversationId, highlightMessageId };
+          }}
+          onResumeDraft={draft => {
+            conversation = { kind: "new", draft };
+          }}
+        />
       {:else if menu}
         <header class="reader-tools">
           <button aria-label="返回书架" onclick={close}><Icon name="back" /></button>

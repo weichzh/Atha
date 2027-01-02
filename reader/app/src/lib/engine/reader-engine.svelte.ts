@@ -49,7 +49,7 @@ export interface ReaderEngineCallbacks {
   wantsFacingPages?: () => boolean;
   beginVerticalSwipe?: () => ((phase: "move" | "end" | "cancel", deltaY: number) => void) | undefined;
   onToggleChrome: () => void;
-  onHighlightTap?: () => void;
+  onHighlightTap?: (root: RootIndexEntry, rect: DOMRect) => void;
   onOpenLightbox: (target: HTMLElement) => void;
 }
 
@@ -665,20 +665,24 @@ export class ReaderEngine {
     }
   }
 
-  private showStoredHighlightAt(x: number, y: number, onTap?: () => void): boolean {
+  private showStoredHighlightAt(x: number, y: number, onTap?: (root: RootIndexEntry, rect: DOMRect) => void): boolean {
     for (const { rootId, range } of this.activeSectionRanges) {
       const rect = markedTextRectAt(range, x, y);
       if (!rect) continue;
       const root = this.sectionAnnotations?.root(rootId);
       if (!root) continue;
       if (onTap) {
-        onTap();
+        onTap(root, rect);
         return true;
       }
       this.selection = { text: root.selectedText, rect, range, existingRootId: root.id };
       return true;
     }
     return false;
+  }
+
+  getRootById(rootId: string): RootIndexEntry | undefined {
+    return this.annotations?.root(rootId) ?? this.sectionAnnotations?.root(rootId);
   }
 
   dismissStoredHighlightOutside(x: number, y: number) {
@@ -725,6 +729,12 @@ export class ReaderEngine {
     this.selectionRevision += 1;
     this.selection = null;
     this.content?.clearSelection();
+  }
+
+  async copyText(text: string): Promise<boolean> {
+    if (this.disposed || !text.trim()) return false;
+    await copyAppText(text);
+    return true;
   }
 
   async copySelection(): Promise<boolean> {
@@ -990,6 +1000,33 @@ export class ReaderEngine {
     } catch {
       return null;
     }
+  }
+
+  async createConversationFromDraft(
+    draft: { anchor: SourceAnchorInput; snapshot: SourceSnapshotInput },
+    text: string,
+    richText: RichTextInput | null,
+  ): Promise<{ conversationId: string; messageId: string; refresh: "refreshed" | "refresh-failed" }> {
+    if (!draft.anchor.selectedText.trim()) throw new Error("invalid-selection");
+    const result = await this.messageStore.add(
+      draft.anchor,
+      text.trim(),
+      null,
+      draft.snapshot,
+      richText && docHasRichFormatting(richText.document) ? richText : null,
+      false,
+    );
+    if (!result.ok || !("id" in result) || !result.id || !("conversationId" in result) || !result.conversationId) {
+      throw new Error("annotation-write");
+    }
+    let refresh: "refreshed" | "refresh-failed" = "refreshed";
+    try {
+      await this.refreshMessages();
+    } catch {
+      refresh = "refresh-failed";
+    }
+    this.clearSelection();
+    return { conversationId: result.conversationId, messageId: result.id, refresh };
   }
 
   async createHighlightFromSelection(

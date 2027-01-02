@@ -3,20 +3,22 @@
   import { Popup } from "framework7-svelte";
   import CapsuleSlider from "./CapsuleSlider.svelte";
   import ReaderCatalog from "./ReaderCatalog.svelte";
+  import ReaderNotesPanel from "./ReaderNotesPanel.svelte";
   import ThemePanel from "./ThemePanel.svelte";
   import Typography from "./Typography.svelte";
   import Icon from "../../shared/components/Icon.svelte";
+  import type { SelectionDraft } from "../../lib/data/note-drafts.ts";
   import type { ReaderEngine } from "../../lib/engine/reader-engine.svelte.ts";
-  import { getMessageClient } from "../../lib/data/message-adapter.ts";
-  import type { RootMessageView } from "../../messages.ts";
 
   type PanelKind = "目录" | "进度" | "主题" | "排版" | "笔记" | "更多";
 
-  let { engine, panel, dismiss, switchPanel }: {
+  let { engine, panel, dismiss, switchPanel, onOpenConversation, onResumeDraft }: {
     engine: ReaderEngine;
     panel: PanelKind;
     dismiss: () => void;
     switchPanel: (next: PanelKind) => void;
+    onOpenConversation?: (conversationId: string, highlightMessageId?: string | null) => void;
+    onResumeDraft?: (draft: SelectionDraft) => void;
   } = $props();
 
   let opened = $state(false);
@@ -24,6 +26,7 @@
   let closeTimer: ReturnType<typeof setTimeout> | null = null;
   let sheetEl: HTMLDivElement | undefined = $state();
   let catalog: ReaderCatalog | undefined = $state();
+  let notesPanel: ReaderNotesPanel | undefined = $state();
   let typography: Typography | undefined = $state();
   let dragOffset = $state(0);
   let dragging = $state(false);
@@ -52,6 +55,7 @@
 
   export function close() {
     if (panel === "排版" && typography?.back()) return;
+    if (panel === "笔记" && notesPanel?.back()) return;
     if (isFullscreen) {
       opened = false;
       return;
@@ -70,21 +74,8 @@
   let error = $state("");
   const percent = $derived(preview ?? engine.percent);
 
-  let notes = $state.raw<RootMessageView[]>([]);
-  let more = $state(true);
-
-  async function loadNotes() {
-    busy = true;
-    error = "";
-    try {
-      const items = await getMessageClient().roots(engine.getEditionId(), null, notes.length);
-      notes = [...notes, ...items];
-      more = items.length === 100;
-    } catch {
-      error = "无法读取笔记，请重试";
-    } finally {
-      busy = false;
-    }
+  export function refreshNotes() {
+    void notesPanel?.reload();
   }
 
   $effect(() => {
@@ -98,7 +89,6 @@
   });
 
   onMount(() => {
-    if (panel === "笔记") void loadNotes();
     void tick().then(() => {
       if (isFullscreen) opened = true;
       else requestAnimationFrame(() => (opened = true));
@@ -171,26 +161,24 @@
   <Popup class="reader-fullscreen" containerEl=".reading-view" {opened} {animate} tabletFullscreen
     backdrop={false} onPopupOpened={() => catalog?.locate()} onPopupClosed={dismiss}>
     <div class="fullscreen" role="dialog" aria-modal="true" aria-label={panel}>
-      <header>
-        <button aria-label="返回阅读" onclick={close}><Icon name="back" /></button>
-        <h2>{panel}</h2>
-      </header>
-      {#if error}<p role="alert">{error}</p>{/if}
       {#if panel === "目录"}
+        <header>
+          <button aria-label="返回阅读" onclick={close}><Icon name="back" /></button>
+          <h2>{panel}</h2>
+        </header>
+        {#if error}<p role="alert">{error}</p>{/if}
         <ReaderCatalog bind:this={catalog} {engine} {busy} {jump} />
       {:else}
-        <div class="body notes">
-          {#each notes as note (note.messageId)}
-            <button class="entry" disabled={busy} onclick={() => jump(() => engine.jumpToLocator(note.source.canonicalLocator))}>
-              <small>{engine.getSectionLabel(note.source.section)}</small>
-              <span class:quote={!!note.text}>{note.source.selectedText}</span>
-              {#if note.text}<strong>{note.text}</strong>{/if}
-            </button>
-          {:else}
-            {#if !busy && !error}<p>本书暂无笔记和标注</p>{/if}
-          {/each}
-          {#if more}<button class="entry" disabled={busy} onclick={loadNotes}>{busy ? "正在读取…" : error ? "重试" : "加载更多"}</button>{/if}
-        </div>
+        {#if error}<p role="alert">{error}</p>{/if}
+        <ReaderNotesPanel
+          bind:this={notesPanel}
+          {engine}
+          {busy}
+          onClose={close}
+          onOpenConversation={(conversationId, highlightMessageId) => onOpenConversation?.(conversationId, highlightMessageId)}
+          onResumeDraft={draft => onResumeDraft?.(draft)}
+          onJump={jump}
+        />
       {/if}
     </div>
   </Popup>
@@ -295,21 +283,8 @@
     min-height: 48px;
     color: inherit;
   }
+  .fullscreen header h2 { flex: 1; }
   h2 { font-size: 18px; font-weight: 500; margin: 0; }
-  .body { overflow-y: auto; overscroll-behavior: contain; padding-bottom: calc(10px + var(--bottom)); }
-  .notes .entry { border-bottom: 1px solid var(--rule); }
-  .entry {
-    display: block;
-    width: 100%;
-    text-align: start;
-    padding: 12px 20px;
-    color: inherit;
-    overflow-wrap: anywhere;
-  }
-  .entry small, .entry strong, .entry span { display: block; margin-block: 4px; }
-  .entry small { color: var(--accent); }
-  .entry .quote { border-inline-start: 2px solid var(--rule); padding-inline-start: 10px; font-size: 14px; opacity: 0.78; }
-  .entry strong { font-weight: 500; white-space: pre-wrap; }
   p { margin: 16px 20px; }
 
   .dock-root {
