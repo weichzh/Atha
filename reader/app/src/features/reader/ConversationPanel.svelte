@@ -57,9 +57,12 @@
   let body = $state("");
   let composing = $state(false);
   let editTarget = $state.raw<Pick<MessageView, "id" | "revisionId"> | null>(null);
+  let editPreview = $state("");
   let replyTarget = $state.raw<DraftContext["reply"]>(null);
   let activeDraftKey = $state("");
   let latestStoredDraft: StoredDraft | null = null;
+  let flashedId = $state<string | null>(null);
+  let flashTimer: ReturnType<typeof setTimeout> | null = null;
 
   let quoteExpanded = $state(false);
   let snapshotLoading = $state(false);
@@ -121,6 +124,13 @@
   );
   const quoteLocator = $derived(root?.source?.canonicalLocator ?? "");
   const messageMap = $derived(new Map(conversation?.messages.map(m => [m.id, m] as const) ?? []));
+  const replyContextTitle = $derived.by(() => {
+    if (!replyTarget) return "";
+    const parent = messageMap.get(replyTarget.id);
+    if (!parent || parent.deleted) return "回复消息";
+    if (root && parent.id === root.id) return `回复 原笔记 · ${formatNoteTime(parent.createdAt)}`;
+    return `回复 · ${formatNoteTime(parent.createdAt)}`;
+  });
   const composerPlaceholder = $derived(
     editTarget
       ? "修改内容…"
@@ -330,8 +340,14 @@
     error = "";
     refreshWarning = "";
     editTarget = null;
+    editPreview = "";
     replyTarget = null;
     body = "";
+    flashedId = null;
+    if (flashTimer !== null) {
+      clearTimeout(flashTimer);
+      flashTimer = null;
+    }
 
     if (next.kind === "new") {
       activeMode = "new";
@@ -385,6 +401,7 @@
       revisionRequest++;
       clearSnapshots();
       clearLongPress();
+      if (flashTimer !== null) clearTimeout(flashTimer);
       vv?.removeEventListener("resize", updateViewport);
       vv?.removeEventListener("scroll", updateViewport);
     };
@@ -430,6 +447,7 @@
     menuState = null;
     if (editTarget) {
       editTarget = null;
+      editPreview = "";
       body = "";
       hydrateDraft(nextDraftKey("conversation", null, null, root.id), false);
     }
@@ -449,6 +467,7 @@
     menuState = null;
     replyTarget = null;
     editTarget = { id: message.id, revisionId: message.revisionId };
+    editPreview = (message.text || message.source?.selectedText || "").replace(/\s+/g, " ").trim().slice(0, 64);
     const key = nextDraftKey("conversation", null, editTarget, root.id);
     activeDraftKey = key;
     latestStoredDraft = null;
@@ -472,6 +491,7 @@
 
   function cancelEdit() {
     editTarget = null;
+    editPreview = "";
     body = "";
     if (root) hydrateDraft(nextDraftKey("conversation", null, null, root.id), true);
     void tick().then(autoResize);
@@ -588,7 +608,7 @@
   }
 
   function isInnerInteractive(target: EventTarget | null): boolean {
-    return target instanceof Element && !!target.closest("a, .reply-quote, .ref-chip");
+    return target instanceof Element && !!target.closest("a, .reply-quote, .ref-quote");
   }
 
   function openMessageMenuAt(message: MessageView, anchorRect: DOMRect, clickX?: number, clickY?: number) {
@@ -775,6 +795,7 @@
           body = "";
           latestStoredDraft = null;
           editTarget = null;
+          editPreview = "";
           replyTarget = null;
           if (root) {
             const baseKey = nextDraftKey("conversation", null, null, root.id);
@@ -800,11 +821,32 @@
     }
   }
 
-  function parentPreview(replyToId: string | null): string | null {
-    if (!replyToId || !root || replyToId === root.id) return null;
+  function parentInfo(replyToId: string | null): { id: string; label: string; preview: string; deleted: boolean } | null {
+    if (!replyToId || !root) return null;
     const parent = messageMap.get(replyToId);
-    if (!parent || parent.deleted) return "原消息已删除";
-    return (parent.text || parent.source?.selectedText || "").replace(/\s+/g, " ").slice(0, 48);
+    if (!parent || parent.deleted) {
+      return { id: replyToId, label: "原消息", preview: "原消息已删除", deleted: true };
+    }
+    if (parent.id === root.id && parent.kind === "source-only") return null;
+    return {
+      id: parent.id,
+      label: parent.id === root.id
+        ? `原笔记 · ${formatNoteTime(parent.createdAt)}`
+        : `回复 · ${formatNoteTime(parent.createdAt)}`,
+      preview: (parent.text || "").replace(/\s+/g, " ").trim(),
+      deleted: false,
+    };
+  }
+
+  function jumpToParent(messageId: string) {
+    const el = threadEl?.querySelector<HTMLElement>(`[data-message-id="${CSS.escape(messageId)}"]`);
+    el?.scrollIntoView({ behavior: "smooth", block: "center" });
+    flashedId = messageId;
+    if (flashTimer !== null) clearTimeout(flashTimer);
+    flashTimer = setTimeout(() => {
+      if (flashedId === messageId) flashedId = null;
+      flashTimer = null;
+    }, 1400);
   }
 </script>
 
@@ -930,13 +972,14 @@
       {:else}
         <ol class="thread">
           {#each textMessages as message (message.id)}
-            {@const parentText = parentPreview(message.replyToMessageId)}
+            {@const replyParent = parentInfo(message.replyToMessageId)}
             {@const replyCount = replyCounts.get(message.id) ?? 0}
             {@const isSwiping = swipeState?.id === message.id}
             {@const offset = isSwiping ? swipeState!.offset : 0}
             <li
               class="msg"
               class:highlighted={message.id === highlightId}
+              class:flashed={message.id === flashedId}
               data-message-id={message.id}
             >
               <span
@@ -963,18 +1006,19 @@
                 oncontextmenu={e => onBubbleContextMenu(e, message)}
                 onkeydown={e => onBubbleKeydown(e, message)}
               >
-                {#if parentText}
+                {#if replyParent}
                   <button
                     type="button"
                     class="reply-quote"
+                    class:deleted={replyParent.deleted}
                     onclick={e => {
                       e.stopPropagation();
-                      if (!message.replyToMessageId) return;
-                      const el = threadEl?.querySelector<HTMLElement>(`[data-message-id="${CSS.escape(message.replyToMessageId)}"]`);
-                      el?.scrollIntoView({ block: "center" });
-                      highlightId = message.replyToMessageId;
+                      if (!replyParent.deleted) jumpToParent(replyParent.id);
                     }}
-                  >{parentText}</button>
+                  >
+                    <span class="reply-quote-head">{replyParent.label}</span>
+                    <span class="reply-quote-body">{replyParent.preview}</span>
+                  </button>
                 {/if}
 
                 <div class="message-body">{@html renderSafeMessageHtml(message.contentJson, message.text)}</div>
@@ -984,13 +1028,17 @@
                     {#each message.referencePreviews as ref (ref.id)}
                       <button
                         type="button"
-                        class="ref-chip"
+                        class="ref-quote"
+                        class:deleted={ref.deleted}
                         disabled={ref.deleted || !onSwitchConversation}
                         onclick={e => {
                           e.stopPropagation();
                           void openReference(ref.id);
                         }}
-                      >{ref.deleted ? "已删除的引用" : `引用：${ref.text.slice(0, 32)}`}</button>
+                      >
+                        <span class="ref-quote-head">引用笔记</span>
+                        <span class="ref-quote-body">{ref.deleted ? "已删除的引用" : ref.text}</span>
+                      </button>
                     {/each}
                   </div>
                 {/if}
@@ -1014,7 +1062,10 @@
       {#if editTarget}
         <div class="context-bar">
           <span class="context-icon"><Icon name="edit" /></span>
-          <span class="context-text">正在编辑</span>
+          <span class="context-copy">
+            <span class="context-title">编辑消息</span>
+            {#if editPreview}<span class="context-preview">{editPreview}</span>{/if}
+          </span>
           <button type="button" class="context-cancel" aria-label="取消编辑" onclick={cancelEdit}>
             <Icon name="clear" />
           </button>
@@ -1022,7 +1073,10 @@
       {:else if replyTarget}
         <div class="context-bar">
           <span class="context-icon"><Icon name="reply" /></span>
-          <span class="context-text">回复：{replyTarget.preview}</span>
+          <span class="context-copy">
+            <span class="context-title">{replyContextTitle}</span>
+            <span class="context-preview">{replyTarget.preview}</span>
+          </span>
           <button type="button" class="context-cancel" aria-label="取消回复" onclick={cancelReply}>
             <Icon name="clear" />
           </button>
@@ -1324,9 +1378,11 @@
   }
   .msg-bubble {
     position: relative;
+    width: fit-content;
+    min-width: 120px;
     max-width: min(92%, 520px);
-    padding: 10px 12px 8px;
-    border-radius: 16px;
+    padding: 9px 12px 7px;
+    border-radius: 16px 16px 16px 6px;
     background: var(--panel-surface);
     color: var(--ink);
     box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08), inset 0 0 0 1px color-mix(in srgb, var(--ink) 6%, transparent);
@@ -1341,25 +1397,91 @@
   .msg.highlighted .msg-bubble {
     box-shadow: 0 1px 4px rgba(0, 0, 0, 0.12), inset 0 0 0 2px var(--accent);
   }
+  .msg.flashed .msg-bubble {
+    animation: bubbleFlash 1400ms ease-out;
+  }
+  @keyframes bubbleFlash {
+    0% { background: color-mix(in srgb, var(--accent) 24%, var(--panel-surface)); }
+    20% { background: color-mix(in srgb, var(--accent) 24%, var(--panel-surface)); }
+    100% { background: var(--panel-surface); }
+  }
   .msg-bubble:active {
     background: color-mix(in srgb, var(--ink) 4%, var(--panel-surface));
   }
-  .reply-quote {
-    display: block;
+  .reply-quote,
+  .ref-quote {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
     width: 100%;
     text-align: start;
-    min-height: 26px;
-    margin-bottom: 6px;
-    padding: 4px 8px;
-    border-inline-start: 2.5px solid var(--accent);
-    border-radius: 0 6px 6px 0;
-    background: color-mix(in srgb, var(--accent) 8%, transparent);
+    min-height: 0;
+    padding: 5px 10px 6px 12px;
+    border-radius: 8px;
+    overflow: hidden;
+    background: color-mix(in srgb, var(--accent) 11%, transparent);
+  }
+  .reply-quote { margin-bottom: 7px; }
+  .reply-quote::before,
+  .ref-quote::before {
+    content: "";
+    position: absolute;
+    inset: 0 auto 0 0;
+    width: 3px;
+    background: var(--accent);
+  }
+  :global(.reading-view.dark) .reply-quote {
+    background: color-mix(in srgb, var(--accent) 17%, transparent);
+  }
+  .reply-quote.deleted,
+  .ref-quote.deleted {
+    background: color-mix(in srgb, var(--ink) 6%, transparent);
+  }
+  .reply-quote.deleted::before,
+  .ref-quote.deleted::before {
+    background: color-mix(in srgb, var(--ink) 32%, transparent);
+  }
+  .ref-quote {
+    --ref-accent: #a67c52;
+    background: color-mix(in srgb, var(--ref-accent) 12%, transparent);
+  }
+  .ref-quote::before { background: var(--ref-accent); }
+  :global(.reading-view.dark) .ref-quote {
+    --ref-accent: #d4aa7d;
+    background: color-mix(in srgb, var(--ref-accent) 16%, transparent);
+  }
+  .reply-quote-head,
+  .ref-quote-head {
     font-size: 12.5px;
-    line-height: 1.35;
-    color: color-mix(in srgb, var(--ink) 74%, transparent);
+    font-weight: 600;
+    line-height: 1.25;
+    color: var(--accent);
     overflow: hidden;
     white-space: nowrap;
     text-overflow: ellipsis;
+  }
+  .ref-quote-head { color: var(--ref-accent); }
+  .reply-quote.deleted .reply-quote-head,
+  .ref-quote.deleted .ref-quote-head {
+    color: color-mix(in srgb, var(--ink) 56%, transparent);
+  }
+  .reply-quote-body,
+  .ref-quote-body {
+    font-size: 13px;
+    line-height: 1.35;
+    color: color-mix(in srgb, var(--ink) 86%, transparent);
+    overflow-wrap: anywhere;
+    display: -webkit-box;
+    line-clamp: 2;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+  .reply-quote.deleted .reply-quote-body,
+  .ref-quote.deleted .ref-quote-body {
+    color: color-mix(in srgb, var(--ink) 54%, transparent);
+    font-style: italic;
   }
   .message-body {
     font-size: 15px;
@@ -1382,22 +1504,9 @@
   .message-body :global(a) { color: var(--accent); text-decoration: underline; }
   .refs {
     display: flex;
-    flex-wrap: wrap;
+    flex-direction: column;
     gap: 6px;
     margin-top: 8px;
-  }
-  .ref-chip {
-    min-height: 28px;
-    padding: 2px 10px;
-    border-radius: 999px;
-    background: color-mix(in srgb, var(--accent) 10%, transparent);
-    color: var(--accent);
-    font-size: 12px;
-    text-align: start;
-    max-width: 100%;
-    overflow: hidden;
-    white-space: nowrap;
-    text-overflow: ellipsis;
   }
   .msg-meta {
     display: flex;
@@ -1435,17 +1544,32 @@
   .context-bar {
     display: flex;
     align-items: center;
-    gap: 6px;
-    padding: 6px 8px 4px 12px;
+    gap: 10px;
+    padding: 7px 8px 6px 14px;
     border-bottom: 1px solid color-mix(in srgb, var(--ink) 7%, transparent);
-    font-size: 12.5px;
-    color: var(--accent);
   }
-  .context-icon { display: grid; place-items: center; flex: none; }
-  .context-icon :global(svg) { width: 15px; height: 15px; }
-  .context-text {
+  .context-icon { display: grid; place-items: center; flex: none; color: var(--accent); }
+  .context-icon :global(svg) { width: 20px; height: 20px; }
+  .context-copy {
     flex: 1;
     min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+  }
+  .context-title {
+    font-size: 13px;
+    font-weight: 600;
+    line-height: 1.25;
+    color: var(--accent);
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+  .context-preview {
+    font-size: 13px;
+    line-height: 1.3;
+    color: color-mix(in srgb, var(--ink) 74%, transparent);
     overflow: hidden;
     white-space: nowrap;
     text-overflow: ellipsis;
@@ -1619,5 +1743,6 @@
   }
   @media (prefers-reduced-motion: reduce) {
     .msg-bubble, .pin-chevron, .swipe-reply-badge { transition: none; }
+    .msg.flashed .msg-bubble { animation: none; }
   }
 </style>

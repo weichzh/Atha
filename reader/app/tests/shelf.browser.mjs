@@ -510,10 +510,17 @@ test("划线标注、草稿恢复、对话回复修订、快照、回收站恢�
     await page.mouse.move(rb.x + rb.width - 16 - dx, swipeY);
   }
   await page.mouse.up();
-  await convDialog.locator(".context-bar").waitFor();
+  await convDialog.locator(".context-bar .context-title").filter({ hasText: "回复 原笔记" }).waitFor();
+  await convDialog.locator(".context-bar .context-preview").filter({ hasText: "加粗" }).waitFor();
   await input.fill("隔天补充的一条回复");
   await convDialog.getByRole("button", { name: "发送" }).tap();
-  await convDialog.locator(".msg").filter({ hasText: "隔天补充的一条回复" }).waitFor();
+  const replyItem = convDialog.locator(".msg").filter({ hasText: "隔天补充的一条回复" });
+  await replyItem.waitFor();
+  await replyItem.locator(".reply-quote-head").filter({ hasText: "原笔记" }).waitFor();
+  await replyItem.locator(".reply-quote-body").filter({ hasText: "加粗" }).waitFor();
+  await replyItem.locator(".reply-quote").tap();
+  assert.equal(await msgMenu.count(), 0);
+  await convDialog.locator(".msg.flashed").first().waitFor();
   await rootBubble.getByLabel("1 条回复").waitFor();
 
   // Edit via bubble tap floating menu
@@ -545,7 +552,7 @@ test("划线标注、草稿恢复、对话回复修订、快照、回收站恢�
 
   // 4. Delete reply via bubble menu, then delete conversation via header ⋮ + bottom confirm sheet
   const replyBubble = convDialog.locator(".msg-bubble").filter({ hasText: "隔天补充的一条回复" });
-  await replyBubble.tap();
+  await replyBubble.locator(".message-body").tap();
   await msgMenu.waitFor();
   await msgMenu.getByRole("menuitem", { name: "删除" }).tap();
   await replyBubble.waitFor({ state: "hidden" });
