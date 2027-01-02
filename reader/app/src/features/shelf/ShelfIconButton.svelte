@@ -22,10 +22,15 @@
     background: transparent;
     color: inherit;
     -webkit-tap-highlight-color: transparent;
-    transition: background-color 140ms;
+    transition: background-color var(--motion-fast) var(--motion-ease-std), transform var(--motion-fast) var(--motion-ease-out);
   }
   button:active, button:global(.active-state) {
     background-color: rgb(24 62 50 / 12%);
-    transition-duration: 0ms;
+    transform: scale(var(--motion-press-icon));
+    transition-duration: 0ms, var(--motion-fast);
+  }
+  @media (prefers-reduced-motion: reduce) {
+    button { transition: background-color var(--motion-fast) var(--motion-ease-std); }
+    button:active, button:global(.active-state) { transform: none; transition-duration: 0ms; }
   }
 </style>

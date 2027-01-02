@@ -193,7 +193,7 @@
 
 <style>
   .capsule {
-    --ease: cubic-bezier(0.22, 1, 0.36, 1);
+    --ease: var(--motion-ease-out);
     width: 100%;
     min-width: 0;
   }
@@ -221,7 +221,7 @@
     border-radius: 999px 0 0 999px;
     background: var(--control-fill);
     pointer-events: none;
-    transition: width 180ms var(--ease);
+    transition: width var(--motion-base) var(--ease);
   }
   .detents {
     position: absolute;
@@ -251,7 +251,7 @@
     min-width: 36px;
     color: color-mix(in srgb, var(--ink) 62%, transparent);
     pointer-events: none;
-    transition: opacity 150ms var(--ease), color 150ms var(--ease);
+    transition: opacity var(--motion-base) var(--ease), color var(--motion-base) var(--ease);
   }
   .edge.start { left: 2px; }
   .edge.end { right: 2px; }
@@ -265,10 +265,12 @@
     cursor: pointer;
     border: 0;
     padding: 0;
+    transition: background var(--motion-fast) var(--motion-ease-std), color var(--motion-fast) var(--motion-ease-std), transform var(--motion-fast) var(--ease);
   }
   .edge-btn:active {
     background: color-mix(in srgb, var(--ink) 8%, transparent);
     color: var(--ink);
+    transform: scale(var(--motion-press-icon));
   }
   .edge-btn:disabled { opacity: 0.3; cursor: default; }
   .glyph-sm { font-size: 13px; font-weight: 500; line-height: 1; }
@@ -293,7 +295,7 @@
     letter-spacing: -0.01em;
     pointer-events: none;
     transform: scale(1);
-    transition: left 180ms var(--ease), transform 160ms var(--ease), box-shadow 160ms var(--ease);
+    transition: left var(--motion-base) var(--ease), transform var(--motion-base) var(--ease), box-shadow var(--motion-base) var(--ease);
   }
   .thumb span { line-height: 1; white-space: nowrap; }
   .dragging .fill,
@@ -305,7 +307,7 @@
     box-shadow: 0 4px 12px rgba(0, 0, 0, 0.18), 0 0 1px rgba(0, 0, 0, 0.1);
   }
   @media (prefers-reduced-motion: reduce) {
-    .fill, .thumb, .edge { transition: none; }
-    .dragging .thumb { transform: none; }
+    .fill, .thumb, .edge, .edge-btn { transition: none; }
+    .dragging .thumb, .edge-btn:active { transform: none; }
   }
 </style>

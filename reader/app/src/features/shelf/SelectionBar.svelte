@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { fly } from "svelte/transition";
+  import { motion } from "../../shared/motion.ts";
   import { libraryAvailable } from "../../library.ts";
   import Icon from "../../shared/components/Icon.svelte";
   import type { ShelfState } from "./shelf-state.svelte.ts";
@@ -8,7 +10,7 @@
   const disabled = $derived(selection.saving || !selection.ids.size);
 </script>
 
-<div class="actions-bar" role="group" aria-label="书籍操作">
+<div class="actions-bar" role="group" aria-label="书籍操作" in:fly={motion.barIn()} out:fly={motion.barOut()}>
   {#if shelf.manual}
     <button {disabled} onclick={() => shelf.togglePin()}>
       <Icon name="pin" />{shelf.allPinned ? "取消置顶" : "置顶"}
@@ -50,8 +52,13 @@
     align-items: center; justify-content: center; gap: 6px; min-height: 66px;
     border: 0; border-radius: 12px; padding: 0; font: inherit; font-size: 13px;
     color: white; background: transparent;
+    transition: background var(--motion-fast) var(--motion-ease-std), transform var(--motion-fast) var(--motion-ease-out);
   }
   .remove { color: #ffbcae; }
   button:disabled { opacity: .45; }
-  button:active:enabled { background: #ffffff20; }
+  button:active:enabled { background: #ffffff20; transform: scale(var(--motion-press-icon)); }
+  @media (prefers-reduced-motion: reduce) {
+    button { transition: background var(--motion-fast) var(--motion-ease-std); }
+    button:active:enabled { transform: none; }
+  }
 </style>

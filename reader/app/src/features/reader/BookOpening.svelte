@@ -1,5 +1,7 @@
 <script lang="ts">
   import { onMount } from "svelte";
+  import { fade } from "svelte/transition";
+  import { motion } from "../../shared/motion.ts";
   import type { LibraryBook } from "../../library.ts";
   import BookCover from "../../shared/components/BookCover.svelte";
 
@@ -25,7 +27,7 @@
         </div>
       </div>
     </div>
-    {#if delayed && !ready}<button onclick={cancel}>取消</button>{/if}
+    {#if delayed && !ready}<button transition:fade={motion.crossfade()} onclick={cancel}>取消</button>{/if}
   </div>
 {/if}
 
@@ -61,7 +63,17 @@
   .ready .volume { animation: unfold 470ms cubic-bezier(.3,0,.2,1) both; }
   .ready .lid { animation: turn 420ms cubic-bezier(.3,0,.2,1) both; }
   .ready .leaf { animation: turn 380ms 85ms ease-in-out both; }
-  button { position: absolute; bottom: 12%; min-height: 48px; padding: 0 24px; color: var(--accent); font-size: 16px; }
+  button {
+    position: absolute;
+    bottom: 12%;
+    min-height: 48px;
+    padding: 0 24px;
+    border-radius: 24px;
+    color: var(--accent);
+    font-size: 16px;
+    transition: transform var(--motion-fast) var(--motion-ease-out);
+  }
+  button:active { transform: scale(var(--motion-press-control)); }
   @keyframes lift { from { transform: translateY(0); } to { transform: translateY(-6px); } }
   @keyframes turn { from { transform: rotateY(0deg); } to { transform: rotateY(-179deg); } }
   @keyframes unfold { to { transform: translateX(50%) scale(1.1); } }
@@ -69,5 +81,7 @@
   @media (prefers-reduced-motion: reduce) {
     .volume, .ready .volume, .ready .lid, .ready .leaf { animation: none; }
     .ready { animation-duration: 1ms; }
+    button { transition: none; }
+    button:active { transform: none; }
   }
 </style>

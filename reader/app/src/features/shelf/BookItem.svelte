@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { fade, scale } from "svelte/transition";
+  import { haptic, motion } from "../../shared/motion.ts";
   import type { ShelfSelection } from "./shelf-selection.svelte.ts";
   import { itemId, type ShelfItem } from "../../shelf-arrangement.ts";
   import GroupCover from "./GroupCover.svelte";
@@ -23,7 +25,7 @@
     timer = setTimeout(() => {
       if (!node.isConnected || !node.contains(document.elementFromPoint(startX, startY))) return;
       pressed = true;
-      window.AthaSystemBars?.postMessage("haptic:longPress");
+      haptic();
       selection.toggle(id);
     }, 500);
   }
@@ -53,11 +55,11 @@
     {:else}
       <GroupCover group={item} />
     {/if}
-    {#if pinned}<span class="pin" aria-label="已置顶"><Icon name="pin" /></span>{/if}
+    {#if pinned}<span class="pin" aria-label="已置顶" in:scale={motion.badgeIn()} out:fade={motion.floatingOut()}><Icon name="pin" /></span>{/if}
     {#if selection.active}
-      <span class="choice" class:checked>{#if checked}<Icon name="check" />{/if}</span>
+      <span class="choice" class:checked in:scale={motion.badgeIn()} out:fade={motion.floatingOut()}>{#if checked}<Icon name="check" />{/if}</span>
     {:else if current}
-      <span class="mark"><Icon name="bars" /></span>
+      <span class="mark" in:scale={motion.badgeIn()} out:fade={motion.floatingOut()}><Icon name="bars" /></span>
     {/if}
   </span>
   {#if "book" in item}
@@ -73,10 +75,11 @@
 </button>
 
 <style>
-  button { position: relative; overflow: hidden; width: 100%; min-width: 0; text-align: left; font: inherit; background: none; padding: 0; border: 0; color: inherit; }
-  button:active { opacity: .72; }
+  button { position: relative; overflow: hidden; width: 100%; min-width: 0; text-align: left; font: inherit; background: none; padding: 0; border: 0; color: inherit; transition: opacity var(--motion-fast) var(--motion-ease-std); }
+  button:active { opacity: .82; }
   .art :global(img) { -webkit-user-drag: none; }
-  .art { position: relative; display: block; }
+  .art { position: relative; display: block; transition: transform var(--motion-fast) var(--motion-ease-out); }
+  button:active .art { transform: scale(var(--motion-press-card)); }
   .group { align-items: center; }
   .group :global(svg) { width: 14px; height: 14px; }
   .pin { position: absolute; right: 4px; top: 4px; background: #192824ed; color: white; padding: 4px; display: grid; border-radius: 50%; }
@@ -85,8 +88,9 @@
     position: absolute; bottom: 6px; right: 6px; display: grid; place-items: center;
     width: 24px; height: 24px; box-sizing: border-box; border: 2px solid white;
     border-radius: 50%; color: white; background: #0004; box-shadow: 0 1px 4px #0005;
+    transition: background var(--motion-fast) var(--motion-ease-std), transform var(--motion-fast) var(--motion-ease-out);
   }
-  .choice.checked { background: var(--accent); }
+  .choice.checked { background: var(--accent); transform: scale(1.06); }
   .choice :global(svg) { width: 18px; height: 18px; stroke-width: 3; }
   .mark { position: absolute; right: 5px; bottom: 5px; display: grid; border-radius: 50%; background: #192824e8; color: white; }
   b, .author { display: block; white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
@@ -94,4 +98,8 @@
   small { display: flex; align-items: baseline; gap: 4px; font-size: 12px; opacity: .72; }
   .author { min-width: 0; flex: 1; }
   .percent { flex: none; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  @media (prefers-reduced-motion: reduce) {
+    button, .art, .choice { transition: none; }
+    button:active .art, .choice.checked { transform: none; }
+  }
 </style>

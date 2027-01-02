@@ -1,6 +1,15 @@
 <script lang="ts">
   import { onMount, tick } from "svelte";
+  import { Spring } from "svelte/motion";
+  import { fade } from "svelte/transition";
   import { Popup } from "framework7-svelte";
+  import {
+    DURATION,
+    SPRING_GESTURE,
+    motion,
+    prefersReducedMotion,
+    rubberBand,
+  } from "../../shared/motion.ts";
   import CapsuleSlider from "./CapsuleSlider.svelte";
   import ReaderCatalog from "./ReaderCatalog.svelte";
   import ReaderNotesPanel from "./ReaderNotesPanel.svelte";
@@ -28,13 +37,13 @@
   let catalog: ReaderCatalog | undefined = $state();
   let notesPanel: ReaderNotesPanel | undefined = $state();
   let typography: Typography | undefined = $state();
-  let dragOffset = $state(0);
+  const dragSpring = new Spring(0, SPRING_GESTURE);
   let dragging = $state(false);
+  let snapping = $state(false);
   let dragPointerId: number | null = null;
   let dragStartY = 0;
   let dragStartAt = 0;
-  const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
-  const animate = !reducedMotion;
+  let lastRawDelta = 0;
 
   const isFullscreen = $derived(panel === "目录" || panel === "笔记");
   const hasFooter = $derived(panel === "进度" || panel === "主题" || panel === "排版");
@@ -63,10 +72,12 @@
     if (closing) return;
     closing = true;
     opened = false;
-    dragOffset = 0;
     dragging = false;
-    if (reducedMotion) dismiss();
-    else closeTimer = setTimeout(() => { closeTimer = null; dismiss(); }, 220);
+    snapping = false;
+    lastRawDelta = 0;
+    void dragSpring.set(0, { instant: true });
+    if (prefersReducedMotion()) dismiss();
+    else closeTimer = setTimeout(() => { closeTimer = null; dismiss(); }, DURATION.panel);
   }
 
   let preview = $state<number | null>(null);
@@ -120,29 +131,43 @@
     dragPointerId = event.pointerId;
     dragStartY = event.clientY;
     dragStartAt = performance.now();
+    lastRawDelta = 0;
     dragging = false;
+    snapping = false;
+    void dragSpring.set(0, { instant: true });
     (event.currentTarget as HTMLElement).setPointerCapture?.(event.pointerId);
   }
 
   function onSheetPointerMove(event: PointerEvent) {
     if (dragPointerId !== event.pointerId) return;
     const delta = event.clientY - dragStartY;
-    if (!dragging && delta > 6) dragging = true;
-    if (dragging) dragOffset = Math.max(0, delta);
+    if (!dragging && Math.abs(delta) > 6) dragging = true;
+    if (dragging) {
+      lastRawDelta = delta;
+      const offset = delta >= 0 ? delta : rubberBand(delta, 10, 80);
+      void dragSpring.set(offset, { instant: true });
+    }
   }
 
   function onSheetPointerUp(event: PointerEvent) {
     if (dragPointerId !== event.pointerId) return;
     (event.currentTarget as HTMLElement).releasePointerCapture?.(event.pointerId);
-    const delta = dragOffset;
+    const delta = lastRawDelta;
     const elapsed = Math.max(1, performance.now() - dragStartAt);
     const velocity = delta / elapsed;
     dragPointerId = null;
     if (dragging && (delta > 72 || (delta > 28 && velocity > 0.4))) {
       close();
+    } else if (dragging) {
+      dragging = false;
+      snapping = true;
+      void dragSpring.set(0, { instant: prefersReducedMotion() }).then(() => {
+        if (!dragging) snapping = false;
+      });
     } else {
       dragging = false;
-      dragOffset = 0;
+      snapping = false;
+      void dragSpring.set(0, { instant: true });
     }
   }
 
@@ -151,14 +176,17 @@
     (event.currentTarget as HTMLElement).releasePointerCapture?.(event.pointerId);
     dragPointerId = null;
     dragging = false;
-    dragOffset = 0;
+    snapping = true;
+    void dragSpring.set(0, { instant: prefersReducedMotion() }).then(() => {
+      if (!dragging) snapping = false;
+    });
   }
 
   const dark = $derived(["dark", "warm-dark"].includes(engine.preferences.palette));
 </script>
 
 {#if isFullscreen}
-  <Popup class="reader-fullscreen" containerEl=".reading-view" {opened} {animate} tabletFullscreen
+  <Popup class="reader-fullscreen" containerEl=".reading-view" {opened} animate={!prefersReducedMotion()} tabletFullscreen
     backdrop={false} onPopupOpened={() => catalog?.locate()} onPopupClosed={dismiss}>
     <div class="fullscreen" role="dialog" aria-modal="true" aria-label={panel}>
       {#if panel === "目录"}
@@ -190,8 +218,9 @@
       class="dock-sheet"
       class:opened
       class:dragging
+      class:snapping
       inert={closing}
-      style:transform={dragging ? `translateY(${dragOffset}px)` : undefined}
+      style:transform={dragging || snapping ? `translateY(${dragSpring.current}px)` : undefined}
       role="dialog"
       tabindex="-1"
       aria-modal="true"
@@ -203,45 +232,49 @@
     >
       {#if error}<p class="sheet-error" role="alert">{error}</p>{/if}
       <div class="dock-body scrollable">
-        {#if panel === "更多"}
-          <header class="stats-head">
-            <h2>阅读统计</h2>
-          </header>
-          <dl>
-            <dt>本书阅读</dt><dd>{Math.floor(engine.stats.bookMs / 60000)} 分钟</dd>
-            <dt>今日阅读</dt><dd>{Math.floor(engine.stats.todayMs / 60000)} 分钟</dd>
-            <dt>本周阅读</dt><dd>{Math.floor(engine.stats.weekMs / 60000)} 分钟</dd>
-            <dt>连续阅读</dt><dd>{engine.stats.streakDays} 天</dd>
-          </dl>
-        {:else if panel === "进度"}
-          <div class="progress">
-            <div class="progress-meta">
-              <strong>{engine.chapterLabel}</strong>
-              <span>{percent === null ? "—" : percent + "%"}</span>
-            </div>
-            <CapsuleSlider
-              value={percent ?? 0}
-              min={0}
-              max={100}
-              step={1}
-              label="全书进度"
-              valuetext={percent === null ? "未知" : percent + "%"}
-              thumbText={percent === null ? "—" : String(percent)}
-              disabled={busy || percent === null}
-              onPreview={next => (preview = next)}
-              onCommit={next => jump(() => engine.goToProgressPercent(next))}
-            />
-            <nav>
-              <button disabled={busy || engine.sectionIndex === 0} onclick={() => jump(() => engine.goToAdjacentSection(-1))}>上一节</button>
-              <button disabled={busy || !engine.canGoBack} onclick={() => jump(() => engine.visitHistory(-1))}>返回原位</button>
-              <button disabled={busy || engine.sectionIndex + 1 >= engine.sectionCount} onclick={() => jump(() => engine.goToAdjacentSection(1))}>下一节</button>
-            </nav>
+        {#key panel}
+          <div class="dock-content" in:fade={motion.crossfade()}>
+            {#if panel === "更多"}
+              <header class="stats-head">
+                <h2>阅读统计</h2>
+              </header>
+              <dl>
+                <dt>本书阅读</dt><dd>{Math.floor(engine.stats.bookMs / 60000)} 分钟</dd>
+                <dt>今日阅读</dt><dd>{Math.floor(engine.stats.todayMs / 60000)} 分钟</dd>
+                <dt>本周阅读</dt><dd>{Math.floor(engine.stats.weekMs / 60000)} 分钟</dd>
+                <dt>连续阅读</dt><dd>{engine.stats.streakDays} 天</dd>
+              </dl>
+            {:else if panel === "进度"}
+              <div class="progress">
+                <div class="progress-meta">
+                  <strong>{engine.chapterLabel}</strong>
+                  <span>{percent === null ? "—" : percent + "%"}</span>
+                </div>
+                <CapsuleSlider
+                  value={percent ?? 0}
+                  min={0}
+                  max={100}
+                  step={1}
+                  label="全书进度"
+                  valuetext={percent === null ? "未知" : percent + "%"}
+                  thumbText={percent === null ? "—" : String(percent)}
+                  disabled={busy || percent === null}
+                  onPreview={next => (preview = next)}
+                  onCommit={next => jump(() => engine.goToProgressPercent(next))}
+                />
+                <nav>
+                  <button disabled={busy || engine.sectionIndex === 0} onclick={() => jump(() => engine.goToAdjacentSection(-1))}>上一节</button>
+                  <button disabled={busy || !engine.canGoBack} onclick={() => jump(() => engine.visitHistory(-1))}>返回原位</button>
+                  <button disabled={busy || engine.sectionIndex + 1 >= engine.sectionCount} onclick={() => jump(() => engine.goToAdjacentSection(1))}>下一节</button>
+                </nav>
+              </div>
+            {:else if panel === "主题"}
+              <ThemePanel {engine} />
+            {:else}
+              <Typography bind:this={typography} {engine} />
+            {/if}
           </div>
-        {:else if panel === "主题"}
-          <ThemePanel {engine} />
-        {:else}
-          <Typography bind:this={typography} {engine} />
-        {/if}
+        {/key}
       </div>
 
       {#if hasFooter}
@@ -281,8 +314,11 @@
     place-items: center;
     min-width: 48px;
     min-height: 48px;
+    border-radius: 24px;
     color: inherit;
+    transition: transform var(--motion-fast) var(--motion-ease-out);
   }
+  .fullscreen header button:active { transform: scale(var(--motion-press-icon)); }
   .fullscreen header h2 { flex: 1; }
   h2 { font-size: 18px; font-weight: 500; margin: 0; }
   p { margin: 16px 20px; }
@@ -321,12 +357,13 @@
     box-shadow: var(--panel-shadow);
     pointer-events: auto;
     transform: translateY(100%);
-    transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1);
+    transition: transform var(--motion-panel) var(--motion-ease-out);
     will-change: transform;
     touch-action: none;
   }
   .dock-sheet.opened { transform: translateY(0); }
-  .dock-sheet.dragging { transition: none; }
+  .dock-sheet.dragging,
+  .dock-sheet.snapping { transition: none; }
   .dock-body {
     overflow-y: auto;
     overscroll-behavior: contain;
@@ -384,7 +421,9 @@
     border-radius: 999px;
     font-size: 13.5px;
     color: var(--accent);
+    transition: background var(--motion-fast) var(--motion-ease-std), transform var(--motion-fast) var(--motion-ease-out);
   }
+  .progress nav button:active:enabled { transform: scale(var(--motion-press-control)); }
   .progress nav button:disabled { color: color-mix(in srgb, var(--ink) 35%, transparent); opacity: 1; }
   .dock-tabs {
     flex: none;
@@ -405,12 +444,12 @@
     min-height: 48px;
     border-radius: 24px;
     color: color-mix(in srgb, var(--ink) 78%, transparent);
-    transition: color 150ms ease, transform 120ms ease;
+    transition: color var(--motion-base) var(--motion-ease-std), transform var(--motion-fast) var(--motion-ease-out);
   }
   .dock-tabs button[aria-pressed="true"] { color: var(--accent); }
-  .dock-tabs button:active { transform: scale(0.92); }
+  .dock-tabs button:active { transform: scale(var(--motion-press-icon)); }
   @media (prefers-reduced-motion: reduce) {
-    .dock-sheet, .dock-tabs button { transition: none; }
-    .dock-tabs button:active { transform: none; }
+    .dock-sheet, .dock-tabs button, .fullscreen header button, .progress nav button { transition: none; }
+    .dock-tabs button:active, .fullscreen header button:active, .progress nav button:active:enabled { transform: none; }
   }
 </style>

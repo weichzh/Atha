@@ -1,9 +1,16 @@
 <script lang="ts">
   import { Popover, Sheet } from "framework7-svelte";
   import { onMount, tick } from "svelte";
-  import { backOut, cubicOut, quintOut } from "svelte/easing";
   import { Spring } from "svelte/motion";
   import { fade, fly, scale, slide } from "svelte/transition";
+  import {
+    SPRING_GESTURE,
+    bindSheetBackdropDismiss,
+    haptic,
+    motion,
+    prefersReducedMotion,
+    rubberBand,
+  } from "../../shared/motion.ts";
   import Icon from "../../shared/components/Icon.svelte";
   import { getMessageClient } from "../../lib/data/message-adapter.ts";
   import { renderSafeMessageHtml } from "../../lib/data/message-doc.ts";
@@ -26,9 +33,6 @@
   export type ConversationTarget =
     | { kind: "new"; draft: SelectionDraft }
     | { kind: "conversation"; conversationId: string; highlightMessageId?: string | null; autoFocus?: boolean };
-
-  const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
-  const haptic = () => window.AthaSystemBars?.postMessage("haptic:longPress");
 
   let {
     engine,
@@ -97,7 +101,7 @@
   } | null>(null);
   let revisionRequest = 0;
 
-  const swipeSpring = new Spring(0, { stiffness: 0.28, damping: 0.72 });
+  const swipeSpring = new Spring(0, SPRING_GESTURE);
   let swipingId = $state<string | null>(null);
   let swipeDragging = $state(false);
   let swipeTriggered = $state(false);
@@ -419,23 +423,19 @@
     viewportTop = vv.offsetTop;
   }
 
-  function onSheetBackdropClick(event: MouseEvent) {
-    if (!(event.target instanceof Element) || !event.target.classList.contains("sheet-backdrop")) return;
-    if (confirmDeleteRoot) {
-      confirmDeleteRoot = false;
-    } else if (revisionOpen) {
-      revisionRequest++;
-      revisionOpen = false;
-    }
-  }
-
   onMount(() => {
     updateViewport();
     const vv = window.visualViewport;
-    const host = document.querySelector(".reading-view");
     vv?.addEventListener("resize", updateViewport);
     vv?.addEventListener("scroll", updateViewport);
-    host?.addEventListener("click", onSheetBackdropClick as EventListener);
+    const unbindBackdrop = bindSheetBackdropDismiss(".reading-view", () => {
+      if (confirmDeleteRoot) {
+        confirmDeleteRoot = false;
+      } else if (revisionOpen) {
+        revisionRequest++;
+        revisionOpen = false;
+      }
+    });
     return () => {
       loadRequest++;
       revisionRequest++;
@@ -444,7 +444,7 @@
       if (flashTimer !== null) clearTimeout(flashTimer);
       vv?.removeEventListener("resize", updateViewport);
       vv?.removeEventListener("scroll", updateViewport);
-      host?.removeEventListener("click", onSheetBackdropClick as EventListener);
+      unbindBackdrop();
     };
   });
 
@@ -718,7 +718,7 @@
     }
     if (g.locked === "horizontal") {
       // Nonlinear rubber-band curve approaching -68px max
-      const elastic = -68 * (1 - Math.exp(-Math.abs(Math.min(0, dx)) / 88));
+      const elastic = rubberBand(Math.min(0, dx));
       void swipeSpring.set(elastic, { instant: true });
       if (elastic <= -42 && !swipeTriggered) {
         swipeTriggered = true;
@@ -740,7 +740,7 @@
       const shouldReply = swipeTriggered;
       swipeDragging = false;
       swipeTriggered = false;
-      void swipeSpring.set(0, { instant: reducedMotion }).then(() => {
+      void swipeSpring.set(0, { instant: prefersReducedMotion() }).then(() => {
         if (!swipeDragging && swipingId === g.id) swipingId = null;
       });
       if (shouldReply) startReply(g.message);
@@ -752,7 +752,7 @@
     swipeGesture = null;
     swipeDragging = false;
     swipeTriggered = false;
-    void swipeSpring.set(0, { instant: reducedMotion });
+    void swipeSpring.set(0, { instant: prefersReducedMotion() });
   }
 
   function onBubbleClick(event: MouseEvent, message: MessageView) {
@@ -915,8 +915,8 @@
   aria-label="笔记对话"
   style:top={viewportHeight !== null ? `${viewportTop}px` : undefined}
   style:height={viewportHeight !== null ? `${viewportHeight}px` : undefined}
-  in:fly={{ x: 36, duration: reducedMotion ? 0 : 240, easing: quintOut }}
-  out:fly={{ x: 36, duration: reducedMotion ? 0 : 180, easing: cubicOut }}
+  in:fly={motion.panelIn()}
+  out:fly={motion.panelOut()}
 >
   <header class="conv-header">
     <button type="button" class="icon-btn" aria-label="返回" onclick={onClose}>
@@ -963,7 +963,7 @@
         <div
           class="snapshot-box"
           aria-label="原文快照"
-          transition:slide={{ duration: reducedMotion ? 0 : 210, easing: quintOut }}
+          transition:slide={motion.disclosure()}
         >
           {#if snapshotLoading}
             <p class="muted" role="status">正在读取原文快照…</p>
@@ -1024,7 +1024,7 @@
               class:flashed={message.id === flashedId}
               class:focused-msg={isFocused}
               data-message-id={message.id}
-              in:fly={{ y: 12, duration: threadSettled && !reducedMotion ? 200 : 0, easing: quintOut }}
+              in:fly={motion.listItemIn(threadSettled)}
             >
               <span
                 class="swipe-reply-badge"
@@ -1105,7 +1105,7 @@
       {#if editTarget}
         <div
           class="context-bar"
-          transition:slide={{ duration: reducedMotion ? 0 : 160, easing: quintOut }}
+          transition:slide={motion.contextBar()}
         >
           <span class="context-icon"><Icon name="edit" /></span>
           <span class="context-copy">
@@ -1119,7 +1119,7 @@
       {:else if replyTarget}
         <div
           class="context-bar"
-          transition:slide={{ duration: reducedMotion ? 0 : 160, easing: quintOut }}
+          transition:slide={motion.contextBar()}
         >
           <span class="context-icon"><Icon name="reply" /></span>
           <span class="context-copy">
@@ -1167,7 +1167,7 @@
       aria-label="关闭消息菜单"
       tabindex="-1"
       onclick={() => menuState = null}
-      transition:fade={{ duration: reducedMotion ? 0 : 160 }}
+      transition:fade={motion.scrim()}
     ></button>
     <div
       class="floating-menu msg-menu"
@@ -1176,8 +1176,8 @@
       style:left={`${menuState.x}px`}
       style:top={`${menuState.y}px`}
       style:transform-origin={`${menuState.originX} ${menuState.originY}`}
-      in:scale={{ start: 0.86, duration: reducedMotion ? 0 : 180, easing: backOut }}
-      out:scale={{ start: 0.92, duration: reducedMotion ? 0 : 110, easing: cubicOut }}
+      in:scale={motion.contextMenuIn()}
+      out:scale={motion.contextMenuOut()}
     >
       <button type="button" role="menuitem" onclick={() => startReply(activeMsg)}>
         <Icon name="reply" />
@@ -1221,7 +1221,7 @@
   backdrop={false}
   closeByBackdropClick={false}
   closeByOutsideClick={false}
-  animate={!reducedMotion}
+  animate={!prefersReducedMotion()}
   onPopoverClose={() => moreOpen = false}
 >
   <div class="atha-popover-menu" role="menu" aria-label="对话菜单">
@@ -1256,7 +1256,7 @@
   swipeToClose
   closeByBackdropClick={false}
   closeByOutsideClick={false}
-  animate={!reducedMotion}
+  animate={!prefersReducedMotion()}
   onSheetOpen={instance => { if (!revisionOpen) instance?.close(false); }}
   onSheetClose={() => { revisionRequest++; revisionOpen = false; }}
   onSheetClosed={() => { if (!revisionOpen) revisionContent = null; }}
@@ -1291,7 +1291,7 @@
   swipeToClose
   closeByBackdropClick={false}
   closeByOutsideClick={false}
-  animate={!reducedMotion}
+  animate={!prefersReducedMotion()}
   onSheetOpen={instance => { if (!confirmDeleteRoot) instance?.close(false); }}
   onSheetClose={() => confirmDeleteRoot = false}
 >
@@ -1342,9 +1342,9 @@
     min-height: 44px;
     border-radius: 22px;
     color: inherit;
-    transition: transform 120ms ease, background 120ms ease;
+    transition: transform var(--motion-fast) var(--motion-ease-out), background var(--motion-fast) var(--motion-ease-std);
   }
-  .icon-btn:active { transform: scale(0.92); }
+  .icon-btn:active { transform: scale(var(--motion-press-icon)); }
   .title-group {
     flex: 1;
     min-width: 0;
@@ -1422,7 +1422,7 @@
     display: grid;
     place-items: center;
     color: color-mix(in srgb, var(--ink) 48%, transparent);
-    transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
+    transition: transform var(--motion-medium) var(--motion-ease-out);
   }
   .pin-chevron.expanded { transform: rotate(180deg); }
   .snapshot-box {
@@ -1491,7 +1491,7 @@
     display: flex;
     align-items: center;
     justify-content: flex-start;
-    transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
+    transition: transform var(--motion-medium) var(--motion-ease-out);
   }
   .msg.focused-msg {
     z-index: 26;
@@ -1508,7 +1508,7 @@
     background: color-mix(in srgb, var(--ink) 12%, transparent);
     color: var(--ink);
     pointer-events: none;
-    transition: background 140ms ease, color 140ms ease;
+    transition: background var(--motion-base) var(--motion-ease-std), color var(--motion-base) var(--motion-ease-std);
   }
   .swipe-reply-badge :global(svg) { width: 18px; height: 18px; }
   .swipe-reply-badge.ready {
@@ -1752,9 +1752,9 @@
     border-radius: 21px;
     background: var(--accent);
     color: var(--surface);
-    transition: transform 120ms ease, background 150ms ease;
+    transition: transform var(--motion-fast) var(--motion-ease-out), background var(--motion-base) var(--motion-ease-std);
   }
-  .send-btn:active { transform: scale(0.92); }
+  .send-btn:active { transform: scale(var(--motion-press-icon)); }
   .send-btn :global(svg) { width: 19px; height: 19px; }
   .send-btn:disabled {
     background: var(--control-fill);
@@ -1860,6 +1860,7 @@
   }
   @media (prefers-reduced-motion: reduce) {
     .msg, .pin-chevron, .swipe-reply-badge, .icon-btn, .send-btn { transition: none; }
+    .icon-btn:active, .send-btn:active, .msg.focused-msg { transform: none; }
     .msg.flashed .msg-bubble { animation: none; }
   }
 </style>
