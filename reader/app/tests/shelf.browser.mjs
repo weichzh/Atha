@@ -9,7 +9,7 @@ async function showReaderTools(page) {
   const body = page.locator(".reader-frame");
   const before = await body.boundingBox();
   const { width, height } = page.viewportSize();
-  await page.touchscreen.tap(width / 2, height / 2);
+  await page.touchscreen.tap(width / 2, Math.round(height * 0.625));
   await page.locator("header.reader-tools").waitFor();
   assert.deepEqual(await body.boundingBox(), before);
   const header = await page.locator("header.reader-tools").boundingBox();
@@ -286,7 +286,7 @@ test("沉浸阅读、目录跳转、进度回跳和排版恢复", async t => {
   assert.match(await page.locator(".folio time").innerText(), /^\d{2}:\d{2}$/);
   assert.equal(await button("目录").count(), 0);
   await showReaderTools(page);
-  await page.touchscreen.tap(160, 320);
+  await page.touchscreen.tap(160, 400);
   await showReaderTools(page);
   const position = page.locator(".folio span");
   const start = await position.innerText();
@@ -358,7 +358,7 @@ test("沉浸阅读、目录跳转、进度回跳和排版恢复", async t => {
   await button("笔记").tap();
   await fullscreen();
   await dialog.locator(".entry span").first().waitFor();
-  await dialog.locator(".entry").first().tap();
+  await dialog.getByRole("button", { name: "跳回原文" }).first().tap();
   await dialog.waitFor({ state: "hidden" });
   assert.match(await page.locator(".running-head span").innerText(), /第二章/);
   await button("目录").tap();
@@ -419,7 +419,160 @@ test("沉浸阅读、目录跳转、进度回跳和排版恢复", async t => {
   await page.locator('.reader[data-reading-mode="paged"]').waitFor();
   await page.touchscreen.tap(160, 140);
   await dialog.waitFor({ state: "detached" });
-  await page.touchscreen.tap(160, 320);
+  await page.touchscreen.tap(160, 400);
   await page.locator(".folio").waitFor();
+  assert.deepEqual(errors, []);
+});
+
+test("划线标注、草稿恢复、对话回复修订、快照、回收站恢复与检索回跳", async t => {
+  const server = await preview({ preview: { host: "127.0.0.1", port: 0 } });
+  t.after(() => server.close());
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage({ viewport: { width: 360, height: 720 }, hasTouch: true, isMobile: true });
+  page.setDefaultTimeout(5000);
+  const errors = [];
+  page.on("pageerror", error => errors.push(error.message));
+  await page.goto(server.resolvedUrls.local[0]);
+
+  const button = name => page.getByRole("button", { name, exact: true });
+  const convDialog = page.getByRole("dialog", { name: "笔记对话" });
+  const notesDialog = page.getByRole("dialog", { name: "笔记" });
+  const selMenu = page.getByRole("group", { name: "正文选区" });
+  const storedMenu = page.getByRole("group", { name: "标注操作" });
+
+  await page.getByRole("button", { name: /潮汐与纸页/ }).first().tap();
+  await page.locator(".folio").waitFor();
+  await page.locator(".opening").waitFor({ state: "hidden" });
+
+  // 1. Drag-select text -> check 320px/360px menu fits -> highlight
+  const selectLine = async (y) => {
+    await page.mouse.move(40, y);
+    await page.mouse.down();
+    await page.mouse.move(240, y, { steps: 12 });
+    await page.mouse.up();
+    await selMenu.waitFor();
+  };
+  await selectLine(394);
+  const menuBox = await selMenu.boundingBox();
+  assert.ok(menuBox && menuBox.x >= 0 && menuBox.x + menuBox.width <= 360);
+  const hlRect = { x: 140, y: 394 };
+  await selMenu.getByRole("button", { name: "划线" }).tap();
+  await selMenu.waitFor({ state: "hidden" });
+  await page.getByText("已高亮原文").waitFor();
+
+  // Reload and confirm highlight persists & tapping pure highlight shows popover
+  await page.reload();
+  await page.locator(".folio").waitFor();
+  await page.locator(".opening").waitFor({ state: "hidden" });
+  await page.waitForTimeout(150);
+  await page.touchscreen.tap(hlRect.x, hlRect.y);
+  await storedMenu.waitFor();
+  await storedMenu.getByRole("button", { name: "写笔记" }).tap();
+  await convDialog.waitFor();
+
+  // 2. Draft persistence across close & reopen on an existing pure highlight -> upgrade to note
+  const input = convDialog.getByRole("textbox", { name: "输入笔记或回复" });
+  await input.fill("未发出的草稿内容");
+  await convDialog.getByRole("button", { name: "返回" }).tap();
+  await convDialog.waitFor({ state: "hidden" });
+  await page.touchscreen.tap(hlRect.x, hlRect.y);
+  await storedMenu.getByRole("button", { name: "写笔记" }).tap();
+  await convDialog.waitFor();
+  assert.equal(await input.inputValue(), "未发出的草稿内容");
+
+  // Send note (upgrades pure highlight root to text note)
+  await input.fill("这是**加粗**的第一条想法");
+  await convDialog.getByRole("button", { name: "发送" }).tap();
+  await convDialog.locator(".message-body strong").filter({ hasText: "加粗" }).waitFor();
+  assert.equal(await input.inputValue(), "");
+
+  // 3. Reply, edit, view revision history, and preview source snapshot
+  await convDialog.getByRole("button", { name: "回复" }).first().tap();
+  await convDialog.locator(".context-bar").waitFor();
+  await input.fill("隔天补充的一条回复");
+  await convDialog.getByRole("button", { name: "发送" }).tap();
+  await convDialog.locator(".msg").filter({ hasText: "隔天补充的一条回复" }).waitFor();
+
+  const rootMsg = convDialog.locator(".msg.root-msg");
+  await rootMsg.getByRole("button", { name: "编辑" }).tap();
+  await input.fill("这是修改后的**加粗**想法");
+  await convDialog.getByRole("button", { name: "保存修改" }).tap();
+  await rootMsg.locator(".message-body").filter({ hasText: "修改后的" }).waitFor();
+
+  await rootMsg.getByRole("button", { name: "修订" }).tap();
+  await rootMsg.locator(".revisions .rev-item").nth(1).waitFor();
+  await rootMsg.getByRole("button", { name: "收起修订" }).tap();
+
+  await convDialog.getByRole("button", { name: "查看原文快照" }).tap();
+  await convDialog.locator(".snapshot-host").first().waitFor();
+  await convDialog.getByRole("button", { name: "收起快照" }).tap();
+
+  // Check 360px no horizontal overflow in conversation
+  assert.equal(await convDialog.evaluate(n => n.scrollWidth <= n.clientWidth), true);
+
+  // 4. Delete reply -> open 笔记 -> 回收站 -> restore reply
+  const replyMsg = convDialog.locator(".msg").filter({ hasText: "隔天补充的一条回复" });
+  await replyMsg.getByRole("button", { name: "删除" }).tap();
+  await replyMsg.waitFor({ state: "hidden" });
+
+  // Delete conversation with inline confirm
+  await convDialog.getByRole("button", { name: "对话操作" }).tap();
+  await convDialog.getByRole("menuitem", { name: "删除对话" }).tap();
+  await convDialog.locator(".confirm-strip").waitFor();
+  await convDialog.getByRole("button", { name: "确认删除" }).tap();
+  await convDialog.waitFor({ state: "hidden" });
+
+  // Open 笔记 panel -> 回收站 -> restore root then reply
+  await showReaderTools(page);
+  await button("笔记").tap();
+  await notesDialog.waitFor();
+  await notesDialog.getByRole("button", { name: "回收站" }).tap();
+  await notesDialog.getByRole("button", { name: "恢复" }).first().waitFor();
+  const rootTrashRow = notesDialog.locator(".note-row").filter({ hasText: "对话" }).first();
+  await rootTrashRow.getByRole("button", { name: "恢复" }).tap();
+  await page.getByText("已恢复对话").waitFor();
+  const replyTrashRow = notesDialog.locator(".note-row").filter({ hasText: "回复" }).first();
+  await replyTrashRow.getByRole("button", { name: "恢复" }).tap();
+  await page.getByText("已恢复回复").waitFor();
+
+  // 5. Search notes -> open matched conversation -> jump back to source
+  await notesDialog.getByRole("button", { name: "全部" }).tap();
+  const search = notesDialog.getByRole("searchbox");
+  await search.fill("隔天补充");
+  await notesDialog.locator(".note-main.entry").filter({ hasText: "隔天补充" }).waitFor();
+  await notesDialog.locator(".note-main.entry").filter({ hasText: "隔天补充" }).tap();
+  await convDialog.waitFor();
+  await convDialog.locator(".msg.highlighted").filter({ hasText: "隔天补充的一条回复" }).waitFor();
+  await convDialog.getByRole("button", { name: "回原文" }).tap();
+  await convDialog.waitFor({ state: "hidden" });
+  await notesDialog.waitFor({ state: "hidden" });
+
+  // 6. New selection -> 笔记 -> close without sending -> unsent draft appears in 笔记 panel
+  await selectLine(310);
+  await selMenu.getByRole("button", { name: "笔记" }).tap();
+  await convDialog.waitFor();
+  await input.fill("稍后再写的新草稿");
+  await convDialog.getByRole("button", { name: "返回" }).tap();
+  await convDialog.waitFor({ state: "hidden" });
+  await button("笔记").tap();
+  await notesDialog.waitFor();
+  await notesDialog.locator(".drafts").filter({ hasText: "稍后再写的新草稿" }).waitFor();
+  await notesDialog.locator(".drafts").getByRole("button", { name: "丢弃" }).tap();
+  await notesDialog.locator(".drafts").waitFor({ state: "hidden" });
+
+  // 7. Dark palette & 320px narrow check
+  await notesDialog.getByRole("button", { name: "返回阅读" }).tap();
+  await notesDialog.waitFor({ state: "hidden" });
+  await page.setViewportSize({ width: 320, height: 640 });
+  await button("主题").tap();
+  await page.getByRole("button", { name: "深色" }).tap();
+  await page.touchscreen.tap(160, 140);
+  await button("笔记").tap();
+  await notesDialog.waitFor();
+  assert.equal(await notesDialog.evaluate(n => n.scrollWidth <= n.clientWidth), true);
+  await notesDialog.locator(".note-main.entry").first().tap();
+  await convDialog.waitFor();
+  assert.equal(await convDialog.evaluate(n => n.scrollWidth <= n.clientWidth), true);
   assert.deepEqual(errors, []);
 });
