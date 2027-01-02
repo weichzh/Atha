@@ -4,13 +4,14 @@
   import Swiper from "swiper";
   import "swiper/css";
   import { DURATION, motion, prefersReducedMotion } from "../motion.ts";
+  import { captureBookCoverOrigin, type BookOpeningOrigin } from "../../features/reader/book-opening.ts";
   import type { ShelfEntry } from "../../shelf-browse.ts";
   import { coverUrl, type LibraryBook } from "../../library.ts";
   import BookCover from "./BookCover.svelte";
   import Icon from "./Icon.svelte";
 
   let { entries, index = $bindable(), open }: {
-    entries: ShelfEntry[]; index: number; open: (book: LibraryBook) => void;
+    entries: ShelfEntry[]; index: number; open: (book: LibraryBook, origin?: BookOpeningOrigin | null) => void;
   } = $props();
 
   let slider: Swiper;
@@ -39,7 +40,7 @@
     <div class="swiper-wrapper">
       {#each entries as { book, fact }, i (book.id)}
         <div class="swiper-slide" inert={index !== i}>
-          <button onclick={() => open(book)} onkeydown={navigate} style:--hue={parseInt(book.id.slice(0, 4), 16) % 360}>
+          <button class="no-ripple" onclick={event => open(book, captureBookCoverOrigin(event.currentTarget))} onkeydown={navigate} style:--hue={parseInt(book.id.slice(0, 4), 16) % 360}>
             {#if book.hasCover || book.hasCustomCover}
               <img class="tint" src={coverUrl(book.id)} alt="" />
             {/if}
@@ -67,6 +68,7 @@
     position: relative; display: flex; align-items: center; gap: 12px; width: 100%; border: none;
     background: hsl(var(--hue) 32% 24%); color: white; padding: 10px 13px;
     overflow: hidden; font: inherit; text-align: left; isolation: isolate;
+    -webkit-tap-highlight-color: transparent;
     transition: transform var(--motion-fast) var(--motion-ease-out);
   }
   button:active { transform: scale(var(--motion-press-card)); }

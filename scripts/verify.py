@@ -83,7 +83,7 @@ RULES = {
     "reader/web/app.mjs": "web-host",
     "reader/web/annotations.mjs": "kernel",
     "backend/atha-backend/src/reader/source.rs": "epub fb2 text cbz kindle dictionary",
-    "reader/app/index.html reader/app/src/main.ts reader/app/src/*.svelte reader/app/src/styles/app.css reader/app/src/app/*.ts reader/app/src/shared/*.ts reader/app/src/features/shelf/*.ts": "shelf kernel",
+    "reader/app/index.html reader/app/src/main.ts reader/app/src/*.svelte reader/app/src/styles/app.css reader/app/src/app/*.ts reader/app/src/shared/*.ts reader/app/src/features/shelf/*.ts reader/app/src/features/reader/*.ts": "shelf kernel",
     "reader/app/package.json reader/app/pnpm-lock.yaml reader/app/tests/shelf.browser.mjs": "shelf kernel",
     "reader/app/tests/kernel.* reader/app/public/demo/* reader/app/vite.config.ts": "kernel",
     "reader/web/interaction.mjs reader/web/navigation.mjs reader/web/pagination.mjs": "interaction kernel",

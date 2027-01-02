@@ -7,7 +7,7 @@
   import BookGrid from "./BookGrid.svelte";
   import SortSheet from "./SortSheet.svelte";
 
-  let { shelf }: { shelf: ShelfState } = $props();
+  let { shelf, liftedBookId = null }: { shelf: ShelfState; liftedBookId?: string | null } = $props();
   let area: HTMLElement | null;
   function restoreScroll(node: HTMLElement) {
     const content = node.closest<HTMLElement>(".page-content")!;
@@ -46,7 +46,7 @@
     {#key shelf.group?.id}
       <main use:restoreScroll class:withBar={!!shelf.current || shelf.selection.active} in:fade={motion.crossfade()}>
         {#if shelf.items.length}
-          <BookGrid {shelf} />
+          <BookGrid {shelf} {liftedBookId} />
         {:else if shelf.group && !shelf.query.trim()}
           <div class="empty" in:fade={motion.crossfade()}><p role="status">这个分组还没有书</p>
             <Button type="button" onclick={() => shelf.leaveGroup()}>返回全部藏书</Button>

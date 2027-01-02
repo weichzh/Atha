@@ -2,7 +2,8 @@
   import { onMount } from "svelte";
   import { fade, scale } from "svelte/transition";
   import { motion } from "../../shared/motion.ts";
-  import BookOpening from "./BookOpening.svelte";
+  import type { ReaderOpeningPresentation } from "./book-opening.ts";
+  import type { ReaderPalette } from "../../lib/types.ts";
   import ConversationPanel, { type ConversationTarget } from "./ConversationPanel.svelte";
   import ReaderPanel from "./ReaderPanel.svelte";
   import Icon from "../../shared/components/Icon.svelte";
@@ -13,8 +14,13 @@
   import { openFailureMessage } from "../../library.ts";
   import type { RootIndexEntry } from "../../messages.ts";
 
-  let { id, title, manifest, leave, onLoad }: {
-    id: string; title: string; manifest: string; leave: () => void; onLoad?: (ok: boolean) => void;
+  let { id, title, manifest, leave, onLoad, openingPresentation = null }: {
+    id: string;
+    title: string;
+    manifest: string;
+    leave: () => void;
+    onLoad?: (ok: boolean, palette?: ReaderPalette) => void;
+    openingPresentation?: ReaderOpeningPresentation | null;
   } = $props();
   let frame: HTMLElement;
   let reader: HTMLElement;
@@ -104,9 +110,37 @@
   }
 
   const dark = $derived(["dark", "warm-dark"].includes(engine.preferences.palette));
+  const openingStyle = $derived.by(() => {
+    const p = openingPresentation;
+    if (!p || error) return undefined;
+    if (p.phase === "hidden") return "opacity: 0; pointer-events: none; z-index: 11000;";
+    if (p.phase === "framed") {
+      const styles = [
+        "z-index: 11000",
+        "pointer-events: none",
+        "transform-origin: 0 0",
+        "will-change: transform, clip-path",
+        `transform: translate3d(${p.tx}px, ${p.ty}px, 0) scale(${p.scale})`,
+        `clip-path: inset(${p.clipTop}px ${p.clipRight}px ${p.clipBottom}px ${p.clipLeft}px round ${p.radiusSpine}px ${p.radiusOuter}px ${p.radiusOuter}px ${p.radiusSpine}px)`,
+      ];
+      if (p.transitionMs) {
+        styles.push(`transition: clip-path ${p.transitionMs}ms cubic-bezier(0.45, 0.05, 0.35, 1)`);
+      }
+      return styles.join("; ");
+    }
+    return [
+      "z-index: 11000",
+      "pointer-events: none",
+      "transform-origin: 0 0",
+      "will-change: transform, clip-path",
+      "transform: translate3d(0px, 0px, 0) scale(1)",
+      "clip-path: inset(0px 0px 0px 0px round 0px 0px 0px 0px)",
+      `transition: transform ${p.durationMs}ms cubic-bezier(0.32, 0.08, 0.22, 1), clip-path ${p.durationMs}ms cubic-bezier(0.32, 0.08, 0.22, 1)`,
+    ].join("; ");
+  });
   $effect(() => syncSystemBarsMode(!error, dark));
   $effect(() => {
-    if (error || engine.ready) onLoad?.(!error);
+    if (error || engine.ready) onLoad?.(!error, engine.preferences.palette);
   });
   onMount(() => {
     setNativeSelectionSuppressed(true);
@@ -143,7 +177,7 @@
 
 <svelte:document onvisibilitychange={visibility} />
 <svelte:window onpagehide={() => engine.flushOnExit()} />
-<main class="reading-view" class:dark data-palette={engine.preferences.palette}>
+<main class="reading-view" class:dark data-palette={engine.preferences.palette} style={openingStyle}>
   <div class="reader-frame" inert={!!panel || !!conversation} bind:this={frame}>
     <div class="reader" bind:this={reader}>
       <div class="reader-page" bind:this={page}>
@@ -157,7 +191,6 @@
       <button onclick={close}>返回书架</button>
     </div>
   {:else}
-    {#if !onLoad}<BookOpening book={null} ready={engine.ready} cancel={close} />{/if}
     {#if engine.ready}
       <div class="running-head" aria-hidden={menu}>
         <span>{engine.chapterLabel}</span>

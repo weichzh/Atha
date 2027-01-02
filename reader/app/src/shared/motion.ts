@@ -19,6 +19,13 @@ export const DURATION = {
   exitPanel: 180,
 } as const;
 
+export const BOOK_OPENING = {
+  zoom: 420,
+  turn: 640,
+  hold: 180,
+  enter: 420,
+} as const;
+
 export function prefersReducedMotion(): boolean {
   return (
     typeof window !== "undefined" &&
