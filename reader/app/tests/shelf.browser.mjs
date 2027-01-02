@@ -95,8 +95,9 @@ test("从书架搜索样书，翻页后返回并在刷新后续读", async t => 
       await page.mouse.up();
     }
     await menu.getByRole("button", { name: "复制" }).waitFor();
+    assert.equal(await menu.getByRole("button", { name: "取消" }).count(), 0);
     assert.ok(await page.evaluate(() => document.getSelection()?.toString().trim()));
-    if (gesture === "长按") await menu.getByText("取消").tap();
+    if (gesture === "长按") await page.touchscreen.tap(180, 140);
     else await page.keyboard.press("Escape");
     await menu.waitFor({ state: "hidden" });
     assert.equal(await position.innerText(), start);
@@ -357,8 +358,11 @@ test("沉浸阅读、目录跳转、进度回跳和排版恢复", async t => {
   await button("移除书签").tap();
   await button("笔记").tap();
   await fullscreen();
-  await dialog.locator(".entry span").first().waitFor();
-  await dialog.getByRole("button", { name: "跳回原文" }).first().tap();
+  await dialog.locator(".notes-header h2").filter({ hasText: "潮汐与纸页" }).waitFor();
+  await dialog.locator(".excerpt-card").first().waitFor();
+  assert.equal(await dialog.getByRole("button", { name: "跳回原文" }).count(), 0);
+  await dialog.locator(".excerpt-card").first().click({ button: "right" });
+  await page.getByRole("dialog", { name: "书摘操作" }).getByRole("button", { name: "跳回原文" }).tap();
   await dialog.waitFor({ state: "hidden" });
   assert.match(await page.locator(".running-head span").innerText(), /第二章/);
   await button("目录").tap();
@@ -440,12 +444,14 @@ test("划线标注、草稿恢复、对话回复修订、快照、回收站恢�
   const notesDialog = page.getByRole("dialog", { name: "笔记" });
   const selMenu = page.getByRole("group", { name: "正文选区" });
   const storedMenu = page.getByRole("group", { name: "标注操作" });
+  const msgMenu = convDialog.getByRole("menu", { name: "消息操作" });
+  const convMenu = convDialog.getByRole("menu", { name: "对话菜单" });
 
   await page.getByRole("button", { name: /潮汐与纸页/ }).first().tap();
   await page.locator(".folio").waitFor();
   await page.locator(".opening").waitFor({ state: "hidden" });
 
-  // 1. Drag-select text -> check 320px/360px menu fits -> highlight
+  // 1. Drag-select text -> 3-action pill fits -> highlight
   const selectLine = async (y) => {
     await page.mouse.move(40, y);
     await page.mouse.down();
@@ -454,6 +460,8 @@ test("划线标注、草稿恢复、对话回复修订、快照、回收站恢�
     await selMenu.waitFor();
   };
   await selectLine(394);
+  assert.equal(await selMenu.locator("button").count(), 3);
+  assert.equal(await selMenu.getByRole("button", { name: "取消" }).count(), 0);
   const menuBox = await selMenu.boundingBox();
   assert.ok(menuBox && menuBox.x >= 0 && menuBox.x + menuBox.width <= 360);
   const hlRect = { x: 140, y: 394 };
@@ -461,17 +469,19 @@ test("划线标注、草稿恢复、对话回复修订、快照、回收站恢�
   await selMenu.waitFor({ state: "hidden" });
   await page.getByText("已高亮原文").waitFor();
 
-  // Reload and confirm highlight persists & tapping pure highlight shows popover
+  // Reload and confirm highlight persists & tapping pure highlight shows 3-action popover
   await page.reload();
   await page.locator(".folio").waitFor();
   await page.locator(".opening").waitFor({ state: "hidden" });
   await page.waitForTimeout(150);
   await page.touchscreen.tap(hlRect.x, hlRect.y);
   await storedMenu.waitFor();
+  assert.equal(await storedMenu.locator("button").count(), 3);
+  assert.equal(await storedMenu.getByRole("button", { name: "关闭" }).count(), 0);
   await storedMenu.getByRole("button", { name: "写笔记" }).tap();
   await convDialog.waitFor();
 
-  // 2. Draft persistence across close & reopen on an existing pure highlight -> upgrade to note
+  // 2. Draft persistence across close & reopen on pure highlight -> upgrade to note
   const input = convDialog.getByRole("textbox", { name: "输入笔记或回复" });
   await input.fill("未发出的草稿内容");
   await convDialog.getByRole("button", { name: "返回" }).tap();
@@ -486,69 +496,97 @@ test("划线标注、草稿恢复、对话回复修订、快照、回收站恢�
   await convDialog.getByRole("button", { name: "发送" }).tap();
   await convDialog.locator(".message-body strong").filter({ hasText: "加粗" }).waitFor();
   assert.equal(await input.inputValue(), "");
+  // Zero inline action buttons inside message bubbles
+  assert.equal(await convDialog.locator(".msg-bubble button").count(), 0);
 
-  // 3. Reply, edit, view revision history, and preview source snapshot
-  await convDialog.getByRole("button", { name: "回复" }).first().tap();
+  // 3. Swipe-left-to-reply gesture on root bubble (Telegram style)
+  const rootBubble = convDialog.locator(".msg-bubble").first();
+  const rb = await rootBubble.boundingBox();
+  assert.ok(rb);
+  const swipeY = rb.y + rb.height / 2;
+  await page.mouse.move(rb.x + rb.width - 16, swipeY);
+  await page.mouse.down();
+  for (let dx = 12; dx <= 96; dx += 12) {
+    await page.mouse.move(rb.x + rb.width - 16 - dx, swipeY);
+  }
+  await page.mouse.up();
   await convDialog.locator(".context-bar").waitFor();
   await input.fill("隔天补充的一条回复");
   await convDialog.getByRole("button", { name: "发送" }).tap();
   await convDialog.locator(".msg").filter({ hasText: "隔天补充的一条回复" }).waitFor();
+  await rootBubble.getByLabel("1 条回复").waitFor();
 
-  const rootMsg = convDialog.locator(".msg.root-msg");
-  await rootMsg.getByRole("button", { name: "编辑" }).tap();
+  // Edit via bubble tap floating menu
+  await rootBubble.tap();
+  await msgMenu.waitFor();
+  await msgMenu.getByRole("menuitem", { name: "编辑" }).tap();
   await input.fill("这是修改后的**加粗**想法");
   await convDialog.getByRole("button", { name: "保存修改" }).tap();
-  await rootMsg.locator(".message-body").filter({ hasText: "修改后的" }).waitFor();
+  await rootBubble.locator(".message-body").filter({ hasText: "修改后的" }).waitFor();
 
-  await rootMsg.getByRole("button", { name: "修订" }).tap();
-  await rootMsg.locator(".revisions .rev-item").nth(1).waitFor();
-  await rootMsg.getByRole("button", { name: "收起修订" }).tap();
+  // Revision history bottom sheet via bubble tap floating menu
+  await rootBubble.tap();
+  await msgMenu.waitFor();
+  await msgMenu.getByRole("menuitem", { name: "修订记录" }).tap();
+  const revSheet = convDialog.getByRole("dialog", { name: "修订记录" });
+  await revSheet.locator(".rev-item").nth(1).waitFor();
+  await page.keyboard.press("Escape");
+  await revSheet.waitFor({ state: "hidden" });
 
-  await convDialog.getByRole("button", { name: "查看原文快照" }).tap();
+  // Pinned source quote bar expands to show read-only shadow snapshot
+  const pinBar = convDialog.locator(".pinned-quote");
+  await pinBar.tap();
   await convDialog.locator(".snapshot-host").first().waitFor();
-  await convDialog.getByRole("button", { name: "收起快照" }).tap();
+  await pinBar.tap();
+  await convDialog.locator(".snapshot-box").waitFor({ state: "hidden" });
 
   // Check 360px no horizontal overflow in conversation
   assert.equal(await convDialog.evaluate(n => n.scrollWidth <= n.clientWidth), true);
 
-  // 4. Delete reply -> open 笔记 -> 回收站 -> restore reply
-  const replyMsg = convDialog.locator(".msg").filter({ hasText: "隔天补充的一条回复" });
-  await replyMsg.getByRole("button", { name: "删除" }).tap();
-  await replyMsg.waitFor({ state: "hidden" });
+  // 4. Delete reply via bubble menu, then delete conversation via header ⋮ + bottom confirm sheet
+  const replyBubble = convDialog.locator(".msg-bubble").filter({ hasText: "隔天补充的一条回复" });
+  await replyBubble.tap();
+  await msgMenu.waitFor();
+  await msgMenu.getByRole("menuitem", { name: "删除" }).tap();
+  await replyBubble.waitFor({ state: "hidden" });
 
-  // Delete conversation with inline confirm
   await convDialog.getByRole("button", { name: "对话操作" }).tap();
-  await convDialog.getByRole("menuitem", { name: "删除对话" }).tap();
-  await convDialog.locator(".confirm-strip").waitFor();
-  await convDialog.getByRole("button", { name: "确认删除" }).tap();
+  await convMenu.getByRole("menuitem", { name: "删除对话" }).tap();
+  const delSheet = convDialog.getByRole("alertdialog", { name: "删除对话" });
+  await delSheet.getByRole("button", { name: "确认删除" }).tap();
   await convDialog.waitFor({ state: "hidden" });
 
-  // Open 笔记 panel -> 回收站 -> restore root then reply
+  // Open 笔记 panel -> header ⋮ -> 回收站 -> restore root then reply via card confirm sheet
   await showReaderTools(page);
   await button("笔记").tap();
   await notesDialog.waitFor();
-  await notesDialog.getByRole("button", { name: "回收站" }).tap();
-  await notesDialog.getByRole("button", { name: "恢复" }).first().waitFor();
-  const rootTrashRow = notesDialog.locator(".note-row").filter({ hasText: "对话" }).first();
-  await rootTrashRow.getByRole("button", { name: "恢复" }).tap();
+  await notesDialog.locator(".notes-header h2").waitFor();
+  await notesDialog.locator(".chapter-heading").first().waitFor();
+  await notesDialog.getByRole("button", { name: "笔记菜单" }).tap();
+  await notesDialog.getByRole("menuitem", { name: "回收站" }).tap();
+  const restoreSheet = notesDialog.getByRole("alertdialog", { name: "恢复记录" });
+  await notesDialog.locator(".excerpt-card").filter({ hasText: "对话" }).first().tap();
+  await restoreSheet.getByRole("button", { name: "确认恢复" }).tap();
   await page.getByText("已恢复对话").waitFor();
-  const replyTrashRow = notesDialog.locator(".note-row").filter({ hasText: "回复" }).first();
-  await replyTrashRow.getByRole("button", { name: "恢复" }).tap();
+  await notesDialog.locator(".excerpt-card").filter({ hasText: "回复" }).first().tap();
+  await restoreSheet.getByRole("button", { name: "确认恢复" }).tap();
   await page.getByText("已恢复回复").waitFor();
+  await notesDialog.getByRole("button", { name: "返回笔记" }).tap();
 
-  // 5. Search notes -> open matched conversation -> jump back to source
-  await notesDialog.getByRole("button", { name: "全部" }).tap();
+  // 5. Circular search icon -> fill -> tap card -> highlighted reply -> header ⋮ -> 跳回原文
+  await notesDialog.getByRole("button", { name: "搜索笔记" }).tap();
   const search = notesDialog.getByRole("searchbox");
   await search.fill("隔天补充");
-  await notesDialog.locator(".note-main.entry").filter({ hasText: "隔天补充" }).waitFor();
-  await notesDialog.locator(".note-main.entry").filter({ hasText: "隔天补充" }).tap();
+  await notesDialog.locator(".excerpt-card.entry").filter({ hasText: "隔天补充" }).waitFor();
+  await notesDialog.locator(".excerpt-card.entry").filter({ hasText: "隔天补充" }).tap();
   await convDialog.waitFor();
   await convDialog.locator(".msg.highlighted").filter({ hasText: "隔天补充的一条回复" }).waitFor();
-  await convDialog.getByRole("button", { name: "回原文" }).tap();
+  await convDialog.getByRole("button", { name: "对话操作" }).tap();
+  await convMenu.getByRole("menuitem", { name: "跳回原文" }).tap();
   await convDialog.waitFor({ state: "hidden" });
   await notesDialog.waitFor({ state: "hidden" });
 
-  // 6. New selection -> 笔记 -> close without sending -> unsent draft appears in 笔记 panel
+  // 6. New selection -> 笔记 -> save draft -> close -> draft card -> right-click sheet -> 丢弃草稿
   await selectLine(310);
   await selMenu.getByRole("button", { name: "笔记" }).tap();
   await convDialog.waitFor();
@@ -557,9 +595,12 @@ test("划线标注、草稿恢复、对话回复修订、快照、回收站恢�
   await convDialog.waitFor({ state: "hidden" });
   await button("笔记").tap();
   await notesDialog.waitFor();
-  await notesDialog.locator(".drafts").filter({ hasText: "稍后再写的新草稿" }).waitFor();
-  await notesDialog.locator(".drafts").getByRole("button", { name: "丢弃" }).tap();
-  await notesDialog.locator(".drafts").waitFor({ state: "hidden" });
+  const draftCard = notesDialog.locator(".draft-card").filter({ hasText: "稍后再写的新草稿" });
+  await draftCard.waitFor();
+  assert.equal(await draftCard.locator("button").count(), 0);
+  await draftCard.click({ button: "right" });
+  await notesDialog.getByRole("dialog", { name: "草稿操作" }).getByRole("button", { name: "丢弃草稿" }).tap();
+  await notesDialog.locator(".draft-section").waitFor({ state: "hidden" });
 
   // 7. Dark palette & 320px narrow check
   await notesDialog.getByRole("button", { name: "返回阅读" }).tap();
@@ -571,7 +612,7 @@ test("划线标注、草稿恢复、对话回复修订、快照、回收站恢�
   await button("笔记").tap();
   await notesDialog.waitFor();
   assert.equal(await notesDialog.evaluate(n => n.scrollWidth <= n.clientWidth), true);
-  await notesDialog.locator(".note-main.entry").first().tap();
+  await notesDialog.locator(".excerpt-card.entry").first().tap();
   await convDialog.waitFor();
   assert.equal(await convDialog.evaluate(n => n.scrollWidth <= n.clientWidth), true);
   assert.deepEqual(errors, []);

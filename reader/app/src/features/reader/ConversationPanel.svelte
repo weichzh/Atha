@@ -8,12 +8,12 @@
     composerDraftKey,
     loadDraft,
     saveDraft,
+    submitDraftResult,
     type DraftContext,
     type SelectionDraft,
     type StoredDraft,
   } from "../../lib/data/note-drafts.ts";
   import { submitThreadDraft, type ThreadTarget } from "../../lib/data/note-submission.ts";
-  import { submitDraftResult } from "../../lib/data/note-drafts.ts";
   import { exportNotesMarkdown } from "../../lib/data/notes-markdown.ts";
   import { loadSnapshot } from "../../lib/data/snapshot.ts";
   import type { ReaderEngine } from "../../lib/engine/reader-engine.svelte.ts";
@@ -61,13 +61,33 @@
   let activeDraftKey = $state("");
   let latestStoredDraft: StoredDraft | null = null;
 
-  let showSnapshot = $state(false);
+  let quoteExpanded = $state(false);
   let snapshotLoading = $state(false);
   let snapshotError = $state("");
   let snapshotCaptures = $state.raw<SourceCaptureView[]>([]);
   let snapshotRequest = 0;
 
-  let openRevisions = $state<Record<string, RevisionView[] | "loading" | "error">>({});
+  let menuState = $state<{ message: MessageView; x: number; y: number } | null>(null);
+  let revisionSheet = $state<{
+    message: MessageView;
+    items: RevisionView[] | "loading" | "error";
+  } | null>(null);
+  let revisionRequest = 0;
+
+  let swipeState = $state<{ id: string; offset: number; active: boolean } | null>(null);
+  let swipeGesture: {
+    id: string;
+    message: MessageView;
+    pointerId: number;
+    startX: number;
+    startY: number;
+    locked: "horizontal" | "vertical" | null;
+    offset: number;
+    moved: boolean;
+  } | null = null;
+  let longPressTimer: ReturnType<typeof setTimeout> | null = null;
+  let suppressNextClickId: string | null = null;
+
   let textareaEl: HTMLTextAreaElement | undefined = $state();
   let threadEl: HTMLDivElement | undefined = $state();
   let loadRequest = 0;
@@ -84,6 +104,15 @@
   const hasConversationReplies = $derived(
     conversation ? conversation.messages.some(m => !m.deleted && m.id !== root?.id && m.kind === "text") : false,
   );
+  const replyCounts = $derived.by(() => {
+    const counts = new Map<string, number>();
+    for (const msg of textMessages) {
+      if (msg.replyToMessageId) {
+        counts.set(msg.replyToMessageId, (counts.get(msg.replyToMessageId) ?? 0) + 1);
+      }
+    }
+    return counts;
+  });
   const quoteSection = $derived(
     activeMode === "new" ? activeDraft?.anchor.section ?? "" : root?.source?.section ?? "",
   );
@@ -96,12 +125,19 @@
     editTarget
       ? "修改内容…"
       : replyTarget
-        ? "写下回复…"
+        ? "输入回复…"
         : activeMode === "new" || !textMessages.length
-          ? "写下第一条想法，或向原文发问…"
-          : "继续回复或追问…",
+          ? "写下第一条想法…"
+          : "输入消息…",
   );
   const canSend = $derived(!sending && !loading && !!body.trim());
+
+  function clearLongPress() {
+    if (longPressTimer !== null) {
+      clearTimeout(longPressTimer);
+      longPressTimer = null;
+    }
+  }
 
   function currentDraftContext(): DraftContext {
     return {
@@ -161,25 +197,18 @@
   function autoResize() {
     if (!textareaEl) return;
     textareaEl.style.height = "auto";
-    textareaEl.style.height = Math.min(168, Math.max(44, textareaEl.scrollHeight)) + "px";
+    textareaEl.style.height = Math.min(152, Math.max(40, textareaEl.scrollHeight)) + "px";
   }
 
-  function closeSnapshot() {
+  function clearSnapshots() {
     snapshotRequest++;
-    showSnapshot = false;
     snapshotLoading = false;
     snapshotError = "";
     snapshotCaptures = [];
   }
 
-  async function toggleSnapshot() {
-    moreOpen = false;
-    if (showSnapshot) {
-      closeSnapshot();
-      return;
-    }
+  async function loadSnapshots() {
     if (!root) return;
-    showSnapshot = true;
     snapshotLoading = true;
     snapshotError = "";
     const request = ++snapshotRequest;
@@ -192,6 +221,31 @@
       snapshotError = "无法读取原文快照";
     } finally {
       if (request === snapshotRequest) snapshotLoading = false;
+    }
+  }
+
+  function toggleQuoteExpanded() {
+    if (activeMode === "new") {
+      quoteExpanded = !quoteExpanded;
+      return;
+    }
+    if (quoteExpanded) {
+      quoteExpanded = false;
+      clearSnapshots();
+    } else {
+      quoteExpanded = true;
+      void loadSnapshots();
+    }
+  }
+
+  function openSnapshotFromMenu() {
+    moreOpen = false;
+    if (!quoteExpanded) {
+      quoteExpanded = true;
+      void loadSnapshots();
+    } else {
+      quoteExpanded = false;
+      clearSnapshots();
     }
   }
 
@@ -265,10 +319,14 @@
 
   function applyTarget(next: ConversationTarget) {
     loadRequest++;
-    closeSnapshot();
+    clearSnapshots();
+    clearLongPress();
+    menuState = null;
+    revisionSheet = null;
     moreOpen = false;
     confirmDeleteRoot = false;
-    openRevisions = {};
+    swipeState = null;
+    swipeGesture = null;
     error = "";
     refreshWarning = "";
     editTarget = null;
@@ -282,6 +340,7 @@
       conversation = null;
       highlightId = null;
       loading = false;
+      quoteExpanded = true;
       const key = nextDraftKey("new", next.draft, null, null);
       hydrateDraft(key, false);
       void tick().then(() => textareaEl?.focus());
@@ -290,6 +349,7 @@
       activeConvId = next.conversationId;
       activeDraft = null;
       highlightId = next.highlightMessageId ?? null;
+      quoteExpanded = false;
       void loadConversation(next.conversationId, next.highlightMessageId ?? null, !!next.autoFocus);
     }
   }
@@ -322,23 +382,35 @@
     vv?.addEventListener("scroll", updateViewport);
     return () => {
       loadRequest++;
-      closeSnapshot();
+      revisionRequest++;
+      clearSnapshots();
+      clearLongPress();
       vv?.removeEventListener("resize", updateViewport);
       vv?.removeEventListener("scroll", updateViewport);
     };
   });
 
   export function handleBack(): boolean {
+    if (menuState) {
+      menuState = null;
+      return true;
+    }
     if (moreOpen) {
       moreOpen = false;
+      return true;
+    }
+    if (revisionSheet) {
+      revisionRequest++;
+      revisionSheet = null;
       return true;
     }
     if (confirmDeleteRoot) {
       confirmDeleteRoot = false;
       return true;
     }
-    if (showSnapshot) {
-      closeSnapshot();
+    if (activeMode === "conversation" && quoteExpanded) {
+      quoteExpanded = false;
+      clearSnapshots();
       return true;
     }
     if (editTarget) {
@@ -355,6 +427,7 @@
 
   function startReply(message: MessageView) {
     if (!root) return;
+    menuState = null;
     if (editTarget) {
       editTarget = null;
       body = "";
@@ -373,6 +446,7 @@
 
   function startEdit(message: MessageView) {
     if (!root) return;
+    menuState = null;
     replyTarget = null;
     editTarget = { id: message.id, revisionId: message.revisionId };
     const key = nextDraftKey("conversation", null, editTarget, root.id);
@@ -403,22 +477,38 @@
     void tick().then(autoResize);
   }
 
-  async function toggleRevisions(messageId: string) {
-    if (messageId in openRevisions) {
-      const next = { ...openRevisions };
-      delete next[messageId];
-      openRevisions = next;
+  async function copyMessage(message: MessageView) {
+    menuState = null;
+    try {
+      const ok = await engine.copyText(message.text || message.source?.selectedText || "");
+      engine.showToast(ok ? "已复制" : "无可复制内容");
+    } catch {
+      engine.showToast("复制失败，请重试");
+    }
+  }
+
+  async function openRevisions(message: MessageView) {
+    menuState = null;
+    const request = ++revisionRequest;
+    revisionSheet = { message, items: "loading" };
+    try {
+      const items = await getMessageClient().revisions(message.id);
+      if (request !== revisionRequest) return;
+      revisionSheet = { message, items };
+    } catch {
+      if (request !== revisionRequest) return;
+      revisionSheet = { message, items: "error" };
+    }
+  }
+
+  async function deleteFromMenu(message: MessageView) {
+    menuState = null;
+    if (!root) return;
+    if (message.id === root.id) {
+      confirmDeleteRoot = true;
       return;
     }
-    openRevisions = { ...openRevisions, [messageId]: "loading" };
-    try {
-      const list = await getMessageClient().revisions(messageId);
-      if (!(messageId in openRevisions)) return;
-      openRevisions = { ...openRevisions, [messageId]: list };
-    } catch {
-      if (!(messageId in openRevisions)) return;
-      openRevisions = { ...openRevisions, [messageId]: "error" };
-    }
+    await deleteReply(message);
   }
 
   async function deleteReply(message: MessageView) {
@@ -482,6 +572,11 @@
     }
   }
 
+  async function jumpBackFromMenu() {
+    moreOpen = false;
+    if (root && onJumpToSource) await onJumpToSource(quoteLocator, root.id);
+  }
+
   async function openReference(refId: string) {
     if (!onSwitchConversation) return;
     try {
@@ -489,6 +584,124 @@
       onSwitchConversation(convId, refId);
     } catch {
       engine.showToast("引用的消息不可用");
+    }
+  }
+
+  function isInnerInteractive(target: EventTarget | null): boolean {
+    return target instanceof Element && !!target.closest("a, .reply-quote, .ref-chip");
+  }
+
+  function openMessageMenuAt(message: MessageView, anchorRect: DOMRect, clickX?: number, clickY?: number) {
+    const menuW = 192;
+    const menuH = 236;
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    const x = Math.max(12, Math.min(vw - menuW - 12, (clickX ?? anchorRect.left + anchorRect.width / 2) - menuW / 2));
+    const preferredY = (clickY ?? anchorRect.top + 12);
+    const y = Math.max(60, Math.min(vh - menuH - 16, preferredY + menuH + 16 > vh ? anchorRect.top - menuH - 6 : preferredY));
+    menuState = { message, x, y };
+  }
+
+  function onBubblePointerDown(event: PointerEvent, message: MessageView) {
+    if (!event.isPrimary || event.button === 2 || isInnerInteractive(event.target)) return;
+    clearLongPress();
+    const el = event.currentTarget as HTMLElement;
+    swipeGesture = {
+      id: message.id,
+      message,
+      pointerId: event.pointerId,
+      startX: event.clientX,
+      startY: event.clientY,
+      locked: null,
+      offset: 0,
+      moved: false,
+    };
+    const startX = event.clientX;
+    const startY = event.clientY;
+    longPressTimer = setTimeout(() => {
+      longPressTimer = null;
+      if (swipeGesture?.pointerId === event.pointerId && !swipeGesture.moved) {
+        suppressNextClickId = message.id;
+        openMessageMenuAt(message, el.getBoundingClientRect(), startX, startY);
+        swipeGesture = null;
+        swipeState = null;
+      }
+    }, 450);
+  }
+
+  function onBubblePointerMove(event: PointerEvent) {
+    const g = swipeGesture;
+    if (!g || g.pointerId !== event.pointerId) return;
+    const dx = event.clientX - g.startX;
+    const dy = event.clientY - g.startY;
+    if (Math.hypot(dx, dy) > 8) {
+      g.moved = true;
+      clearLongPress();
+    }
+    if (!g.locked) {
+      if (dx < -10 && Math.abs(dx) > Math.abs(dy) * 1.4) {
+        g.locked = "horizontal";
+        (event.currentTarget as HTMLElement).setPointerCapture?.(event.pointerId);
+      } else if (Math.abs(dy) > 10) {
+        g.locked = "vertical";
+      }
+    }
+    if (g.locked === "horizontal") {
+      const clamped = Math.max(-64, Math.min(0, dx * 0.8));
+      g.offset = clamped;
+      swipeState = { id: g.id, offset: clamped, active: true };
+    }
+  }
+
+  function onBubblePointerEnd(event: PointerEvent) {
+    clearLongPress();
+    const g = swipeGesture;
+    if (!g || g.pointerId !== event.pointerId) return;
+    swipeGesture = null;
+    if (g.locked === "horizontal") {
+      (event.currentTarget as HTMLElement).releasePointerCapture?.(event.pointerId);
+      suppressNextClickId = g.id;
+      const shouldReply = g.offset <= -44;
+      swipeState = { id: g.id, offset: 0, active: false };
+      setTimeout(() => {
+        if (swipeState?.id === g.id && !swipeState.active) swipeState = null;
+      }, 220);
+      if (shouldReply) startReply(g.message);
+    } else {
+      swipeState = null;
+    }
+  }
+
+  function onBubblePointerCancel() {
+    clearLongPress();
+    swipeGesture = null;
+    swipeState = null;
+  }
+
+  function onBubbleClick(event: MouseEvent, message: MessageView) {
+    if (isInnerInteractive(event.target)) return;
+    if (suppressNextClickId === message.id) {
+      suppressNextClickId = null;
+      return;
+    }
+    const el = event.currentTarget as HTMLElement;
+    openMessageMenuAt(message, el.getBoundingClientRect(), event.clientX, event.clientY);
+  }
+
+  function onBubbleContextMenu(event: MouseEvent, message: MessageView) {
+    if (isInnerInteractive(event.target)) return;
+    event.preventDefault();
+    clearLongPress();
+    const el = event.currentTarget as HTMLElement;
+    openMessageMenuAt(message, el.getBoundingClientRect(), event.clientX, event.clientY);
+  }
+
+  function onBubbleKeydown(event: KeyboardEvent, message: MessageView) {
+    if (isInnerInteractive(event.target)) return;
+    if (event.key === "Enter" || event.key === " ") {
+      event.preventDefault();
+      const el = event.currentTarget as HTMLElement;
+      openMessageMenuAt(message, el.getBoundingClientRect());
     }
   }
 
@@ -521,6 +734,7 @@
         activeMode = "conversation";
         activeConvId = createdId;
         activeDraft = null;
+        quoteExpanded = false;
         if (result.cleanup === "cleared" || (activeDraftKey === currentKey && body === submittedBody)) {
           body = "";
           latestStoredDraft = null;
@@ -579,7 +793,7 @@
     }
   }
 
-  function onKeydown(event: KeyboardEvent) {
+  function onComposerKeydown(event: KeyboardEvent) {
     if (event.key === "Enter" && (event.ctrlKey || event.metaKey) && !composing && !event.isComposing) {
       event.preventDefault();
       void submit();
@@ -607,16 +821,9 @@
       <Icon name="back" />
     </button>
     <div class="title-group">
-      <h2>{activeMode === "new" ? "新笔记" : "笔记对话"}</h2>
+      <h2>{activeMode === "new" ? "新笔记" : "对话"}</h2>
       {#if quoteSection}<small>{engine.getSectionLabel(quoteSection)}</small>{/if}
     </div>
-    {#if canJumpToSource && root && onJumpToSource}
-      <button
-        type="button"
-        class="text-btn"
-        onclick={() => onJumpToSource(quoteLocator, root.id)}
-      >回原文</button>
-    {/if}
     {#if activeMode === "conversation" && root}
       <button
         type="button"
@@ -630,12 +837,58 @@
     {/if}
   </header>
 
+  {#if quoteText}
+    <section class="pinned-wrap" aria-label="原文引文">
+      <button
+        type="button"
+        class="pinned-quote"
+        aria-expanded={quoteExpanded}
+        onclick={toggleQuoteExpanded}
+      >
+        <span class="pin-bar" aria-hidden="true"></span>
+        <span class="pin-copy">
+          <small>原文引文</small>
+          <span class="pin-text" class:expanded={quoteExpanded}>{quoteText}</span>
+        </span>
+        <span class="pin-chevron" class:expanded={quoteExpanded} aria-hidden="true">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="m6 9 6 6 6-6" />
+          </svg>
+        </span>
+      </button>
+      {#if activeMode === "conversation" && root && quoteExpanded}
+        <div class="snapshot-box" aria-label="原文快照">
+          {#if snapshotLoading}
+            <p class="muted" role="status">正在读取原文快照…</p>
+          {:else if snapshotError}
+            <p class="error-text" role="alert">{snapshotError}</p>
+          {:else}
+            {#each snapshotCaptures as capture (capture.source.id)}
+              <div class="snapshot-item">
+                <small>{capture.current ? "当前快照" : "历史快照"} · {formatNoteTime(capture.createdAt)}</small>
+                <div class="snapshot-host" use:mountSnapshot={capture}></div>
+              </div>
+            {:else}
+              <p class="muted">暂无可预览的原文快照</p>
+            {/each}
+          {/if}
+        </div>
+      {/if}
+    </section>
+  {/if}
+
   {#if moreOpen && root}
     <button type="button" class="menu-dismiss" aria-label="关闭菜单" tabindex="-1" onclick={() => moreOpen = false}></button>
-    <div class="conv-menu" role="menu">
-      <button type="button" role="menuitem" onclick={toggleSnapshot}>
+    <div class="floating-menu header-menu" role="menu" aria-label="对话菜单">
+      {#if canJumpToSource && onJumpToSource}
+        <button type="button" role="menuitem" onclick={jumpBackFromMenu}>
+          <Icon name="jump" />
+          跳回原文
+        </button>
+      {/if}
+      <button type="button" role="menuitem" onclick={openSnapshotFromMenu}>
         <Icon name="snapshot" />
-        {showSnapshot ? "收起原文快照" : "查看原文快照"}
+        {quoteExpanded ? "收起原文快照" : "查看原文快照"}
       </button>
       <button type="button" role="menuitem" onclick={exportConversation}>
         <Icon name="export" />
@@ -648,47 +901,7 @@
     </div>
   {/if}
 
-  {#if confirmDeleteRoot}
-    <div class="confirm-strip" role="alert">
-      <span>确认删除这条标注与全部对话？（可在回收站恢复）</span>
-      <div>
-        <button type="button" onclick={() => confirmDeleteRoot = false}>取消</button>
-        <button type="button" class="danger" disabled={sending} onclick={deleteConversation}>确认删除</button>
-      </div>
-    </div>
-  {/if}
-
   <div class="conv-scroll" bind:this={threadEl}>
-    {#if quoteText}
-      <section class="quote-card" aria-label="原文引文">
-        <p>{quoteText}</p>
-        {#if activeMode === "conversation" && root}
-          <button type="button" class="quote-toggle" onclick={toggleSnapshot}>
-            <Icon name="snapshot" />
-            {showSnapshot ? "收起快照" : "查看原文快照"}
-          </button>
-        {/if}
-        {#if showSnapshot}
-          <div class="snapshot-box" aria-label="原文快照">
-            {#if snapshotLoading}
-              <p class="muted" role="status">正在读取快照…</p>
-            {:else if snapshotError}
-              <p class="error-text" role="alert">{snapshotError}</p>
-            {:else}
-              {#each snapshotCaptures as capture (capture.source.id)}
-                <div class="snapshot-item">
-                  <small>{capture.current ? "当前快照" : "历史快照"} · {formatNoteTime(capture.createdAt)}</small>
-                  <div class="snapshot-host" use:mountSnapshot={capture}></div>
-                </div>
-              {:else}
-                <p class="muted">暂无可预览的原文快照</p>
-              {/each}
-            {/if}
-          </div>
-        {/if}
-      </section>
-    {/if}
-
     {#if error}
       <div class="banner error" role="alert">
         <span>{error}</span>
@@ -710,7 +923,7 @@
     {#if loading && !conversation}
       <p class="muted state-hint" role="status">正在加载对话…</p>
     {:else if activeMode === "new"}
-      <p class="muted state-hint">输入你的想法或向这段原文发问，发送后将自动保存锚点与快照。</p>
+      <p class="muted state-hint">写下想法或向原文发问，发送后自动保留锚点与快照。</p>
     {:else if conversation && root}
       {#if !textMessages.length}
         <p class="muted state-hint">已划线，写下你的第一条想法或向原文发问。</p>
@@ -718,70 +931,77 @@
         <ol class="thread">
           {#each textMessages as message (message.id)}
             {@const parentText = parentPreview(message.replyToMessageId)}
-            {@const revs = openRevisions[message.id]}
+            {@const replyCount = replyCounts.get(message.id) ?? 0}
+            {@const isSwiping = swipeState?.id === message.id}
+            {@const offset = isSwiping ? swipeState!.offset : 0}
             <li
               class="msg"
-              class:root-msg={message.id === root.id}
               class:highlighted={message.id === highlightId}
               data-message-id={message.id}
             >
-              {#if parentText}
-                <button
-                  type="button"
-                  class="reply-quote"
-                  onclick={() => {
-                    if (!message.replyToMessageId) return;
-                    const el = threadEl?.querySelector<HTMLElement>(`[data-message-id="${CSS.escape(message.replyToMessageId)}"]`);
-                    el?.scrollIntoView({ block: "center" });
-                  }}
-                >回复：{parentText}</button>
-              {/if}
+              <span
+                class="swipe-reply-badge"
+                class:ready={offset <= -44}
+                style:opacity={Math.min(1, Math.abs(offset) / 40)}
+                style:transform={`scale(${0.7 + Math.min(0.35, Math.abs(offset) / 140)})`}
+                aria-hidden="true"
+              >
+                <Icon name="reply" />
+              </span>
+              <div
+                class="msg-bubble"
+                class:root-bubble={message.id === root.id}
+                class:swiping={isSwiping && swipeState!.active}
+                style:transform={offset ? `translateX(${offset}px)` : undefined}
+                role="button"
+                tabindex="0"
+                onpointerdown={e => onBubblePointerDown(e, message)}
+                onpointermove={onBubblePointerMove}
+                onpointerup={onBubblePointerEnd}
+                onpointercancel={onBubblePointerCancel}
+                onclick={e => onBubbleClick(e, message)}
+                oncontextmenu={e => onBubbleContextMenu(e, message)}
+                onkeydown={e => onBubbleKeydown(e, message)}
+              >
+                {#if parentText}
+                  <button
+                    type="button"
+                    class="reply-quote"
+                    onclick={e => {
+                      e.stopPropagation();
+                      if (!message.replyToMessageId) return;
+                      const el = threadEl?.querySelector<HTMLElement>(`[data-message-id="${CSS.escape(message.replyToMessageId)}"]`);
+                      el?.scrollIntoView({ block: "center" });
+                      highlightId = message.replyToMessageId;
+                    }}
+                  >{parentText}</button>
+                {/if}
 
-              <div class="message-body">{@html renderSafeMessageHtml(message.contentJson, message.text)}</div>
+                <div class="message-body">{@html renderSafeMessageHtml(message.contentJson, message.text)}</div>
 
-              {#if message.referencePreviews.length}
-                <div class="refs" aria-label="引用消息">
-                  {#each message.referencePreviews as ref (ref.id)}
-                    <button
-                      type="button"
-                      class="ref-chip"
-                      disabled={ref.deleted || !onSwitchConversation}
-                      onclick={() => openReference(ref.id)}
-                    >{ref.deleted ? "已删除的引用" : `引用：${ref.text.slice(0, 36)}`}</button>
-                  {/each}
-                </div>
-              {/if}
+                {#if message.referencePreviews.length}
+                  <div class="refs" aria-label="引用消息">
+                    {#each message.referencePreviews as ref (ref.id)}
+                      <button
+                        type="button"
+                        class="ref-chip"
+                        disabled={ref.deleted || !onSwitchConversation}
+                        onclick={e => {
+                          e.stopPropagation();
+                          void openReference(ref.id);
+                        }}
+                      >{ref.deleted ? "已删除的引用" : `引用：${ref.text.slice(0, 32)}`}</button>
+                    {/each}
+                  </div>
+                {/if}
 
-              <div class="msg-footer">
-                <time>{formatNoteTime(message.updatedAt)}</time>
-                <div class="msg-actions">
-                  <button type="button" onclick={() => startReply(message)}>回复</button>
-                  <button type="button" onclick={() => startEdit(message)}>编辑</button>
-                  <button type="button" onclick={() => toggleRevisions(message.id)}>
-                    {revs ? "收起修订" : "修订"}
-                  </button>
-                  {#if message.id !== root.id}
-                    <button type="button" class="danger" disabled={sending} onclick={() => deleteReply(message)}>删除</button>
+                <div class="msg-meta">
+                  {#if replyCount > 0}
+                    <span class="reply-count" aria-label="{replyCount} 条回复">↩ {replyCount}</span>
                   {/if}
+                  <time>{formatNoteTime(message.updatedAt)}</time>
                 </div>
               </div>
-
-              {#if revs}
-                <div class="revisions" aria-label="修订记录">
-                  {#if revs === "loading"}
-                    <p class="muted">正在读取修订…</p>
-                  {:else if revs === "error"}
-                    <p class="error-text">无法读取修订记录</p>
-                  {:else}
-                    {#each revs as rev (rev.id)}
-                      <div class="rev-item">
-                        <small>{formatNoteTime(rev.createdAt)}{rev.id === message.revisionId ? " · 当前" : ""}</small>
-                        <p>{rev.kind === "source-only" ? "（仅划线）" : rev.text}</p>
-                      </div>
-                    {/each}
-                  {/if}
-                </div>
-              {/if}
             </li>
           {/each}
         </ol>
@@ -789,44 +1009,120 @@
     {/if}
   </div>
 
-  <footer class="composer">
-    {#if editTarget}
-      <div class="context-bar">
-        <span>正在编辑消息</span>
-        <button type="button" onclick={cancelEdit}>取消</button>
+  <footer class="composer-wrap">
+    <div class="composer-pill">
+      {#if editTarget}
+        <div class="context-bar">
+          <span class="context-icon"><Icon name="edit" /></span>
+          <span class="context-text">正在编辑</span>
+          <button type="button" class="context-cancel" aria-label="取消编辑" onclick={cancelEdit}>
+            <Icon name="clear" />
+          </button>
+        </div>
+      {:else if replyTarget}
+        <div class="context-bar">
+          <span class="context-icon"><Icon name="reply" /></span>
+          <span class="context-text">回复：{replyTarget.preview}</span>
+          <button type="button" class="context-cancel" aria-label="取消回复" onclick={cancelReply}>
+            <Icon name="clear" />
+          </button>
+        </div>
+      {/if}
+      <div class="input-row">
+        <textarea
+          bind:this={textareaEl}
+          rows="1"
+          aria-label="输入笔记或回复"
+          placeholder={composerPlaceholder}
+          bind:value={body}
+          oninput={() => {
+            autoResize();
+            persistDraft();
+          }}
+          oncompositionstart={() => composing = true}
+          oncompositionend={() => composing = false}
+          onkeydown={onComposerKeydown}
+        ></textarea>
       </div>
-    {:else if replyTarget}
-      <div class="context-bar">
-        <span>回复：{replyTarget.preview}</span>
-        <button type="button" onclick={cancelReply}>取消</button>
-      </div>
-    {/if}
-    <div class="input-row">
-      <textarea
-        bind:this={textareaEl}
-        rows="1"
-        aria-label="输入笔记或回复"
-        placeholder={composerPlaceholder}
-        bind:value={body}
-        oninput={() => {
-          autoResize();
-          persistDraft();
-        }}
-        oncompositionstart={() => composing = true}
-        oncompositionend={() => composing = false}
-        onkeydown={onKeydown}
-      ></textarea>
-      <button
-        type="button"
-        class="send-btn"
-        aria-label={editTarget ? "保存修改" : "发送"}
-        disabled={!canSend}
-        onclick={submit}
-      >
-        <Icon name={editTarget ? "check" : "send"} />
+    </div>
+    <button
+      type="button"
+      class="send-btn"
+      aria-label={editTarget ? "保存修改" : "发送"}
+      disabled={!canSend}
+      onclick={submit}
+    >
+      <Icon name={editTarget ? "check" : "send"} />
+    </button>
+  </footer>
+
+  {#if menuState}
+    {@const activeMsg = menuState.message}
+    <button type="button" class="scrim-dismiss" aria-label="关闭消息菜单" tabindex="-1" onclick={() => menuState = null}></button>
+    <div
+      class="floating-menu msg-menu"
+      role="menu"
+      aria-label="消息操作"
+      style:left={`${menuState.x}px`}
+      style:top={`${menuState.y}px`}
+    >
+      <button type="button" role="menuitem" onclick={() => startReply(activeMsg)}>
+        <Icon name="reply" />
+        回复
+      </button>
+      <button type="button" role="menuitem" onclick={() => copyMessage(activeMsg)}>
+        <Icon name="copy" />
+        复制
+      </button>
+      <button type="button" role="menuitem" onclick={() => startEdit(activeMsg)}>
+        <Icon name="edit" />
+        编辑
+      </button>
+      <button type="button" role="menuitem" onclick={() => openRevisions(activeMsg)}>
+        <Icon name="history" />
+        修订记录
+      </button>
+      <button type="button" role="menuitem" class="danger" disabled={sending} onclick={() => deleteFromMenu(activeMsg)}>
+        <Icon name="trash" />
+        删除
       </button>
     </div>
-  </footer>
+  {/if}
+
+  {#if revisionSheet}
+    <button type="button" class="scrim-dismiss" aria-label="关闭修订记录" tabindex="-1" onclick={() => { revisionRequest++; revisionSheet = null; }}></button>
+    <div class="bottom-sheet" role="dialog" aria-label="修订记录">
+      <div class="sheet-handle" aria-hidden="true"></div>
+      <h3>修订记录</h3>
+      <div class="sheet-scroll">
+        {#if revisionSheet.items === "loading"}
+          <p class="muted" role="status">正在读取修订…</p>
+        {:else if revisionSheet.items === "error"}
+          <p class="error-text" role="alert">无法读取修订记录</p>
+        {:else}
+          {#each revisionSheet.items as rev (rev.id)}
+            <div class="rev-item">
+              <small>{formatNoteTime(rev.createdAt)}{rev.id === revisionSheet.message.revisionId ? " · 当前" : ""}</small>
+              <p>{rev.kind === "source-only" ? "（仅划线）" : rev.text}</p>
+            </div>
+          {/each}
+        {/if}
+      </div>
+    </div>
+  {/if}
+
+  {#if confirmDeleteRoot}
+    <button type="button" class="scrim-dismiss" aria-label="取消删除" tabindex="-1" onclick={() => confirmDeleteRoot = false}></button>
+    <div class="bottom-sheet" role="alertdialog" aria-label="删除对话">
+      <div class="sheet-handle" aria-hidden="true"></div>
+      <h3>删除这条对话？</h3>
+      <p class="sheet-desc">标注与全部回复将移入回收站，随时可以恢复。</p>
+      <div class="sheet-actions">
+        <button type="button" class="sheet-btn danger" disabled={sending} onclick={deleteConversation}>确认删除</button>
+        <button type="button" class="sheet-btn" onclick={() => confirmDeleteRoot = false}>取消</button>
+      </div>
+    </div>
+  {/if}
 </div>
 
 <style>
@@ -850,8 +1146,9 @@
     align-items: center;
     gap: 4px;
     min-height: 52px;
-    padding: 2px 8px;
-    border-bottom: 1px solid var(--rule);
+    padding: 2px 6px;
+    background: var(--panel-surface);
+    border-bottom: 1px solid color-mix(in srgb, var(--ink) 8%, transparent);
   }
   .icon-btn {
     flex: none;
@@ -869,129 +1166,112 @@
   }
   .title-group h2 {
     margin: 0;
-    font-size: 17px;
-    font-weight: 500;
+    font-size: 16.5px;
+    font-weight: 600;
     line-height: 1.25;
   }
   .title-group small {
     display: block;
     font-size: 12px;
-    color: color-mix(in srgb, var(--ink) 64%, transparent);
+    color: color-mix(in srgb, var(--ink) 62%, transparent);
     overflow: hidden;
     white-space: nowrap;
     text-overflow: ellipsis;
   }
-  .text-btn {
+  .pinned-wrap {
     flex: none;
-    min-height: 44px;
-    padding-inline: 10px;
-    font-size: 14px;
-    font-weight: 500;
-    color: var(--accent);
-    white-space: nowrap;
-  }
-  .menu-dismiss {
-    position: fixed;
-    inset: 0;
-    z-index: 21;
-    background: transparent;
-    border: 0;
-  }
-  .conv-menu {
-    position: absolute;
-    top: calc(var(--safe-area-top, var(--top)) + 52px);
-    right: 12px;
-    z-index: 22;
-    min-width: 176px;
-    padding: 6px;
-    border-radius: 14px;
     background: var(--panel-surface);
-    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.2), 0 0 0 1px var(--rule);
-    display: flex;
-    flex-direction: column;
+    border-bottom: 1px solid color-mix(in srgb, var(--ink) 10%, transparent);
   }
-  .conv-menu button {
+  .pinned-quote {
     display: flex;
     align-items: center;
     gap: 10px;
-    min-height: 44px;
-    padding-inline: 12px;
-    border-radius: 10px;
-    color: var(--ink);
-    font-size: 14px;
+    width: 100%;
+    min-height: 52px;
+    padding: 8px 14px;
     text-align: start;
+    color: inherit;
   }
-  .conv-menu button :global(svg) { width: 18px; height: 18px; flex: none; }
-  .conv-menu button.danger, .danger { color: #b43c2c; }
-  :global(.reading-view.dark) .conv-menu button.danger,
-  :global(.reading-view.dark) .danger { color: #f08a7b; }
-  .confirm-strip {
+  .pin-bar {
     flex: none;
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px;
-    padding: 10px 16px;
-    background: color-mix(in srgb, #b43c2c 10%, var(--surface));
-    border-bottom: 1px solid var(--rule);
-    font-size: 13.5px;
+    align-self: stretch;
+    width: 3px;
+    border-radius: 2px;
+    background: var(--accent);
   }
-  .confirm-strip div { display: flex; gap: 12px; }
-  .confirm-strip button { min-height: 36px; padding-inline: 10px; font-size: 14px; font-weight: 500; }
-  .conv-scroll {
+  .pin-copy {
     flex: 1;
-    min-height: 0;
-    overflow-y: auto;
-    overscroll-behavior: contain;
-    padding: 14px 16px 20px;
-  }
-  .quote-card {
-    padding: 12px 14px;
-    border-inline-start: 3px solid var(--accent);
-    background: color-mix(in srgb, var(--ink) 4%, var(--surface));
-    border-radius: 0 12px 12px 0;
-    margin-bottom: 16px;
-  }
-  .quote-card p {
-    margin: 0;
-    font-size: 14.5px;
-    line-height: 1.65;
-    color: color-mix(in srgb, var(--ink) 86%, transparent);
-    overflow-wrap: anywhere;
-  }
-  .quote-toggle {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    min-height: 36px;
-    margin-top: 6px;
-    font-size: 12.5px;
-    color: var(--accent);
-  }
-  .quote-toggle :global(svg) { width: 15px; height: 15px; }
-  .snapshot-box {
-    margin-top: 10px;
-    padding-top: 10px;
-    border-top: 1px solid var(--rule);
+    min-width: 0;
     display: flex;
     flex-direction: column;
-    gap: 12px;
+    gap: 2px;
+  }
+  .pin-copy small {
+    font-size: 11.5px;
+    font-weight: 600;
+    color: var(--accent);
+    line-height: 1.2;
+  }
+  .pin-text {
+    font-size: 13.5px;
+    line-height: 1.45;
+    color: color-mix(in srgb, var(--ink) 84%, transparent);
+    overflow-wrap: anywhere;
+    display: -webkit-box;
+    line-clamp: 2;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+  .pin-text.expanded {
+    display: block;
+    line-clamp: unset;
+    -webkit-line-clamp: unset;
+  }
+  .pin-chevron {
+    flex: none;
+    display: grid;
+    place-items: center;
+    color: color-mix(in srgb, var(--ink) 48%, transparent);
+    transition: transform 160ms ease;
+  }
+  .pin-chevron.expanded { transform: rotate(180deg); }
+  .snapshot-box {
+    max-height: 220px;
+    overflow-y: auto;
+    padding: 8px 14px 12px;
+    border-top: 1px solid color-mix(in srgb, var(--ink) 8%, transparent);
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
   }
   .snapshot-item small {
     display: block;
     font-size: 11.5px;
-    color: color-mix(in srgb, var(--ink) 62%, transparent);
+    color: color-mix(in srgb, var(--ink) 58%, transparent);
     margin-bottom: 6px;
   }
   .snapshot-host {
     border: 1px solid var(--rule);
-    border-radius: 8px;
+    border-radius: 10px;
     padding: 10px;
     background: var(--surface);
     overflow: auto;
-    max-height: 240px;
+    max-height: 160px;
     font-size: 13px;
+  }
+  .conv-scroll {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    overflow-x: hidden;
+    overscroll-behavior: contain;
+    padding: 12px 12px 16px;
+    background: color-mix(in srgb, var(--ink) 3.5%, var(--surface));
+  }
+  :global(.reading-view.dark) .conv-scroll {
+    background: color-mix(in srgb, #000 22%, var(--surface));
   }
   .banner {
     display: flex;
@@ -999,7 +1279,7 @@
     justify-content: space-between;
     gap: 10px;
     padding: 10px 12px;
-    border-radius: 10px;
+    border-radius: 12px;
     margin-bottom: 12px;
     font-size: 13px;
   }
@@ -1007,53 +1287,90 @@
   :global(.reading-view.dark) .banner.error { color: #f4a498; }
   .banner.warn { background: color-mix(in srgb, var(--accent) 12%, var(--surface)); color: var(--accent); }
   .banner button { flex: none; min-height: 34px; padding-inline: 8px; font-weight: 500; }
-  .muted { color: color-mix(in srgb, var(--ink) 58%, transparent); font-size: 13.5px; }
+  .muted { color: color-mix(in srgb, var(--ink) 56%, transparent); font-size: 13.5px; }
   .error-text { color: #b43c2c; font-size: 13px; }
-  .state-hint { margin: 20px 4px; line-height: 1.6; }
+  .state-hint { margin: 28px 12px; text-align: center; line-height: 1.6; }
   .thread {
     list-style: none;
     margin: 0;
     padding: 0;
     display: flex;
     flex-direction: column;
-    gap: 12px;
+    gap: 8px;
   }
   .msg {
-    padding: 12px 14px;
-    border-radius: 14px;
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: flex-start;
+  }
+  .swipe-reply-badge {
+    position: absolute;
+    right: 10px;
+    display: grid;
+    place-items: center;
+    width: 34px;
+    height: 34px;
+    border-radius: 17px;
+    background: color-mix(in srgb, var(--ink) 12%, transparent);
+    color: var(--ink);
+    pointer-events: none;
+    transition: background 140ms ease, color 140ms ease;
+  }
+  .swipe-reply-badge :global(svg) { width: 18px; height: 18px; }
+  .swipe-reply-badge.ready {
+    background: var(--accent);
+    color: var(--surface);
+  }
+  .msg-bubble {
+    position: relative;
+    max-width: min(92%, 520px);
+    padding: 10px 12px 8px;
+    border-radius: 16px;
     background: var(--panel-surface);
-    box-shadow: inset 0 0 0 1px var(--rule);
+    color: var(--ink);
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08), inset 0 0 0 1px color-mix(in srgb, var(--ink) 6%, transparent);
+    touch-action: pan-y;
+    transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 180ms ease;
+    cursor: pointer;
   }
-  .msg.root-msg {
-    background: color-mix(in srgb, var(--accent) 5%, var(--panel-surface));
+  .msg-bubble.swiping { transition: none; }
+  .msg-bubble.root-bubble {
+    background: color-mix(in srgb, var(--accent) 6%, var(--panel-surface));
   }
-  .msg.highlighted {
-    box-shadow: inset 0 0 0 2px var(--accent);
+  .msg.highlighted .msg-bubble {
+    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.12), inset 0 0 0 2px var(--accent);
+  }
+  .msg-bubble:active {
+    background: color-mix(in srgb, var(--ink) 4%, var(--panel-surface));
   }
   .reply-quote {
     display: block;
     width: 100%;
     text-align: start;
-    min-height: 28px;
+    min-height: 26px;
     margin-bottom: 6px;
     padding: 4px 8px;
-    border-inline-start: 2px solid var(--rule);
+    border-inline-start: 2.5px solid var(--accent);
+    border-radius: 0 6px 6px 0;
+    background: color-mix(in srgb, var(--accent) 8%, transparent);
     font-size: 12.5px;
-    color: color-mix(in srgb, var(--ink) 66%, transparent);
+    line-height: 1.35;
+    color: color-mix(in srgb, var(--ink) 74%, transparent);
     overflow: hidden;
     white-space: nowrap;
     text-overflow: ellipsis;
   }
   .message-body {
     font-size: 15px;
-    line-height: 1.65;
+    line-height: 1.6;
     overflow-wrap: anywhere;
   }
-  .message-body :global(p) { margin: 0 0 8px; }
+  .message-body :global(p) { margin: 0 0 6px; }
   .message-body :global(p:last-child) { margin-bottom: 0; }
   .message-body :global(h1),
   .message-body :global(h2),
-  .message-body :global(h3) { margin: 10px 0 6px; font-size: 16px; font-weight: 600; }
+  .message-body :global(h3) { margin: 8px 0 4px; font-size: 16px; font-weight: 600; }
   .message-body :global(blockquote) {
     margin: 6px 0;
     padding-inline-start: 10px;
@@ -1061,7 +1378,7 @@
     opacity: 0.85;
   }
   .message-body :global(ul),
-  .message-body :global(ol) { margin: 6px 0; padding-inline-start: 20px; }
+  .message-body :global(ol) { margin: 4px 0; padding-inline-start: 20px; }
   .message-body :global(a) { color: var(--accent); text-decoration: underline; }
   .refs {
     display: flex;
@@ -1070,7 +1387,7 @@
     margin-top: 8px;
   }
   .ref-chip {
-    min-height: 30px;
+    min-height: 28px;
     padding: 2px 10px;
     border-radius: 999px;
     background: color-mix(in srgb, var(--accent) 10%, transparent);
@@ -1082,92 +1399,76 @@
     white-space: nowrap;
     text-overflow: ellipsis;
   }
-  .msg-footer {
+  .msg-meta {
     display: flex;
-    flex-wrap: wrap;
     align-items: center;
-    justify-content: space-between;
-    gap: 6px;
-    margin-top: 8px;
-    padding-top: 6px;
-    border-top: 1px solid color-mix(in srgb, var(--ink) 7%, transparent);
-  }
-  .msg-footer time {
-    font-size: 11.5px;
-    color: color-mix(in srgb, var(--ink) 56%, transparent);
-    font-variant-numeric: tabular-nums;
-  }
-  .msg-actions { display: flex; flex-wrap: wrap; gap: 2px; }
-  .msg-actions button {
-    min-height: 32px;
-    padding-inline: 8px;
-    border-radius: 8px;
-    font-size: 12.5px;
-    color: color-mix(in srgb, var(--ink) 74%, transparent);
-  }
-  .msg-actions button.danger { color: #b43c2c; }
-  :global(.reading-view.dark) .msg-actions button.danger { color: #f08a7b; }
-  .revisions {
-    margin-top: 8px;
-    padding: 8px 10px;
-    border-radius: 8px;
-    background: color-mix(in srgb, var(--ink) 4%, var(--surface));
-    display: flex;
-    flex-direction: column;
+    justify-content: flex-end;
     gap: 8px;
-  }
-  .rev-item small {
-    display: block;
-    font-size: 11.5px;
-    color: var(--accent);
+    margin-top: 4px;
+    font-size: 11px;
+    color: color-mix(in srgb, var(--ink) 52%, transparent);
     font-variant-numeric: tabular-nums;
   }
-  .rev-item p {
-    margin: 2px 0 0;
-    font-size: 13px;
-    white-space: pre-wrap;
-    overflow-wrap: anywhere;
+  .reply-count {
+    font-weight: 500;
+    color: var(--accent);
   }
-  .composer {
+  .composer-wrap {
     flex: none;
-    border-top: 1px solid var(--rule);
+    display: flex;
+    align-items: flex-end;
+    gap: 8px;
+    padding: 8px 10px calc(8px + var(--safe-area-bottom, var(--bottom)));
+    background: color-mix(in srgb, var(--ink) 3.5%, var(--surface));
+  }
+  :global(.reading-view.dark) .composer-wrap {
+    background: color-mix(in srgb, #000 22%, var(--surface));
+  }
+  .composer-pill {
+    flex: 1;
+    min-width: 0;
     background: var(--panel-surface);
-    padding: 8px 12px calc(8px + var(--safe-area-bottom, var(--bottom)));
+    border-radius: 22px;
+    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.08), inset 0 0 0 1px color-mix(in srgb, var(--ink) 8%, transparent);
+    overflow: hidden;
   }
   .context-bar {
     display: flex;
     align-items: center;
-    justify-content: space-between;
-    gap: 8px;
-    padding: 2px 4px 6px;
+    gap: 6px;
+    padding: 6px 8px 4px 12px;
+    border-bottom: 1px solid color-mix(in srgb, var(--ink) 7%, transparent);
     font-size: 12.5px;
     color: var(--accent);
   }
-  .context-bar span {
+  .context-icon { display: grid; place-items: center; flex: none; }
+  .context-icon :global(svg) { width: 15px; height: 15px; }
+  .context-text {
+    flex: 1;
+    min-width: 0;
     overflow: hidden;
     white-space: nowrap;
     text-overflow: ellipsis;
   }
-  .context-bar button {
+  .context-cancel {
     flex: none;
-    min-height: 28px;
-    padding-inline: 8px;
-    font-size: 12.5px;
+    display: grid;
+    place-items: center;
+    min-width: 30px;
+    min-height: 30px;
+    border-radius: 15px;
+    color: color-mix(in srgb, var(--ink) 56%, transparent);
   }
-  .input-row {
-    display: flex;
-    align-items: flex-end;
-    gap: 8px;
-  }
+  .context-cancel :global(svg) { width: 16px; height: 16px; }
+  .input-row { display: flex; }
   textarea {
     flex: 1;
     min-width: 0;
-    min-height: 44px;
-    max-height: 168px;
-    padding: 10px 12px;
-    border-radius: 14px;
-    border: 1px solid var(--rule);
-    background: var(--surface);
+    min-height: 40px;
+    max-height: 152px;
+    padding: 9px 14px;
+    border: 0;
+    background: transparent;
     color: var(--ink);
     font: inherit;
     font-size: 15px;
@@ -1177,24 +1478,146 @@
     -webkit-user-select: text;
     user-select: text;
   }
-  textarea:focus {
-    outline: 2px solid color-mix(in srgb, var(--accent) 60%, transparent);
-    outline-offset: -1px;
-  }
+  textarea:focus { outline: none; }
   .send-btn {
     flex: none;
     display: grid;
     place-items: center;
-    width: 44px;
-    height: 44px;
-    border-radius: 22px;
+    width: 42px;
+    height: 42px;
+    border-radius: 21px;
     background: var(--accent);
     color: var(--surface);
   }
-  .send-btn :global(svg) { width: 20px; height: 20px; }
+  .send-btn :global(svg) { width: 19px; height: 19px; }
   .send-btn:disabled {
     background: var(--control-fill);
     color: color-mix(in srgb, var(--ink) 40%, transparent);
     opacity: 1;
+  }
+  .menu-dismiss {
+    position: fixed;
+    inset: 0;
+    z-index: 21;
+    background: transparent;
+    border: 0;
+  }
+  .scrim-dismiss {
+    position: fixed;
+    inset: 0;
+    z-index: 25;
+    background: rgba(0, 0, 0, 0.36);
+    border: 0;
+    cursor: default;
+  }
+  .scrim-dismiss:active { background: rgba(0, 0, 0, 0.36); }
+  .floating-menu {
+    position: fixed;
+    z-index: 26;
+    min-width: 184px;
+    padding: 6px;
+    border-radius: 16px;
+    background: var(--panel-surface);
+    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.24), 0 0 0 1px color-mix(in srgb, var(--ink) 8%, transparent);
+    display: flex;
+    flex-direction: column;
+  }
+  .header-menu {
+    position: absolute;
+    top: calc(var(--safe-area-top, var(--top)) + 52px);
+    right: 10px;
+    z-index: 22;
+  }
+  .floating-menu button {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-height: 44px;
+    padding-inline: 14px;
+    border-radius: 10px;
+    color: var(--ink);
+    font-size: 14.5px;
+    text-align: start;
+  }
+  .floating-menu button :global(svg) { width: 18px; height: 18px; flex: none; opacity: 0.82; }
+  .floating-menu button.danger, .danger { color: #b43c2c; }
+  :global(.reading-view.dark) .floating-menu button.danger,
+  :global(.reading-view.dark) .danger { color: #f08a7b; }
+  .bottom-sheet {
+    position: fixed;
+    inset-inline: 0;
+    bottom: 0;
+    z-index: 26;
+    max-height: 70dvh;
+    display: flex;
+    flex-direction: column;
+    padding: 8px 18px calc(16px + var(--safe-area-bottom, var(--bottom)));
+    border-radius: 20px 20px 0 0;
+    background: var(--panel-surface);
+    color: var(--ink);
+    box-shadow: 0 -8px 30px rgba(0, 0, 0, 0.22);
+  }
+  .sheet-handle {
+    width: 36px;
+    height: 4px;
+    border-radius: 2px;
+    background: color-mix(in srgb, var(--ink) 18%, transparent);
+    margin: 2px auto 12px;
+  }
+  .bottom-sheet h3 {
+    margin: 0 0 10px;
+    font-size: 16.5px;
+    font-weight: 600;
+  }
+  .sheet-desc {
+    margin: 0 0 14px;
+    font-size: 14px;
+    line-height: 1.5;
+    color: color-mix(in srgb, var(--ink) 72%, transparent);
+  }
+  .sheet-scroll {
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .rev-item {
+    padding: 10px 12px;
+    border-radius: 12px;
+    background: color-mix(in srgb, var(--ink) 4%, var(--surface));
+  }
+  .rev-item small {
+    display: block;
+    font-size: 11.5px;
+    color: var(--accent);
+    font-variant-numeric: tabular-nums;
+  }
+  .rev-item p {
+    margin: 4px 0 0;
+    font-size: 14px;
+    line-height: 1.5;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+  .sheet-actions {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .sheet-btn {
+    min-height: 46px;
+    border-radius: 12px;
+    font-size: 15px;
+    font-weight: 500;
+    color: var(--ink);
+    background: color-mix(in srgb, var(--ink) 5%, transparent);
+  }
+  .sheet-btn.danger {
+    color: #fff;
+    background: #b43c2c;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .msg-bubble, .pin-chevron, .swipe-reply-badge { transition: none; }
   }
 </style>

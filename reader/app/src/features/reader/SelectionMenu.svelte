@@ -114,7 +114,6 @@
     >写笔记</button>
     <button type="button" disabled={busy} onclick={copyStored}>复制</button>
     <button type="button" class="danger" disabled={busy} onclick={removeStored}>删除</button>
-    <button type="button" disabled={busy} onclick={dismissStored}>关闭</button>
   </div>
 {:else}
   <div
@@ -129,7 +128,6 @@
     <button type="button" onmousedown={event => event.preventDefault()} disabled={busy} onclick={highlight}>划线</button>
     <button type="button" class="primary" onmousedown={event => event.preventDefault()} disabled={busy} onclick={compose}>笔记</button>
     <button type="button" onmousedown={event => event.preventDefault()} disabled={busy} onclick={copyNew}>复制</button>
-    <button type="button" onmousedown={event => event.preventDefault()} disabled={busy} onclick={() => engine.clearSelection()}>取消</button>
   </div>
 {/if}
 
@@ -148,11 +146,11 @@
   }
   .highlight-dismiss:active { background: transparent; }
   .selection-menu {
-    --menu-w: 248px;
-    --menu-bg: #1e332d;
-    --menu-ink: #f8f6f0;
-    --menu-rule: rgba(248, 246, 240, 0.16);
-    --menu-accent: #a7d9c8;
+    --menu-w: 198px;
+    --menu-bg: #1f2e29;
+    --menu-ink: #f7f5ef;
+    --menu-rule: rgba(247, 245, 239, 0.14);
+    --menu-accent: #9fd8c4;
     --menu-danger: #f5b3a8;
     position: fixed;
     z-index: 5;
@@ -162,25 +160,25 @@
     width: var(--menu-w);
     background: var(--menu-bg);
     color: var(--menu-ink);
-    border-radius: 14px;
-    box-shadow: 0 6px 20px rgba(0, 0, 0, 0.24), 0 0 0 1px rgba(255, 255, 255, 0.08);
+    border-radius: 22px;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.24), 0 0 0 1px rgba(255, 255, 255, 0.08);
     overflow: hidden;
   }
-  .selection-menu.stored { --menu-w: 260px; }
+  .selection-menu.stored { --menu-w: 204px; }
   :global(.reading-view.dark) .selection-menu {
     --menu-bg: #2f3330;
     --menu-ink: #f6f3e9;
     --menu-rule: rgba(246, 243, 233, 0.14);
-    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.48), 0 0 0 1px rgba(255, 255, 255, 0.14);
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.48), 0 0 0 1px rgba(255, 255, 255, 0.12);
   }
   .below {
     top: clamp(calc(var(--safe-area-top, var(--top)) + 4px), var(--below), calc(100% - var(--safe-area-bottom, var(--bottom)) - 52px));
   }
   .selection-menu button {
     flex: 1 0 auto;
-    min-width: 58px;
+    min-width: 62px;
     min-height: 44px;
-    padding-inline: 10px;
+    padding-inline: 12px;
     color: inherit;
     font-size: 14px;
     font-weight: 500;

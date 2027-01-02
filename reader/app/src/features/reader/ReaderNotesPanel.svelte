@@ -1,6 +1,6 @@
 <script lang="ts">
-  import { Button, Searchbar, Segmented } from "framework7-svelte";
-  import { onMount } from "svelte";
+  import { onMount, tick } from "svelte";
+  import Icon from "../../shared/components/Icon.svelte";
   import { getMessageClient } from "../../lib/data/message-adapter.ts";
   import { formatNoteTime } from "../../lib/data/note-composer.ts";
   import {
@@ -17,22 +17,29 @@
   let {
     engine,
     busy = false,
+    onClose,
     onOpenConversation,
     onResumeDraft,
     onJump,
   }: {
     engine: ReaderEngine;
     busy?: boolean;
+    onClose: () => void;
     onOpenConversation: (conversationId: string, highlightMessageId?: string | null) => void;
     onResumeDraft: (draft: SelectionDraft) => void;
     onJump: (move: () => Promise<unknown>) => Promise<void>;
   } = $props();
 
-  const scopes = ["全部", "笔记", "划线", "回收站"] as const;
+  const scopes = ["全部", "笔记", "划线"] as const;
   type Scope = (typeof scopes)[number];
 
   let scope = $state<Scope>("全部");
+  let trashView = $state(false);
+  let menuOpen = $state(false);
+  let searchOpen = $state(false);
   let query = $state("");
+  let searchInputEl: HTMLInputElement | undefined = $state();
+
   let notes = $state.raw<RootMessageView[]>([]);
   let more = $state(false);
   let loadingNotes = $state(false);
@@ -49,8 +56,17 @@
   let trashError = $state("");
   let restoringId = $state<string | null>(null);
 
+  let cardSheet = $state.raw<RootMessageView | null>(null);
+  let searchSheet = $state.raw<MessageSearchHit | null>(null);
+  let draftSheet = $state.raw<NoteDraft | null>(null);
+  let trashConfirm = $state.raw<DeletedMessage | null>(null);
+
   let loadNotesRequest = 0;
   let loadTrashRequest = 0;
+
+  let pressTimer: ReturnType<typeof setTimeout> | null = null;
+  let pressStart: { x: number; y: number; key: string } | null = null;
+  let suppressClickKey: string | null = null;
 
   const trimmedQuery = $derived(query.trim());
   const filteredNotes = $derived(
@@ -60,6 +76,70 @@
         ? notes.filter(note => note.kind === "source-only" && !note.latestText)
         : notes,
   );
+  const groupedNotes = $derived.by(() => {
+    const groups: { section: string; label: string; items: RootMessageView[] }[] = [];
+    for (const note of filteredNotes) {
+      const section = note.source.section;
+      const last = groups.at(-1);
+      if (last && last.section === section) last.items.push(note);
+      else groups.push({ section, label: engine.getSectionLabel(section), items: [note] });
+    }
+    return groups;
+  });
+
+  function clearPress() {
+    if (pressTimer !== null) {
+      clearTimeout(pressTimer);
+      pressTimer = null;
+    }
+    pressStart = null;
+  }
+
+  function onCardPointerDown(event: PointerEvent, key: string, onLongPress: () => void) {
+    if (!event.isPrimary || event.button === 2) return;
+    clearPress();
+    pressStart = { x: event.clientX, y: event.clientY, key };
+    pressTimer = setTimeout(() => {
+      pressTimer = null;
+      if (pressStart?.key === key) {
+        suppressClickKey = key;
+        pressStart = null;
+        onLongPress();
+      }
+    }, 450);
+  }
+
+  function onCardPointerMove(event: PointerEvent) {
+    if (!pressStart) return;
+    if (Math.hypot(event.clientX - pressStart.x, event.clientY - pressStart.y) > 8) {
+      clearPress();
+    }
+  }
+
+  function onCardPointerEnd() {
+    clearPress();
+  }
+
+  function handleCardClick(key: string, action: () => void) {
+    if (suppressClickKey === key) {
+      suppressClickKey = null;
+      return;
+    }
+    action();
+  }
+
+  function handleCardKeydown(event: KeyboardEvent, action: () => void) {
+    if (event.key === "Enter" || event.key === " ") {
+      event.preventDefault();
+      action();
+    }
+  }
+
+  function handleCardContextMenu(event: MouseEvent, onLongPress: () => void) {
+    event.preventDefault();
+    clearPress();
+    onLongPress();
+  }
 
   function loadDrafts() {
     try {
@@ -70,6 +150,7 @@
   }
 
   function removeDraft(draft: NoteDraft) {
+    draftSheet = null;
     if (!draft.source) return;
     try {
       discardDraft(draftKey(engine.getEditionId(), `source:${draft.source.anchor.canonicalLocator}`));
@@ -77,6 +158,7 @@
       // Ignore storage error
     }
     loadDrafts();
+    engine.showToast("已丢弃草稿");
   }
 
   async function loadNotes(reset = false) {
@@ -115,6 +197,7 @@
 
   async function restore(item: DeletedMessage) {
     if (restoringId) return;
+    trashConfirm = null;
     restoringId = item.id;
     trashError = "";
     try {
@@ -133,13 +216,47 @@
     }
   }
 
+  async function deleteNoteFromSheet(note: RootMessageView) {
+    cardSheet = null;
+    const removed = await engine.deleteRootNote(note.messageId);
+    if (removed) await loadNotes(true);
+  }
+
+  async function copyText(text: string) {
+    cardSheet = null;
+    searchSheet = null;
+    try {
+      const ok = await engine.copyText(text);
+      engine.showToast(ok ? "已复制" : "无可复制内容");
+    } catch {
+      engine.showToast("复制失败，请重试");
+    }
+  }
+
+  async function exportSingle(conversationId: string) {
+    cardSheet = null;
+    try {
+      const saved = await exportNotesMarkdown(
+        getMessageClient(),
+        engine.getEditionId(),
+        conversationId,
+        id => engine.getSectionLabel(id),
+      );
+      if (saved === true) engine.showToast("已导出 Markdown");
+      else if (saved === null) engine.showToast("暂无可导出的笔记");
+    } catch {
+      engine.showToast("导出失败，请重试");
+    }
+  }
+
   export async function reload() {
     loadDrafts();
     await loadNotes(true);
-    if (scope === "回收站") await loadTrash();
+    if (trashView) await loadTrash();
   }
 
   export async function exportMarkdown() {
+    menuOpen = false;
     try {
       const saved = await exportNotesMarkdown(
         getMessageClient(),
@@ -154,7 +271,45 @@
     }
   }
 
+  export function back(): boolean {
+    if (cardSheet) { cardSheet = null; return true; }
+    if (searchSheet) { searchSheet = null; return true; }
+    if (draftSheet) { draftSheet = null; return true; }
+    if (trashConfirm) { trashConfirm = null; return true; }
+    if (menuOpen) { menuOpen = false; return true; }
+    if (searchOpen) {
+      searchOpen = false;
+      query = "";
+      return true;
+    }
+    if (trashView) {
+      trashView = false;
+      loadDrafts();
+      return true;
+    }
+    return false;
+  }
+
+  function openSearch() {
+    searchOpen = true;
+    void tick().then(() => searchInputEl?.focus());
+  }
+
+  function closeSearch() {
+    searchOpen = false;
+    query = "";
+  }
+
+  function openTrash() {
+    menuOpen = false;
+    searchOpen = false;
+    query = "";
+    trashView = true;
+    void loadTrash();
+  }
+
   function jumpHit(hit: MessageSearchHit) {
+    searchSheet = null;
     if (hit.target) {
       return onJump(() => engine.jumpToNote(hit as NotesHit));
     }
@@ -165,16 +320,14 @@
     });
   }
 
-  function switchScope(next: Scope) {
-    scope = next;
-    if (next === "回收站") void loadTrash();
-    else loadDrafts();
+  function jumpNote(note: RootMessageView) {
+    cardSheet = null;
+    return onJump(() => engine.jumpToLocator(note.source.canonicalLocator));
   }
 
   $effect(() => {
     const text = trimmedQuery;
-    const isTrash = scope === "回收站";
-    if (isTrash || !text) {
+    if (trashView || !searchOpen || !text) {
       searchRequest++;
       searchStatus = "idle";
       searchResults = [];
@@ -202,6 +355,7 @@
     loadDrafts();
     void loadNotes(true);
     return () => {
+      clearPress();
       loadNotesRequest++;
       loadTrashRequest++;
       searchRequest++;
@@ -209,245 +363,559 @@
   });
 </script>
 
-<div class="filters">
-  <Segmented strong>
-    {#each scopes as tab}
-      <Button
+<div class="notes-shell">
+  <header class="notes-header">
+    {#if trashView}
+      <button type="button" class="icon-btn" aria-label="返回笔记" onclick={() => { trashView = false; loadDrafts(); }}>
+        <Icon name="back" />
+      </button>
+      <h2>回收站</h2>
+    {:else}
+      <button type="button" class="icon-btn" aria-label="返回阅读" onclick={onClose}>
+        <Icon name="back" />
+      </button>
+      <h2>{engine.bookTitle || "笔记"}</h2>
+      <button
         type="button"
-        active={scope === tab}
-        aria-pressed={scope === tab}
-        onclick={() => switchScope(tab)}
-      >{tab}</Button>
-    {/each}
-  </Segmented>
-  {#if scope !== "回收站"}
-    <Searchbar
-      customSearch
-      backdrop={false}
-      disableButton={false}
-      placeholder="搜索笔记、回复或原文"
-      value={query}
-      onInput={(event: Event) => query = (event.target as HTMLInputElement).value}
-      onSearchbarClear={() => query = ""}
-    />
-  {/if}
-</div>
-
-<div class="notes-body">
-  {#if scope === "回收站"}
-    {#if trashError}<p class="error-text" role="alert">{trashError}</p>{/if}
-    {#if loadingTrash && !trash.length}
-      <p class="hint" role="status">正在读取回收站…</p>
-    {:else}
-      {#each trash as item (item.id)}
-        <div class="note-row">
-          <div class="note-main static">
-            <div class="meta-line">
-              <small>{item.root ? "对话" : "回复"}</small>
-              <time>{formatNoteTime(item.deletedAt)}</time>
-            </div>
-            <span class="quote">{item.preview || "（无预览内容）"}</span>
-          </div>
-          <button
-            type="button"
-            class="row-action"
-            disabled={restoringId !== null}
-            onclick={() => restore(item)}
-          >{restoringId === item.id ? "恢复中…" : "恢复"}</button>
-        </div>
-      {:else}
-        <p class="hint">回收站为空</p>
-      {/each}
-    {/if}
-  {:else if trimmedQuery}
-    {#if searchStatus === "searching"}
-      <p class="hint" role="status">正在搜索…</p>
-    {:else if searchStatus === "error"}
-      <p class="error-text" role="alert">搜索失败，请重试</p>
-    {:else}
-      {#each searchResults as hit (hit.messageId + (hit.target?.kind ?? ""))}
-        <div class="note-row">
-          <button
-            type="button"
-            class="note-main entry"
-            disabled={busy}
-            onclick={() => onOpenConversation(hit.conversationId, hit.messageId)}
-          >
-            <div class="meta-line">
-              <small>{engine.getSectionLabel(hit.section)}</small>
-              {#if hit.target}<time>{formatNoteTime(hit.target.updatedAt)}</time>{/if}
-            </div>
-            <span class="quote">{hit.selectedText}</span>
-            {#if hit.text}<strong>{hit.text}</strong>{/if}
-          </button>
-          <button
-            type="button"
-            class="row-action"
-            disabled={busy}
-            onclick={() => jumpHit(hit)}
-          >回原文</button>
-        </div>
-      {:else}
-        <p class="hint">没有匹配的笔记或原文</p>
-      {/each}
-    {/if}
-  {:else}
-    {#if drafts.length}
-      <section class="drafts" aria-label="未发送草稿">
-        <h3>未发送草稿</h3>
-        {#each drafts as draft (draft.savedAt + (draft.source?.anchor.canonicalLocator ?? ""))}
-          <div class="note-row draft-row">
-            <button
-              type="button"
-              class="note-main"
-              onclick={() => draft.source && onResumeDraft(draft.source)}
-            >
-              <div class="meta-line">
-                <small>草稿</small>
-                <time>{formatNoteTime(draft.savedAt)}</time>
-              </div>
-              <span class="quote">{draft.source?.text ?? ""}</span>
-              <strong>{draft.preview || draft.body}</strong>
-            </button>
-            <button
-              type="button"
-              class="row-action danger"
-              onclick={() => removeDraft(draft)}
-            >丢弃</button>
-          </div>
-        {/each}
-      </section>
-    {/if}
-
-    {#if notesError}<p class="error-text" role="alert">{notesError}</p>{/if}
-
-    {#each filteredNotes as note (note.messageId)}
-      <div class="note-row">
-        <button
-          type="button"
-          class="note-main entry"
-          disabled={busy}
-          onclick={() => onOpenConversation(note.conversationId)}
-        >
-          <div class="meta-line">
-            <small>{engine.getSectionLabel(note.source.section)}</small>
-            <time>{formatNoteTime(note.updatedAt)}</time>
-          </div>
-          <span class:quote={!!(note.text || note.latestText)}>{note.source.selectedText}</span>
-          {#if note.text || note.latestText}
-            <strong>{note.text || note.latestText}</strong>
-          {/if}
-        </button>
-        <button
-          type="button"
-          class="row-action"
-          disabled={busy}
-          onclick={() => onJump(() => engine.jumpToLocator(note.source.canonicalLocator))}
-        >跳回原文</button>
-      </div>
-    {:else}
-      {#if !loadingNotes && !notesError}
-        <p class="hint">
-          {scope === "笔记" ? "本书暂无笔记" : scope === "划线" ? "本书暂无纯划线" : "本书暂无笔记和标注"}
-        </p>
-      {/if}
-    {/each}
-
-    {#if more}
-      <button type="button" class="load-more" disabled={loadingNotes} onclick={() => loadNotes(false)}>
-        {loadingNotes ? "正在读取…" : "加载更多"}
+        class="icon-btn"
+        aria-label="笔记菜单"
+        aria-expanded={menuOpen}
+        onclick={() => menuOpen = !menuOpen}
+      >
+        <Icon name="more" />
       </button>
     {/if}
+  </header>
+
+  {#if menuOpen}
+    <button type="button" class="menu-dismiss" aria-label="关闭菜单" tabindex="-1" onclick={() => menuOpen = false}></button>
+    <div class="floating-menu" role="menu" aria-label="笔记操作">
+      <button type="button" role="menuitem" onclick={openTrash}>
+        <Icon name="trash" />
+        回收站
+      </button>
+      <button type="button" role="menuitem" onclick={exportMarkdown}>
+        <Icon name="export" />
+        导出 Markdown
+      </button>
+    </div>
+  {/if}
+
+  <div class="notes-sheet">
+    {#if !trashView}
+      <div class="tabs-bar">
+        {#if searchOpen}
+          <div class="search-inline">
+            <Icon name="search" />
+            <input
+              bind:this={searchInputEl}
+              type="search"
+              aria-label="搜索笔记、回复或原文"
+              placeholder="搜索笔记、回复或原文"
+              bind:value={query}
+            />
+            <button type="button" class="clear-search" aria-label="关闭搜索" onclick={closeSearch}>
+              <Icon name="clear" />
+            </button>
+          </div>
+        {:else}
+          <div class="tabs" role="group" aria-label="筛选笔记">
+            {#each scopes as tab}
+              <button
+                type="button"
+                class="tab"
+                class:active={scope === tab}
+                aria-pressed={scope === tab}
+                onclick={() => { scope = tab; loadDrafts(); }}
+              >
+                {tab}
+              </button>
+            {/each}
+          </div>
+          <button type="button" class="search-circle" aria-label="搜索笔记" onclick={openSearch}>
+            <Icon name="search" />
+          </button>
+        {/if}
+      </div>
+    {/if}
+
+    <div class="notes-scroll">
+      {#if trashView}
+        {#if trashError}<p class="error-text" role="alert">{trashError}</p>{/if}
+        {#if loadingTrash && !trash.length}
+          <p class="hint" role="status">正在读取回收站…</p>
+        {:else}
+          {#each trash as item (item.id)}
+            <div class="card-group">
+              <div
+                class="excerpt-card"
+                role="button"
+                tabindex="0"
+                onclick={() => trashConfirm = item}
+                onkeydown={e => handleCardKeydown(e, () => trashConfirm = item)}
+              >
+                <div class="badge-line">
+                  <span class="pill-badge">{item.root ? "对话" : "回复"}</span>
+                </div>
+                <p class="excerpt-quote">{item.preview || "（无预览内容）"}</p>
+              </div>
+              <time class="card-time">{formatNoteTime(item.deletedAt)}</time>
+            </div>
+          {:else}
+            <p class="hint">回收站为空</p>
+          {/each}
+        {/if}
+      {:else if searchOpen && trimmedQuery}
+        {#if searchStatus === "searching"}
+          <p class="hint" role="status">正在搜索…</p>
+        {:else if searchStatus === "error"}
+          <p class="error-text" role="alert">搜索失败，请重试</p>
+        {:else}
+          {#each searchResults as hit (hit.messageId + (hit.target?.kind ?? ""))}
+            {@const key = `s:${hit.messageId}:${hit.target?.kind ?? ""}`}
+            <div class="card-group">
+              <div
+                class="excerpt-card entry"
+                role="button"
+                tabindex="0"
+                aria-disabled={busy}
+                onpointerdown={e => onCardPointerDown(e, key, () => searchSheet = hit)}
+                onpointermove={onCardPointerMove}
+                onpointerup={onCardPointerEnd}
+                onpointercancel={onCardPointerEnd}
+                onclick={() => handleCardClick(key, () => { if (!busy) onOpenConversation(hit.conversationId, hit.messageId); })}
+                oncontextmenu={e => handleCardContextMenu(e, () => searchSheet = hit)}
+                onkeydown={e => handleCardKeydown(e, () => { if (!busy) onOpenConversation(hit.conversationId, hit.messageId); })}
+              >
+                <small class="card-chapter">{engine.getSectionLabel(hit.section)}</small>
+                <p class="excerpt-quote">{hit.selectedText}</p>
+                {#if hit.text}
+                  <div class="excerpt-note">{hit.text}</div>
+                {/if}
+              </div>
+              {#if hit.target}
+                <time class="card-time">{formatNoteTime(hit.target.updatedAt)}</time>
+              {/if}
+            </div>
+          {:else}
+            <p class="hint">没有匹配的笔记或原文</p>
+          {/each}
+        {/if}
+      {:else}
+        {#if drafts.length}
+          <section class="draft-section" aria-label="未发送草稿">
+            <h3 class="chapter-heading">未发送草稿</h3>
+            {#each drafts as draft (draft.savedAt + (draft.source?.anchor.canonicalLocator ?? ""))}
+              {@const key = `d:${draft.source?.anchor.canonicalLocator ?? draft.savedAt}`}
+              <div class="card-group">
+                <div
+                  class="excerpt-card draft-card"
+                  role="button"
+                  tabindex="0"
+                  onpointerdown={e => onCardPointerDown(e, key, () => draftSheet = draft)}
+                  onpointermove={onCardPointerMove}
+                  onpointerup={onCardPointerEnd}
+                  onpointercancel={onCardPointerEnd}
+                  onclick={() => handleCardClick(key, () => { if (draft.source) onResumeDraft(draft.source); })}
+                  oncontextmenu={e => handleCardContextMenu(e, () => draftSheet = draft)}
+                  onkeydown={e => handleCardKeydown(e, () => { if (draft.source) onResumeDraft(draft.source); })}
+                >
+                  <div class="badge-line"><span class="pill-badge accent">草稿</span></div>
+                  {#if draft.source?.text}
+                    <p class="excerpt-quote">{draft.source.text}</p>
+                  {/if}
+                  <div class="excerpt-note">{draft.preview || draft.body}</div>
+                </div>
+                <time class="card-time">{formatNoteTime(draft.savedAt)}</time>
+              </div>
+            {/each}
+          </section>
+        {/if}
+
+        {#if notesError}<p class="error-text" role="alert">{notesError}</p>{/if}
+
+        {#each groupedNotes as group (group.section + ":" + group.items[0].messageId)}
+          <section class="chapter-group">
+            <h3 class="chapter-heading">{group.label}</h3>
+            {#each group.items as note (note.messageId)}
+              {@const key = `n:${note.messageId}`}
+              <div class="card-group">
+                <div
+                  class="excerpt-card entry"
+                  role="button"
+                  tabindex="0"
+                  aria-disabled={busy}
+                  onpointerdown={e => onCardPointerDown(e, key, () => cardSheet = note)}
+                  onpointermove={onCardPointerMove}
+                  onpointerup={onCardPointerEnd}
+                  onpointercancel={onCardPointerEnd}
+                  onclick={() => handleCardClick(key, () => { if (!busy) onOpenConversation(note.conversationId); })}
+                  oncontextmenu={e => handleCardContextMenu(e, () => cardSheet = note)}
+                  onkeydown={e => handleCardKeydown(e, () => { if (!busy) onOpenConversation(note.conversationId); })}
+                >
+                  <p class="excerpt-quote">{note.source.selectedText}</p>
+                  {#if note.text || note.latestText}
+                    <div class="excerpt-note">{note.text || note.latestText}</div>
+                  {/if}
+                </div>
+                <time class="card-time">{formatNoteTime(note.updatedAt)}</time>
+              </div>
+            {/each}
+          </section>
+        {:else}
+          {#if !loadingNotes && !notesError}
+            <p class="hint">
+              {scope === "笔记" ? "本书暂无笔记" : scope === "划线" ? "本书暂无纯划线" : "本书暂无笔记和标注"}
+            </p>
+          {/if}
+        {/each}
+
+        {#if more}
+          <button type="button" class="load-more" disabled={loadingNotes} onclick={() => loadNotes(false)}>
+            {loadingNotes ? "正在读取…" : "加载更多"}
+          </button>
+        {/if}
+      {/if}
+    </div>
+  </div>
+
+  {#if cardSheet}
+    {@const active = cardSheet}
+    <button type="button" class="scrim-dismiss" aria-label="关闭操作" tabindex="-1" onclick={() => cardSheet = null}></button>
+    <div class="bottom-sheet" role="dialog" aria-label="书摘操作">
+      <div class="sheet-handle" aria-hidden="true"></div>
+      <p class="sheet-quote">{active.source.selectedText}</p>
+      <div class="sheet-list">
+        <button type="button" onclick={() => jumpNote(active)}>
+          <Icon name="jump" />
+          跳回原文
+        </button>
+        <button type="button" onclick={() => copyText(active.source.selectedText)}>
+          <Icon name="copy" />
+          复制原文
+        </button>
+        <button type="button" onclick={() => exportSingle(active.conversationId)}>
+          <Icon name="export" />
+          导出本条 Markdown
+        </button>
+        <button type="button" class="danger" onclick={() => deleteNoteFromSheet(active)}>
+          <Icon name="trash" />
+          删除
+        </button>
+      </div>
+    </div>
+  {/if}
+
+  {#if searchSheet}
+    {@const activeHit = searchSheet}
+    <button type="button" class="scrim-dismiss" aria-label="关闭操作" tabindex="-1" onclick={() => searchSheet = null}></button>
+    <div class="bottom-sheet" role="dialog" aria-label="书摘操作">
+      <div class="sheet-handle" aria-hidden="true"></div>
+      <p class="sheet-quote">{activeHit.selectedText}</p>
+      <div class="sheet-list">
+        <button type="button" onclick={() => jumpHit(activeHit)}>
+          <Icon name="jump" />
+          跳回原文
+        </button>
+        <button type="button" onclick={() => copyText(activeHit.selectedText)}>
+          <Icon name="copy" />
+          复制原文
+        </button>
+      </div>
+    </div>
+  {/if}
+
+  {#if draftSheet}
+    {@const activeDraft = draftSheet}
+    <button type="button" class="scrim-dismiss" aria-label="关闭操作" tabindex="-1" onclick={() => draftSheet = null}></button>
+    <div class="bottom-sheet" role="dialog" aria-label="草稿操作">
+      <div class="sheet-handle" aria-hidden="true"></div>
+      <p class="sheet-quote">{activeDraft.preview || activeDraft.body}</p>
+      <div class="sheet-list">
+        <button type="button" onclick={() => { draftSheet = null; if (activeDraft.source) onResumeDraft(activeDraft.source); }}>
+          <Icon name="edit" />
+          继续编辑
+        </button>
+        <button type="button" class="danger" onclick={() => removeDraft(activeDraft)}>
+          <Icon name="trash" />
+          丢弃草稿
+        </button>
+      </div>
+    </div>
+  {/if}
+
+  {#if trashConfirm}
+    {@const activeItem = trashConfirm}
+    <button type="button" class="scrim-dismiss" aria-label="取消恢复" tabindex="-1" onclick={() => trashConfirm = null}></button>
+    <div class="bottom-sheet" role="alertdialog" aria-label="恢复记录">
+      <div class="sheet-handle" aria-hidden="true"></div>
+      <h3>{activeItem.root ? "恢复这条对话？" : "恢复这条回复？"}</h3>
+      <p class="sheet-desc">{activeItem.preview || "（无预览内容）"}</p>
+      <div class="sheet-actions">
+        <button type="button" class="sheet-btn primary" disabled={restoringId !== null} onclick={() => restore(activeItem)}>
+          {restoringId === activeItem.id ? "恢复中…" : "确认恢复"}
+        </button>
+        <button type="button" class="sheet-btn" onclick={() => trashConfirm = null}>取消</button>
+      </div>
+    </div>
   {/if}
 </div>
 
 <style>
-  .filters {
-    flex: none;
-    padding: 0 16px 8px;
-    --f7-searchbar-input-text-color: var(--ink);
-    --f7-searchbar-bg-color: transparent;
-    --f7-searchbar-input-bg-color: color-mix(in srgb, var(--ink) 7%, var(--surface));
-  }
-  .filters :global(.searchbar) { position: relative; margin-top: 8px; }
-  .notes-body {
-    flex: 1;
-    min-height: 0;
-    overflow-y: auto;
-    overscroll-behavior: contain;
-    padding-bottom: calc(16px + var(--bottom));
-  }
-  .drafts {
-    border-bottom: 1px solid var(--rule);
-    background: color-mix(in srgb, var(--accent) 4%, transparent);
-  }
-  .drafts h3 {
-    margin: 0;
-    padding: 10px 20px 2px;
-    font-size: 12px;
-    font-weight: 600;
-    color: var(--accent);
-  }
-  .note-row {
+  .notes-shell {
+    position: relative;
     display: flex;
-    align-items: stretch;
-    border-bottom: 1px solid var(--rule);
+    flex-direction: column;
+    height: 100%;
+    background: color-mix(in srgb, var(--ink) 5%, var(--surface));
+    color: var(--ink);
   }
-  .note-main {
+  :global(.reading-view.dark) .notes-shell {
+    background: color-mix(in srgb, #000 30%, var(--surface));
+  }
+  .notes-header {
+    position: relative;
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    min-height: 52px;
+    padding: 2px 6px;
+  }
+  .notes-header h2 {
     flex: 1;
     min-width: 0;
-    display: block;
-    text-align: start;
-    padding: 12px 10px 12px 20px;
-    color: inherit;
-    overflow-wrap: anywhere;
+    margin: 0;
+    font-size: 17px;
+    font-weight: 500;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
   }
-  .note-main.static { cursor: default; }
-  .meta-line {
+  .icon-btn {
+    flex: none;
+    display: grid;
+    place-items: center;
+    min-width: 44px;
+    min-height: 44px;
+    border-radius: 22px;
+    color: inherit;
+  }
+  .menu-dismiss {
+    position: fixed;
+    inset: 0;
+    z-index: 19;
+    background: transparent;
+    border: 0;
+  }
+  .floating-menu {
+    position: absolute;
+    top: 50px;
+    right: 10px;
+    z-index: 20;
+    min-width: 172px;
+    padding: 6px;
+    border-radius: 16px;
+    background: var(--panel-surface);
+    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.22), 0 0 0 1px color-mix(in srgb, var(--ink) 8%, transparent);
+    display: flex;
+    flex-direction: column;
+  }
+  .floating-menu button {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-height: 44px;
+    padding-inline: 14px;
+    border-radius: 10px;
+    color: var(--ink);
+    font-size: 14.5px;
+    text-align: start;
+  }
+  .floating-menu button :global(svg) { width: 18px; height: 18px; opacity: 0.82; }
+  .notes-sheet {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    border-radius: 20px 20px 0 0;
+    background: var(--surface);
+    box-shadow: 0 -2px 14px rgba(0, 0, 0, 0.06);
+    overflow: hidden;
+  }
+  .tabs-bar {
+    flex: none;
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: 8px;
-    margin-bottom: 4px;
+    min-height: 52px;
+    padding: 6px 14px 4px 18px;
+    border-bottom: 1px solid color-mix(in srgb, var(--ink) 7%, transparent);
   }
-  .meta-line small { color: var(--accent); font-size: 12px; }
-  .meta-line time {
-    flex: none;
-    font-size: 11.5px;
-    color: color-mix(in srgb, var(--ink) 56%, transparent);
-    font-variant-numeric: tabular-nums;
+  .tabs {
+    display: flex;
+    align-items: center;
+    gap: 20px;
   }
-  .note-main span, .note-main strong { display: block; margin-block: 3px; font-size: 14.5px; line-height: 1.5; }
-  .note-main .quote {
-    border-inline-start: 2px solid var(--rule);
-    padding-inline-start: 10px;
-    font-size: 13.5px;
-    opacity: 0.78;
-  }
-  .note-main strong {
+  .tab {
+    position: relative;
+    min-height: 40px;
+    padding-inline: 2px;
+    font-size: 14.5px;
     font-weight: 500;
-    white-space: pre-wrap;
+    color: color-mix(in srgb, var(--ink) 56%, transparent);
+  }
+  .tab.active {
+    color: var(--ink);
+    font-weight: 600;
+  }
+  .tab.active::after {
+    content: "";
+    position: absolute;
+    left: 50%;
+    bottom: 2px;
+    width: 18px;
+    height: 3px;
+    border-radius: 2px;
+    background: var(--accent);
+    transform: translateX(-50%);
+  }
+  .search-circle {
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: 36px;
+    height: 36px;
+    min-height: 36px;
+    border-radius: 18px;
+    background: color-mix(in srgb, var(--ink) 7%, transparent);
+    color: var(--ink);
+  }
+  .search-circle :global(svg) { width: 18px; height: 18px; }
+  .search-inline {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 38px;
+    padding: 0 6px 0 12px;
+    border-radius: 19px;
+    background: color-mix(in srgb, var(--ink) 7%, transparent);
+  }
+  .search-inline :global(svg) { width: 18px; height: 18px; opacity: 0.6; flex: none; }
+  .search-inline input {
+    flex: 1;
+    min-width: 0;
+    height: 36px;
+    border: 0;
+    background: transparent;
+    color: var(--ink);
+    font: inherit;
+    font-size: 14.5px;
+  }
+  .search-inline input:focus { outline: none; }
+  .search-inline input::-webkit-search-cancel-button { display: none; }
+  .clear-search {
+    flex: none;
+    display: grid;
+    place-items: center;
+    min-width: 32px;
+    min-height: 32px;
+    border-radius: 16px;
+    color: color-mix(in srgb, var(--ink) 64%, transparent);
+  }
+  .notes-scroll {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: 8px 16px calc(24px + var(--bottom));
+  }
+  .chapter-heading {
+    margin: 14px 4px 10px;
+    font-size: 16px;
+    font-weight: 500;
+    letter-spacing: 0.01em;
+    color: color-mix(in srgb, var(--ink) 88%, transparent);
+  }
+  .card-group {
+    margin-bottom: 14px;
+  }
+  .excerpt-card {
+    padding: 14px 16px;
+    border-radius: 14px;
+    background: var(--panel-surface);
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05), inset 0 0 0 1px color-mix(in srgb, var(--ink) 7%, transparent);
+    cursor: pointer;
+    transition: transform 120ms ease, background 120ms ease;
+    overflow-wrap: anywhere;
+  }
+  :global(.reading-view.dark) .excerpt-card {
+    background: color-mix(in srgb, #fff 5%, var(--surface));
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.06);
+  }
+  .excerpt-card:active {
+    transform: scale(0.99);
+    background: color-mix(in srgb, var(--ink) 4%, var(--panel-surface));
+  }
+  .badge-line { margin-bottom: 6px; }
+  .pill-badge {
+    display: inline-block;
+    padding: 1px 8px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 500;
+    background: color-mix(in srgb, var(--ink) 8%, transparent);
+    color: color-mix(in srgb, var(--ink) 72%, transparent);
+  }
+  .pill-badge.accent {
+    background: color-mix(in srgb, var(--accent) 14%, transparent);
+    color: var(--accent);
+  }
+  .card-chapter {
+    display: block;
+    margin-bottom: 6px;
+    font-size: 12px;
+    color: var(--accent);
+  }
+  .excerpt-quote {
+    margin: 0;
+    font-size: 15px;
+    line-height: 1.65;
+    color: var(--ink);
     display: -webkit-box;
-    line-clamp: 3;
-    -webkit-line-clamp: 3;
+    line-clamp: 4;
+    -webkit-line-clamp: 4;
     -webkit-box-orient: vertical;
     overflow: hidden;
   }
-  .row-action {
-    flex: none;
-    align-self: center;
-    min-width: 56px;
-    min-height: 44px;
-    padding-inline: 12px;
-    margin-inline-end: 6px;
+  .excerpt-note {
+    margin-top: 10px;
+    padding: 10px 12px;
     border-radius: 10px;
-    font-size: 12.5px;
-    font-weight: 500;
-    color: var(--accent);
-    white-space: nowrap;
+    background: color-mix(in srgb, var(--ink) 5%, transparent);
+    font-size: 13.5px;
+    line-height: 1.55;
+    color: color-mix(in srgb, var(--ink) 74%, transparent);
+    white-space: pre-wrap;
+    display: -webkit-box;
+    line-clamp: 4;
+    -webkit-line-clamp: 4;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
   }
-  .row-action.danger { color: #b43c2c; }
-  :global(.reading-view.dark) .row-action.danger { color: #f08a7b; }
+  :global(.reading-view.dark) .excerpt-note {
+    background: rgba(255, 255, 255, 0.06);
+  }
+  .card-time {
+    display: block;
+    margin: 5px 4px 0;
+    text-align: end;
+    font-size: 11.5px;
+    color: color-mix(in srgb, var(--ink) 48%, transparent);
+    font-variant-numeric: tabular-nums;
+  }
   .load-more {
     display: block;
     width: 100%;
@@ -455,7 +923,95 @@
     color: var(--accent);
     font-size: 14px;
   }
-  .hint, .error-text { margin: 20px; font-size: 14px; }
+  .hint, .error-text {
+    margin: 36px 16px;
+    text-align: center;
+    font-size: 14px;
+    color: color-mix(in srgb, var(--ink) 56%, transparent);
+  }
   .error-text { color: #b43c2c; }
   :global(.reading-view.dark) .error-text { color: #f08a7b; }
+  .scrim-dismiss {
+    position: fixed;
+    inset: 0;
+    z-index: 30;
+    background: rgba(0, 0, 0, 0.36);
+    border: 0;
+    cursor: default;
+  }
+  .scrim-dismiss:active { background: rgba(0, 0, 0, 0.36); }
+  .bottom-sheet {
+    position: fixed;
+    inset-inline: 0;
+    bottom: 0;
+    z-index: 31;
+    padding: 8px 16px calc(16px + var(--safe-area-bottom, var(--bottom)));
+    border-radius: 20px 20px 0 0;
+    background: var(--panel-surface);
+    color: var(--ink);
+    box-shadow: 0 -8px 30px rgba(0, 0, 0, 0.22);
+  }
+  .sheet-handle {
+    width: 36px;
+    height: 4px;
+    border-radius: 2px;
+    background: color-mix(in srgb, var(--ink) 18%, transparent);
+    margin: 2px auto 12px;
+  }
+  .sheet-quote {
+    margin: 0 4px 12px;
+    font-size: 13.5px;
+    line-height: 1.45;
+    color: color-mix(in srgb, var(--ink) 64%, transparent);
+    display: -webkit-box;
+    line-clamp: 2;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+  .sheet-list {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .sheet-list button {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    min-height: 48px;
+    padding-inline: 10px;
+    border-radius: 12px;
+    font-size: 15px;
+    color: var(--ink);
+    text-align: start;
+  }
+  .sheet-list button :global(svg) { width: 20px; height: 20px; opacity: 0.82; }
+  .sheet-list button.danger { color: #b43c2c; }
+  :global(.reading-view.dark) .sheet-list button.danger { color: #f08a7b; }
+  .bottom-sheet h3 { margin: 0 4px 8px; font-size: 16.5px; font-weight: 600; }
+  .sheet-desc {
+    margin: 0 4px 16px;
+    font-size: 14px;
+    line-height: 1.5;
+    color: color-mix(in srgb, var(--ink) 72%, transparent);
+    display: -webkit-box;
+    line-clamp: 3;
+    -webkit-line-clamp: 3;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+  .sheet-actions { display: flex; flex-direction: column; gap: 6px; }
+  .sheet-btn {
+    min-height: 46px;
+    border-radius: 12px;
+    font-size: 15px;
+    font-weight: 500;
+    color: var(--ink);
+    background: color-mix(in srgb, var(--ink) 6%, transparent);
+  }
+  .sheet-btn.primary { background: var(--accent); color: var(--surface); }
+  @media (prefers-reduced-motion: reduce) {
+    .excerpt-card { transition: none; }
+    .excerpt-card:active { transform: none; }
+  }
 </style>

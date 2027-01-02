@@ -55,6 +55,7 @@
 
   export function close() {
     if (panel === "排版" && typography?.back()) return;
+    if (panel === "笔记" && notesPanel?.back()) return;
     if (isFullscreen) {
       opened = false;
       return;
@@ -160,21 +161,20 @@
   <Popup class="reader-fullscreen" containerEl=".reading-view" {opened} {animate} tabletFullscreen
     backdrop={false} onPopupOpened={() => catalog?.locate()} onPopupClosed={dismiss}>
     <div class="fullscreen" role="dialog" aria-modal="true" aria-label={panel}>
-      <header>
-        <button aria-label="返回阅读" onclick={close}><Icon name="back" /></button>
-        <h2>{panel}</h2>
-        {#if panel === "笔记"}
-          <button type="button" class="header-action" onclick={() => notesPanel?.exportMarkdown()}>导出</button>
-        {/if}
-      </header>
-      {#if error}<p role="alert">{error}</p>{/if}
       {#if panel === "目录"}
+        <header>
+          <button aria-label="返回阅读" onclick={close}><Icon name="back" /></button>
+          <h2>{panel}</h2>
+        </header>
+        {#if error}<p role="alert">{error}</p>{/if}
         <ReaderCatalog bind:this={catalog} {engine} {busy} {jump} />
       {:else}
+        {#if error}<p role="alert">{error}</p>{/if}
         <ReaderNotesPanel
           bind:this={notesPanel}
           {engine}
           {busy}
+          onClose={close}
           onOpenConversation={(conversationId, highlightMessageId) => onOpenConversation?.(conversationId, highlightMessageId)}
           onResumeDraft={draft => onResumeDraft?.(draft)}
           onJump={jump}
@@ -284,15 +284,6 @@
     color: inherit;
   }
   .fullscreen header h2 { flex: 1; }
-  .fullscreen header .header-action {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    padding-inline: 14px;
-    font-size: 14px;
-    font-weight: 500;
-    color: var(--accent);
-  }
   h2 { font-size: 18px; font-weight: 500; margin: 0; }
   p { margin: 16px 20px; }
 
