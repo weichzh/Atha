@@ -1,5 +1,7 @@
 <script lang="ts">
+  import { fade } from "svelte/transition";
   import { Button, Page, SkeletonBlock, f7 } from "framework7-svelte";
+  import { motion } from "../../shared/motion.ts";
   import type { ShelfState } from "./shelf-state.svelte.ts";
   import ShelfHeader from "./ShelfHeader.svelte";
   import BookGrid from "./BookGrid.svelte";
@@ -33,24 +35,24 @@
       {#each Array(6) as _}<div><SkeletonBlock height="100%" width="100%" effect="wave" borderRadius="0" /></div>{/each}
     </div>
   {:else if shelf.failed}
-    <div class="empty"><p role="alert">无法加载书架</p><Button type="button" onclick={() => shelf.load()}>重新加载</Button></div>
+    <div class="empty" in:fade={motion.crossfade()}><p role="alert">无法加载书架</p><Button type="button" onclick={() => shelf.load()}>重新加载</Button></div>
   {:else if !shelf.count}
-    <div class="empty">
+    <div class="empty" in:fade={motion.crossfade()}>
       <h2>书架还是空的</h2>
       <p>从本机选择一本书，开始阅读。</p>
       {#if shelf.canImport}<div><Button type="button" fill round onclick={() => shelf.add()}>导入本地书籍</Button></div>{/if}
     </div>
   {:else}
     {#key shelf.group?.id}
-      <main use:restoreScroll class:withBar={!!shelf.current || shelf.selection.active}>
+      <main use:restoreScroll class:withBar={!!shelf.current || shelf.selection.active} in:fade={motion.crossfade()}>
         {#if shelf.items.length}
           <BookGrid {shelf} />
         {:else if shelf.group && !shelf.query.trim()}
-          <div class="empty"><p role="status">这个分组还没有书</p>
+          <div class="empty" in:fade={motion.crossfade()}><p role="status">这个分组还没有书</p>
             <Button type="button" onclick={() => shelf.leaveGroup()}>返回全部藏书</Button>
           </div>
         {:else}
-          <div class="empty"><p role="status">没有找到相关书籍</p><Button type="button" onclick={() => shelf.query = ""}>清除搜索</Button></div>
+          <div class="empty" in:fade={motion.crossfade()}><p role="status">没有找到相关书籍</p><Button type="button" onclick={() => shelf.query = ""}>清除搜索</Button></div>
         {/if}
       </main>
     {/key}

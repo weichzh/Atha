@@ -1,7 +1,9 @@
 <script lang="ts">
   import { tick } from "svelte";
+  import { fly } from "svelte/transition";
   import Swiper from "swiper";
   import "swiper/css";
+  import { DURATION, motion, prefersReducedMotion } from "../motion.ts";
   import type { ShelfEntry } from "../../shelf-browse.ts";
   import { coverUrl, type LibraryBook } from "../../library.ts";
   import BookCover from "./BookCover.svelte";
@@ -16,7 +18,7 @@
     slider = new Swiper(node, {
       initialSlide: index,
       rewind: true,
-      speed: matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 280,
+      speed: prefersReducedMotion() ? 0 : DURATION.swiper,
       on: { slideChange: instance => index = instance.activeIndex },
     });
     return { destroy: () => slider.destroy() };
@@ -33,7 +35,7 @@
 </script>
 
 {#key entries}
-  <div class="swiper" use:attach aria-live="polite">
+  <div class="swiper" use:attach aria-live="polite" in:fly={motion.barIn()}>
     <div class="swiper-wrapper">
       {#each entries as { book, fact }, i (book.id)}
         <div class="swiper-slide" inert={index !== i}>
@@ -65,13 +67,27 @@
     position: relative; display: flex; align-items: center; gap: 12px; width: 100%; border: none;
     background: hsl(var(--hue) 32% 24%); color: white; padding: 10px 13px;
     overflow: hidden; font: inherit; text-align: left; isolation: isolate;
+    transition: transform var(--motion-fast) var(--motion-ease-out);
   }
+  button:active { transform: scale(var(--motion-press-card)); }
   .tint { position: absolute; inset: -25%; width: 150%; height: 150%; filter: blur(22px) brightness(.52) saturate(1.4); z-index: -1; }
   .thumb { flex: none; width: 39px; }
   .details { min-width: 0; flex: 1; }
   b, small { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   b { font-size: 16px; margin-bottom: 4px; }
   small { font-size: 12px; opacity: .86; }
-  .round { flex: none; display: grid; place-items: center; width: 42px; height: 42px; border-radius: 50%; background: #fff7e9; color: #233833; }
-  .progress { position: absolute; bottom: 0; left: 0; height: 3px; background: #ffd0a0; }
+  .round {
+    flex: none; display: grid; place-items: center; width: 42px; height: 42px;
+    border-radius: 50%; background: #fff7e9; color: #233833;
+    transition: transform var(--motion-fast) var(--motion-ease-out);
+  }
+  button:active .round { transform: scale(var(--motion-press-icon)); }
+  .progress {
+    position: absolute; bottom: 0; left: 0; height: 3px; background: #ffd0a0;
+    transition: width var(--motion-panel) var(--motion-ease-out);
+  }
+  @media (prefers-reduced-motion: reduce) {
+    button, .round, .progress { transition: none; }
+    button:active, button:active .round { transform: none; }
+  }
 </style>

@@ -3,6 +3,13 @@
   import { onMount, tick } from "svelte";
   import { Spring } from "svelte/motion";
   import { fade } from "svelte/transition";
+  import {
+    SPRING_INDICATOR,
+    bindSheetBackdropDismiss,
+    haptic,
+    motion,
+    prefersReducedMotion,
+  } from "../../shared/motion.ts";
   import Icon from "../../shared/components/Icon.svelte";
   import { getMessageClient } from "../../lib/data/message-adapter.ts";
   import { formatNoteTime } from "../../lib/data/note-composer.ts";
@@ -16,9 +23,6 @@
   import { exportNotesMarkdown } from "../../lib/data/notes-markdown.ts";
   import type { ReaderEngine } from "../../lib/engine/reader-engine.svelte.ts";
   import type { DeletedMessage, MessageSearchHit, NotesHit, RootMessageView } from "../../messages.ts";
-
-  const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
-  const haptic = () => window.AthaSystemBars?.postMessage("haptic:longPress");
 
   type ActionSheetPayload =
     | { kind: "note"; note: RootMessageView }
@@ -53,8 +57,8 @@
 
   let tabEls = $state<Partial<Record<Scope, HTMLButtonElement>>>({});
   let indicatorReady = false;
-  const indicatorX = new Spring(0, { stiffness: 0.24, damping: 0.8 });
-  const indicatorW = new Spring(18, { stiffness: 0.24, damping: 0.8 });
+  const indicatorX = new Spring(0, SPRING_INDICATOR);
+  const indicatorW = new Spring(18, SPRING_INDICATOR);
 
   let notes = $state.raw<RootMessageView[]>([]);
   let more = $state(false);
@@ -114,8 +118,8 @@
     if (!btn) return;
     const width = 18;
     const x = btn.offsetLeft + (btn.offsetWidth - width) / 2;
-    void indicatorX.set(x, { instant: instant || reducedMotion });
-    void indicatorW.set(width, { instant: instant || reducedMotion });
+    void indicatorX.set(x, { instant: instant || prefersReducedMotion() });
+    void indicatorW.set(width, { instant: instant || prefersReducedMotion() });
   }
 
   $effect(() => {
@@ -412,24 +416,20 @@
     return () => clearTimeout(timer);
   });
 
-  function onSheetBackdropClick(event: MouseEvent) {
-    if (!(event.target instanceof Element) || !event.target.classList.contains("sheet-backdrop")) return;
-    if (trashConfirmOpen) trashConfirmOpen = false;
-    else if (draftSheetOpen) draftSheetOpen = false;
-    else if (actionSheetOpen) actionSheetOpen = false;
-  }
-
   onMount(() => {
     loadDrafts();
     void loadNotes(true);
-    const host = document.querySelector(".reading-view");
-    host?.addEventListener("click", onSheetBackdropClick as EventListener);
+    const unbindBackdrop = bindSheetBackdropDismiss(".reading-view", () => {
+      if (trashConfirmOpen) trashConfirmOpen = false;
+      else if (draftSheetOpen) draftSheetOpen = false;
+      else if (actionSheetOpen) actionSheetOpen = false;
+    });
     return () => {
       clearPress();
       loadNotesRequest++;
       loadTrashRequest++;
       searchRequest++;
-      host?.removeEventListener("click", onSheetBackdropClick as EventListener);
+      unbindBackdrop();
     };
   });
 </script>
@@ -463,7 +463,7 @@
     {#if !trashView}
       <div class="tabs-bar">
         {#if searchOpen}
-          <div class="search-inline" in:fade={{ duration: reducedMotion ? 0 : 140 }}>
+          <div class="search-inline" in:fade={motion.crossfade()}>
             <Icon name="search" />
             <input
               bind:this={searchInputEl}
@@ -477,7 +477,7 @@
             </button>
           </div>
         {:else}
-          <div class="tabs" role="group" aria-label="筛选笔记" in:fade={{ duration: reducedMotion ? 0 : 140 }}>
+          <div class="tabs" role="group" aria-label="筛选笔记" in:fade={motion.crossfade()}>
             {#each scopes as tab}
               <button
                 bind:this={tabEls[tab]}
@@ -663,7 +663,7 @@
   backdrop={false}
   closeByBackdropClick={false}
   closeByOutsideClick={false}
-  animate={!reducedMotion}
+  animate={!prefersReducedMotion()}
   onPopoverClose={() => menuOpen = false}
 >
   <div class="atha-popover-menu" role="menu" aria-label="笔记操作">
@@ -688,7 +688,7 @@
   swipeToClose
   closeByBackdropClick={false}
   closeByOutsideClick={false}
-  animate={!reducedMotion}
+  animate={!prefersReducedMotion()}
   onSheetClose={() => actionSheetOpen = false}
   onSheetClosed={() => { if (!actionSheetOpen) actionSheetContent = null; }}
 >
@@ -742,7 +742,7 @@
   swipeToClose
   closeByBackdropClick={false}
   closeByOutsideClick={false}
-  animate={!reducedMotion}
+  animate={!prefersReducedMotion()}
   onSheetClose={() => draftSheetOpen = false}
   onSheetClosed={() => { if (!draftSheetOpen) draftSheetContent = null; }}
 >
@@ -775,7 +775,7 @@
   swipeToClose
   closeByBackdropClick={false}
   closeByOutsideClick={false}
-  animate={!reducedMotion}
+  animate={!prefersReducedMotion()}
   onSheetClose={() => trashConfirmOpen = false}
   onSheetClosed={() => { if (!trashConfirmOpen) trashConfirmContent = null; }}
 >
@@ -845,9 +845,9 @@
     min-height: 44px;
     border-radius: 22px;
     color: inherit;
-    transition: transform 120ms ease;
+    transition: transform var(--motion-fast) var(--motion-ease-out);
   }
-  .icon-btn:active { transform: scale(0.92); }
+  .icon-btn:active { transform: scale(var(--motion-press-icon)); }
   .notes-sheet {
     flex: 1;
     min-height: 0;
@@ -881,7 +881,7 @@
     font-size: 14.5px;
     font-weight: 500;
     color: color-mix(in srgb, var(--ink) 56%, transparent);
-    transition: color 150ms ease;
+    transition: color var(--motion-base) var(--motion-ease-std);
   }
   .tab.active {
     color: var(--ink);
@@ -908,9 +908,9 @@
     border-radius: 18px;
     background: color-mix(in srgb, var(--ink) 7%, transparent);
     color: var(--ink);
-    transition: transform 120ms ease;
+    transition: transform var(--motion-fast) var(--motion-ease-out);
   }
-  .search-circle:active { transform: scale(0.92); }
+  .search-circle:active { transform: scale(var(--motion-press-icon)); }
   .search-circle :global(svg) { width: 18px; height: 18px; }
   .search-inline {
     flex: 1;
@@ -969,7 +969,7 @@
     background: var(--panel-surface);
     box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05), inset 0 0 0 1px color-mix(in srgb, var(--ink) 7%, transparent);
     cursor: pointer;
-    transition: transform 140ms cubic-bezier(0.22, 1, 0.36, 1), background 120ms ease;
+    transition: transform var(--motion-fast) var(--motion-ease-out), background var(--motion-fast) var(--motion-ease-std);
     overflow-wrap: anywhere;
   }
   :global(.reading-view.dark) .excerpt-card {
@@ -977,7 +977,7 @@
     box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.06);
   }
   .excerpt-card:active {
-    transform: scale(0.985);
+    transform: scale(var(--motion-press-card));
     background: color-mix(in srgb, var(--ink) 4%, var(--panel-surface));
   }
   .badge-line { margin-bottom: 6px; }
@@ -1108,6 +1108,6 @@
   .sheet-btn.primary { background: var(--accent); color: var(--surface); }
   @media (prefers-reduced-motion: reduce) {
     .excerpt-card, .icon-btn, .search-circle, .tab { transition: none; }
-    .excerpt-card:active { transform: none; }
+    .excerpt-card:active, .icon-btn:active, .search-circle:active { transform: none; }
   }
 </style>

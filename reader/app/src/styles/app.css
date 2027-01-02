@@ -1,6 +1,23 @@
 #app {
   height: 100dvh;
   --accent: #155e4b;
+  --ink: #1c2b26;
+  --surface: #faf9f5;
+  --panel-surface: #fbfaf7;
+  --rule: color-mix(in srgb, var(--ink) 12%, transparent);
+  --f7-sheet-bg-color: var(--panel-surface);
+  --f7-sheet-border-color: transparent;
+  --f7-popover-bg-color: var(--panel-surface);
+  --f7-popover-border-radius: 16px;
+  --motion-ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --motion-ease-std: ease;
+  --motion-fast: 120ms;
+  --motion-base: 160ms;
+  --motion-medium: 200ms;
+  --motion-panel: 240ms;
+  --motion-press-icon: 0.92;
+  --motion-press-control: 0.96;
+  --motion-press-card: 0.985;
   --top: var(--app-safe-area-top, env(safe-area-inset-top, 0px));
   --bottom: var(--app-safe-area-bottom, env(safe-area-inset-bottom, 0px));
   --f7-safe-area-top: var(--top);
@@ -8,10 +25,6 @@
 }
 .reading-view {
   --f7-theme-color: var(--accent);
-  --f7-sheet-bg-color: var(--panel-surface);
-  --f7-sheet-border-color: transparent;
-  --f7-popover-bg-color: var(--panel-surface);
-  --f7-popover-border-radius: 16px;
   --ink: #202d29;
   --surface: #faf9f5;
   --rule: color-mix(in srgb, var(--ink) 12%, transparent);
@@ -62,24 +75,24 @@
 .overlay { inset: 0; padding: 24px; }
 .reader-toast { width: fit-content; max-width: 85%; margin: auto; bottom: 16%; padding: 10px; overflow-wrap: anywhere; z-index: 14000; pointer-events: none; }
 .reading-view > .sheet-backdrop { z-index: 12400; }
-.reading-view > .sheet-backdrop:not(.backdrop-in),
-.reading-view > .popover-backdrop:not(.backdrop-in),
-.reading-view > .sheet-modal.modal-out,
-.reading-view > .popover.modal-out { pointer-events: none; }
-.reading-view > .sheet-modal.atha-sheet {
-  z-index: 12500;
+#app .sheet-backdrop:not(.backdrop-in),
+#app .popover-backdrop:not(.backdrop-in),
+#app .sheet-modal.modal-out,
+#app .popover.modal-out { pointer-events: none; }
+#app .sheet-modal.atha-sheet {
   border-radius: 20px 20px 0 0;
   color: var(--ink);
   background: var(--panel-surface);
 }
+.reading-view > .sheet-modal.atha-sheet { z-index: 12500; }
 .reading-view > .popover-backdrop { z-index: 13000; }
-.reading-view > .popover.atha-popover {
-  z-index: 13500;
+#app .popover.atha-popover {
   width: auto;
   min-width: 176px;
   color: var(--ink);
   background: var(--panel-surface);
 }
+.reading-view > .popover.atha-popover { z-index: 13500; }
 .atha-popover .popover-inner { padding: 6px; }
 .atha-popover-menu {
   display: flex;
@@ -100,6 +113,11 @@
   width: 100%;
   background: transparent;
   border: 0;
+  transition: background var(--motion-fast) var(--motion-ease-std), transform var(--motion-fast) var(--motion-ease-out);
+}
+.atha-popover-menu button:active {
+  background: var(--rule);
+  transform: scale(var(--motion-press-card));
 }
 .atha-popover-menu button svg { width: 18px; height: 18px; flex: none; opacity: 0.82; }
 .atha-popover-menu button.danger { color: #b43c2c; }
@@ -114,6 +132,10 @@
   border-radius: 2px;
   background: color-mix(in srgb, var(--ink) 18%, transparent);
   margin: 2px auto 12px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .atha-popover-menu button { transition: background var(--motion-fast) var(--motion-ease-std); }
+  .atha-popover-menu button:active { transform: none; }
 }
 #app .library {
   --f7-page-bg-color: #faf9f5;

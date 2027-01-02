@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { fade } from "svelte/transition";
+  import { motion } from "../../shared/motion.ts";
   import CapsuleSlider from "./CapsuleSlider.svelte";
   import { readerTypography } from "../../lib/data/reader-application-preferences.ts";
   import type { ReaderEngine } from "../../lib/engine/reader-engine.svelte.ts";
@@ -57,7 +59,7 @@
 </script>
 
 <div class="theme-panel">
-  {#if failed}<p role="alert">配色切换失败，请重试</p>{/if}
+  {#if failed}<p role="alert" transition:fade={motion.crossfade()}>配色切换失败，请重试</p>{/if}
 
   <div class="top-row">
     <div class="slider-wrap">
@@ -159,14 +161,14 @@
     font-weight: 500;
     white-space: nowrap;
     cursor: pointer;
-    transition: background 160ms ease, color 160ms ease, border-color 160ms ease, transform 120ms ease;
+    transition: background var(--motion-base) var(--motion-ease-std), color var(--motion-base) var(--motion-ease-std), border-color var(--motion-base) var(--motion-ease-std), transform var(--motion-fast) var(--motion-ease-out);
   }
   .chip-btn[aria-pressed="true"] {
     background: color-mix(in srgb, var(--accent) 14%, transparent);
     border-color: color-mix(in srgb, var(--accent) 55%, transparent);
     color: var(--accent);
   }
-  .chip-btn:active { transform: scale(0.96); }
+  .chip-btn:active { transform: scale(var(--motion-press-control)); }
   .swatches {
     display: grid;
     grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -182,9 +184,9 @@
     color: var(--ink);
     cursor: pointer;
     border: 0;
-    transition: transform 140ms cubic-bezier(0.22, 1, 0.36, 1);
+    transition: transform var(--motion-fast) var(--motion-ease-out);
   }
-  .swatch:active { transform: scale(0.96); }
+  .swatch:active { transform: scale(var(--motion-press-control)); }
   .paper {
     display: grid;
     place-items: center;
@@ -195,7 +197,7 @@
     font-size: 16px;
     font-weight: 500;
     box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ink) 12%, transparent);
-    transition: box-shadow 180ms ease;
+    transition: box-shadow var(--motion-base) var(--motion-ease-std);
   }
   .swatch.selected .paper {
     box-shadow:
@@ -229,11 +231,11 @@
     background: transparent;
     border: 0;
     cursor: pointer;
-    transition: background 150ms ease, transform 120ms ease;
+    transition: background var(--motion-base) var(--motion-ease-std), transform var(--motion-fast) var(--motion-ease-out);
   }
   .mode-toggle:active {
     background: color-mix(in srgb, var(--accent) 10%, transparent);
-    transform: scale(0.97);
+    transform: scale(var(--motion-press-control));
   }
   @media (prefers-reduced-motion: reduce) {
     .chip-btn, .swatch, .paper, .mode-toggle { transition: none; }

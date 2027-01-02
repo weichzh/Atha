@@ -1,6 +1,8 @@
 <script lang="ts">
   import { flushSync } from "svelte";
+  import { fade } from "svelte/transition";
   import { f7, Navbar } from "framework7-svelte";
+  import { motion } from "../../shared/motion.ts";
   import ShelfIconButton from "./ShelfIconButton.svelte";
   import ShelfToolbar from "./ShelfToolbar.svelte";
   import type { ShelfState } from "./shelf-state.svelte.ts";
@@ -28,7 +30,7 @@
 
 <Navbar>
   {#if selection.active}
-    <div class="row selection">
+    <div class="row selection" in:fade={motion.crossfade()} out:fade={motion.floatingOut()}>
       <ShelfIconButton name="clear" label="退出选择" onclick={() => selection.back()} />
       <strong aria-live="polite">已选 {selection.ids.size} {selection.hasGroups ? "项" : "本"}</strong>
       <button type="button" onclick={() => selection.toggleAll()}>{selection.all ? "取消全选" : "全选"}</button>
@@ -49,10 +51,12 @@
           aria-label="搜索书名或作者" placeholder="搜索书名或作者" />
       </div>
       {#if shelf.query}
-        <ShelfIconButton name="clear" label="清空输入" onclick={() => {
-          shelf.query = "";
-          field?.focus();
-        }} />
+        <span class="clear-wrap" transition:fade={motion.crossfade()}>
+          <ShelfIconButton name="clear" label="清空输入" onclick={() => {
+            shelf.query = "";
+            field?.focus();
+          }} />
+        </span>
       {/if}
     </div>
   {/if}
@@ -75,21 +79,25 @@
     display: flex;
     align-items: center;
     gap: 8px;
-    transition: opacity 150ms ease-out;
+    transition: opacity var(--motion-base) var(--motion-ease-out);
   }
   .row[inert] { opacity: 0; pointer-events: none; }
   .selection { padding-left: 8px; }
   strong { margin-right: auto; font-size: 19px; white-space: nowrap; }
   .selection button {
     position: relative; overflow: hidden; flex: none; width: auto; min-height: 48px; min-width: 48px;
-    color: var(--accent); font: inherit; border: 0; background: none;
+    border-radius: 24px; color: var(--accent); font: inherit; border: 0; background: none;
+    transition: transform var(--motion-fast) var(--motion-ease-out);
   }
+  .selection button:active { transform: scale(var(--motion-press-control)); }
+  .clear-wrap { display: contents; }
   h1 { font-size: 27px; line-height: 1.2; margin: 0 auto 0 0; }
   .row.searchbar { padding-left: 8px; gap: 0; background: var(--f7-page-bg-color); }
   .searchbar-input-wrap { flex: 1; min-width: 0; }
   .searchbar input[type=search] { background: transparent; padding: 0 6px; }
   .searchbar input::-webkit-search-cancel-button { display: none; }
   @media (prefers-reduced-motion: reduce) {
-    .row { transition: none; }
+    .row, .selection button { transition: none; }
+    .selection button:active { transform: none; }
   }
 </style>

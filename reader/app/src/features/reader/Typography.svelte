@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { fly } from "svelte/transition";
+  import { motion } from "../../shared/motion.ts";
   import CapsuleSlider from "./CapsuleSlider.svelte";
   import Icon from "../../shared/components/Icon.svelte";
   import { readerTypography } from "../../lib/data/reader-application-preferences.ts";
@@ -20,6 +22,7 @@
   ];
 
   let subview = $state<"main" | "font" | "css">("main");
+  let navDir = $state<-1 | 0 | 1>(0);
   let saving = $state(false);
   let errorMsg = $state("");
   let previewFontSize = $state<number | null>(null);
@@ -41,11 +44,13 @@
 
   export function back(): boolean {
     if (editingCss) {
+      navDir = -1;
       editingCss = false;
       errorMsg = "";
       return true;
     }
     if (subview !== "main") {
+      navDir = -1;
       subview = "main";
       errorMsg = "";
       return true;
@@ -104,6 +109,7 @@
   }
 
   function openNewCss() {
+    navDir = 1;
     editingId = null;
     cssName = "";
     cssDraft = "";
@@ -112,6 +118,7 @@
   }
 
   function openEditCss(mod: StyleModule) {
+    navDir = 1;
     editingId = mod.id;
     cssName = mod.name;
     cssDraft = mod.css;
@@ -131,6 +138,7 @@
             { id: makeModuleId(trimmedName), name: trimmedName, group: "", enabled: true, css: cssDraft },
           ];
       await change("book", { userStylesEnabled: true, styleModules: next });
+      navDir = -1;
       editingCss = false;
     } catch {
       errorMsg = "样式语法无效或包含外部资源";
@@ -152,7 +160,7 @@
   {#if errorMsg}<p class="error" role="alert">{errorMsg}</p>{/if}
 
   {#if subview === "main"}
-    <div class="view main-view">
+    <div class="view main-view" in:fly={motion.subviewIn(navDir)}>
       <CapsuleSlider
         value={app.fontSize}
         min={readerTypography.fontSize.min}
@@ -206,7 +214,7 @@
       </div>
 
       <div class="chips">
-        <button type="button" class="chip" disabled={saving} onclick={() => { errorMsg = ""; subview = "font"; }}>
+        <button type="button" class="chip" disabled={saving} onclick={() => { errorMsg = ""; navDir = 1; subview = "font"; }}>
           <span>{fontShort[app.fontFamily]}</span>
           <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="m9 6 6 6-6 6" />
@@ -226,7 +234,7 @@
           class="chip"
           class:active-accent={cssActive}
           disabled={saving}
-          onclick={() => { errorMsg = ""; subview = "css"; }}
+          onclick={() => { errorMsg = ""; navDir = 1; subview = "css"; }}
         >
           <span>{cssActive ? "CSS · 已启" : "样式 CSS"}</span>
           <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -236,9 +244,9 @@
       </div>
     </div>
   {:else if subview === "font"}
-    <div class="view sub-view">
+    <div class="view sub-view" in:fly={motion.subviewIn(navDir)}>
       <div class="sub-head">
-        <button type="button" class="back-btn" aria-label="返回排版" onclick={() => { errorMsg = ""; subview = "main"; }}>
+        <button type="button" class="back-btn" aria-label="返回排版" onclick={() => { errorMsg = ""; navDir = -1; subview = "main"; }}>
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="m15 18-6-6 6-6" />
           </svg>
@@ -263,7 +271,7 @@
       </div>
     </div>
   {:else}
-    <div class="view sub-view">
+    <div class="view sub-view" in:fly={motion.subviewIn(navDir)}>
       <div class="sub-head">
         <button type="button" class="back-btn" aria-label={editingCss ? "取消编辑" : "返回排版"} onclick={back}>
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -287,12 +295,12 @@
       </div>
 
       {#if editingCss}
-        <div class="editor">
+        <div class="editor" in:fly={motion.subviewIn(navDir)}>
           <input type="text" placeholder="名称" bind:value={cssName} />
           <textarea rows="5" spellcheck="false" placeholder="CSS" bind:value={cssDraft}></textarea>
         </div>
       {:else}
-        <div class="css-list">
+        <div class="css-list" in:fly={motion.subviewIn(navDir)}>
           {#each book.styleModules as mod (mod.id)}
             <div class="css-row">
               <button type="button" class="css-name" onclick={() => openEditCss(mod)}>{mod.name}</button>
@@ -330,13 +338,6 @@
     font-size: 13px;
     color: #b43c2c;
   }
-  .view {
-    animation: viewIn 180ms cubic-bezier(0.22, 1, 0.36, 1);
-  }
-  @keyframes viewIn {
-    from { opacity: 0; transform: translateY(4px); }
-    to { opacity: 1; transform: translateY(0); }
-  }
   .main-view {
     display: flex;
     flex-direction: column;
@@ -369,14 +370,14 @@
     font-weight: 500;
     white-space: nowrap;
     cursor: pointer;
-    transition: background 150ms ease, color 150ms ease, transform 120ms ease;
+    transition: background var(--motion-base) var(--motion-ease-std), color var(--motion-base) var(--motion-ease-std), transform var(--motion-fast) var(--motion-ease-out);
   }
   .chip span {
     overflow: hidden;
     text-overflow: ellipsis;
   }
   .chip:active {
-    transform: scale(0.97);
+    transform: scale(var(--motion-press-control));
     background: var(--control-fill);
   }
   .chip.active-accent {
@@ -403,14 +404,18 @@
     min-height: 40px;
     border-radius: 20px;
     color: var(--ink);
+    transition: transform var(--motion-fast) var(--motion-ease-out);
   }
+  .back-btn:active { transform: scale(var(--motion-press-icon)); }
   .save-link {
     min-height: 40px;
     padding-inline: 12px;
     font-size: 14px;
     font-weight: 500;
     color: var(--accent);
+    transition: transform var(--motion-fast) var(--motion-ease-out);
   }
+  .save-link:active:enabled { transform: scale(var(--motion-press-control)); }
   .list {
     display: flex;
     flex-direction: column;
@@ -426,7 +431,9 @@
     color: var(--ink);
     font-size: 15px;
     text-align: start;
+    transition: background var(--motion-fast) var(--motion-ease-std), transform var(--motion-fast) var(--motion-ease-out);
   }
+  .list-row:active:enabled { transform: scale(var(--motion-press-card)); }
   .list-row:last-child { border-bottom: 0; }
   .list-row[aria-pressed="true"] { color: var(--accent); font-weight: 500; }
   .check :global(svg) { width: 18px; height: 18px; }
@@ -439,7 +446,7 @@
     background: var(--control-fill);
     padding: 0;
     margin-inline-end: 6px;
-    transition: background 180ms ease;
+    transition: background var(--motion-base) var(--motion-ease-std);
   }
   .switch.small { width: 34px; height: 20px; min-height: 20px; margin: 0; }
   .switch i {
@@ -451,7 +458,7 @@
     border-radius: 50%;
     background: var(--thumb-bg);
     box-shadow: 0 1px 3px rgba(0, 0, 0, 0.16);
-    transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
+    transition: transform var(--motion-base) var(--motion-ease-out);
   }
   .switch.small i { width: 14px; height: 14px; }
   .switch[aria-checked="true"] { background: var(--accent); }
@@ -483,8 +490,11 @@
     place-items: center;
     width: 36px;
     min-height: 36px;
+    border-radius: 18px;
     color: color-mix(in srgb, var(--ink) 55%, transparent);
+    transition: transform var(--motion-fast) var(--motion-ease-out);
   }
+  .icon-del:active:enabled { transform: scale(var(--motion-press-icon)); }
   .icon-del :global(svg) { width: 16px; height: 16px; }
   .css-actions {
     display: grid;
@@ -520,8 +530,7 @@
     outline-offset: -1px;
   }
   @media (prefers-reduced-motion: reduce) {
-    .view { animation: none; }
-    .chip, .switch, .switch i { transition: none; }
-    .chip:active { transform: none; }
+    .chip, .switch, .switch i, .back-btn, .save-link, .list-row, .icon-del { transition: none; }
+    .chip:active, .back-btn:active, .save-link:active:enabled, .list-row:active:enabled, .icon-del:active:enabled { transform: none; }
   }
 </style>

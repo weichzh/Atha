@@ -1,6 +1,8 @@
 <script lang="ts">
-  import BookOpening from "./BookOpening.svelte";
   import { onMount } from "svelte";
+  import { fade, scale } from "svelte/transition";
+  import { motion } from "../../shared/motion.ts";
+  import BookOpening from "./BookOpening.svelte";
   import ConversationPanel, { type ConversationTarget } from "./ConversationPanel.svelte";
   import ReaderPanel from "./ReaderPanel.svelte";
   import Icon from "../../shared/components/Icon.svelte";
@@ -150,7 +152,7 @@
     </div>
   </div>
   {#if error}
-    <div class="overlay">
+    <div class="overlay" transition:fade={motion.scrim()}>
       <p role="alert">{openFailureMessage(engine.error)}</p>
       <button onclick={close}>返回书架</button>
     </div>
@@ -223,13 +225,13 @@
           }}
         />
       {:else if menu}
-        <header class="reader-tools">
+        <header class="reader-tools" in:fade={motion.chromeIn()} out:fade={motion.chromeOut()}>
           <button aria-label="返回书架" onclick={close}><Icon name="back" /></button>
           <b>{engine.bookTitle || engine.chapterLabel}</b>
           <button aria-label={engine.isBookmarked ? "移除书签" : "添加书签"} aria-pressed={engine.isBookmarked} onclick={bookmark}><Icon name="bookmark" /></button>
           <button aria-label="更多" onclick={() => panel = "更多"}><Icon name="more" /></button>
         </header>
-        <footer class="reader-tools">
+        <footer class="reader-tools" in:fade={motion.chromeIn()} out:fade={motion.chromeOut()}>
           <button aria-label="目录" onclick={() => panel = "目录"}><Icon name="contents" /></button>
           <button aria-label="笔记" onclick={() => panel = "笔记"}><Icon name="notes" /></button>
           <button aria-label="进度" onclick={() => panel = "进度"}><Icon name="progress" /></button>
@@ -241,7 +243,9 @@
       {/if}
     {/if}
   {/if}
-  {#if engine.statusToast}<div class="reader-toast" role="status">{engine.statusToast}</div>{/if}
+  {#if engine.statusToast}
+    <div class="reader-toast" role="status" in:scale={motion.floatingIn()} out:fade={motion.floatingOut()}>{engine.statusToast}</div>
+  {/if}
 </main>
 
 <style>
@@ -277,13 +281,6 @@
     padding-inline: 8px;
     color: var(--ink);
   }
-  .reader-tools {
-    animation: chromeFade 160ms cubic-bezier(0.22, 1, 0.36, 1);
-  }
-  @keyframes chromeFade {
-    from { opacity: 0; }
-    to { opacity: 1; }
-  }
   .running-head, .folio {
     font-size: 12px;
     font-variant-numeric: tabular-nums;
@@ -309,14 +306,13 @@
     min-height: 48px;
     color: inherit;
     border-radius: 24px;
-    transition: transform 120ms ease;
+    transition: transform var(--motion-fast) var(--motion-ease-out);
   }
-  .reader-tools button:active { transform: scale(0.92); }
+  .reader-tools button:active { transform: scale(var(--motion-press-icon)); }
   .reader-tools button[aria-pressed=true] :global(svg) { fill: var(--accent); stroke: var(--accent); }
   footer.reader-tools { justify-content: space-evenly; }
   footer button { flex: 1; max-width: 96px; }
   @media (prefers-reduced-motion: reduce) {
-    .reader-tools { animation: none; }
     .reader-tools button { transition: none; }
     .reader-tools button:active { transform: none; }
   }

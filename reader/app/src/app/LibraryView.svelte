@@ -1,6 +1,8 @@
 <script lang="ts">
   import { onMount, untrack } from "svelte";
+  import { fade } from "svelte/transition";
   import { Preloader } from "framework7-svelte";
+  import { motion } from "../shared/motion.ts";
   import { dispatchBackNavigation, registerBackHandler } from "../lib/data/back-stack.ts";
   import BookOpening from "../features/reader/BookOpening.svelte";
   import ShelfPage from "../features/shelf/ShelfPage.svelte";
@@ -37,7 +39,7 @@
 </div>
 <SelectionSheet selection={state.selection} />
 {#if state.importing && !reading}
-  <div class="overlay">
+  <div class="overlay" transition:fade={motion.scrim()}>
     <Preloader />
     <p role="status">正在导入…</p>
   </div>

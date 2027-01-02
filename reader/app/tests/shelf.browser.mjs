@@ -57,6 +57,8 @@ test("从书架搜索样书，翻页后返回并在刷新后续读", async t => 
   await page.evaluate(() => document.documentElement.style.removeProperty("--app-safe-area-top"));
   await sort.tap();
   await sheet.waitFor();
+  assert.ok(await sheet.evaluate(el => el.classList.contains("atha-sheet")));
+  assert.equal(await sheet.locator(".atha-sheet-handle").count(), 1);
   assert.equal(await sheet.getByLabel("默认排序").isChecked(), true);
   await sheet.getByText("书名", { exact: true }).tap();
   await sheet.waitFor({ state: "hidden" });
@@ -230,6 +232,8 @@ test("选择模式替换续读栏，搜索、详情和返回操作保留上下�
   await book.tap();
   await button("详情").tap();
   await button("关闭").waitFor();
+  const selSheet = page.locator(".sheet-modal.atha-sheet.modal-in");
+  assert.equal(await selSheet.locator(".atha-sheet-handle").count(), 1);
   await page.keyboard.press("Escape");
   await button("关闭").waitFor({ state: "hidden" });
   await button("取消全选").tap();
@@ -325,6 +329,9 @@ test("沉浸阅读、目录跳转、进度回跳和排版恢复", async t => {
   await button("目录").tap();
   assert.match(await dialog.locator('[aria-current="location"]').innerText(), /第一章/);
   await fullscreen();
+  const catalogIndicator = dialog.locator(".segmented-indicator");
+  await catalogIndicator.waitFor();
+  const indChapters = await catalogIndicator.evaluate(el => getComputedStyle(el).transform);
   const search = dialog.getByRole("searchbox");
   await search.fill("纸页上的时间层");
   assert.equal(await dialog.locator(".results button").count(), 1);
@@ -351,6 +358,11 @@ test("沉浸阅读、目录跳转、进度回跳和排版恢复", async t => {
   await dialog.waitFor({ state: "detached" });
   await button("目录").tap();
   await button("书签").tap();
+  await page.waitForFunction(prev => {
+    const el = document.querySelector(".segmented-indicator");
+    return el && getComputedStyle(el).transform !== prev;
+  }, indChapters);
+  const indBookmarks = await catalogIndicator.evaluate(el => getComputedStyle(el).transform);
   await search.fill("无匹配");
   await dialog.getByText("没有匹配的书签").waitFor();
   await search.fill("第三章");
@@ -367,6 +379,10 @@ test("沉浸阅读、目录跳转、进度回跳和排版恢复", async t => {
   assert.match(await page.locator(".running-head span").innerText(), /第二章/);
   await button("目录").tap();
   await button("正文").tap();
+  await page.waitForFunction(prev => {
+    const el = document.querySelector(".segmented-indicator");
+    return el && getComputedStyle(el).transform !== prev;
+  }, indBookmarks);
   await search.fill("潮汐");
   await dialog.locator(".results button mark").first().waitFor();
   await dialog.locator(".results button").first().tap();
@@ -425,6 +441,31 @@ test("沉浸阅读、目录跳转、进度回跳和排版恢复", async t => {
   await dialog.waitFor({ state: "detached" });
   await page.touchscreen.tap(160, 400);
   await page.locator(".folio").waitFor();
+  // Reduced-motion mode keeps SortSheet, ReaderPanel, and ReaderCatalog functional
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await showReaderTools(page);
+  await button("目录").tap();
+  await fullscreen();
+  const rmInd0 = await catalogIndicator.evaluate(el => getComputedStyle(el).transform);
+  await button("书签").tap();
+  await page.waitForFunction(prev => {
+    const el = document.querySelector(".segmented-indicator");
+    return el && getComputedStyle(el).transform !== prev;
+  }, rmInd0);
+  await page.keyboard.press("Escape");
+  await dialog.waitFor({ state: "hidden" });
+  await button("排版").tap();
+  await dialog.waitFor();
+  await page.keyboard.press("Escape");
+  await dialog.waitFor({ state: "detached" });
+  await button("返回书架").tap();
+  const rmSortBtn = page.getByRole("button", { name: "排序", exact: true });
+  await rmSortBtn.waitFor();
+  await rmSortBtn.tap();
+  const rmSheet = page.locator(".sheet-modal.atha-sheet.modal-in");
+  await rmSheet.waitFor();
+  await page.keyboard.press("Escape");
+  await rmSheet.waitFor({ state: "hidden" });
   assert.deepEqual(errors, []);
 });
 

@@ -1,11 +1,9 @@
 <script lang="ts">
-  import { backOut, cubicOut } from "svelte/easing";
   import { fade, scale } from "svelte/transition";
+  import { motion } from "../../shared/motion.ts";
   import type { SelectionDraft } from "../../lib/data/note-drafts.ts";
   import type { ReaderEngine } from "../../lib/engine/reader-engine.svelte.ts";
   import type { RootIndexEntry } from "../../messages.ts";
-
-  const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
 
   let {
     engine,
@@ -109,8 +107,8 @@
     style:--above={rect.top - 56 + "px"}
     style:--below={rect.bottom + 14 + "px"}
     class:below={rect.top < 110}
-    in:scale={{ start: 0.9, duration: reducedMotion ? 0 : 170, easing: backOut }}
-    out:fade={{ duration: reducedMotion ? 0 : 100, easing: cubicOut }}
+    in:scale={motion.floatingIn()}
+    out:fade={motion.floatingOut()}
   >
     <button
       type="button"
@@ -130,8 +128,8 @@
     style:--above={rect.top - 56 + "px"}
     style:--below={rect.bottom + 18 + "px"}
     class:below={rect.top < 110}
-    in:scale={{ start: 0.9, duration: reducedMotion ? 0 : 170, easing: backOut }}
-    out:fade={{ duration: reducedMotion ? 0 : 100, easing: cubicOut }}
+    in:scale={motion.floatingIn()}
+    out:fade={motion.floatingOut()}
   >
     <button type="button" onmousedown={event => event.preventDefault()} disabled={busy} onclick={highlight}>划线</button>
     <button type="button" class="primary" onmousedown={event => event.preventDefault()} disabled={busy} onclick={compose}>笔记</button>
@@ -191,13 +189,17 @@
     font-size: 14px;
     font-weight: 500;
     white-space: nowrap;
-    transition: background 120ms ease, transform 120ms ease;
+    transition: background var(--motion-fast) var(--motion-ease-std), transform var(--motion-fast) var(--motion-ease-out);
   }
   .selection-menu button + button {
     border-inline-start: 1px solid var(--menu-rule);
   }
   .selection-menu button.primary { color: var(--menu-accent); }
   .selection-menu button.danger { color: var(--menu-danger); }
-  .selection-menu button:active { background: rgba(255, 255, 255, 0.14); transform: scale(0.95); }
+  .selection-menu button:active { background: rgba(255, 255, 255, 0.14); transform: scale(var(--motion-press-control)); }
   .selection-menu button:disabled { opacity: 0.48; }
+  @media (prefers-reduced-motion: reduce) {
+    .selection-menu button { transition: background var(--motion-fast) var(--motion-ease-std); }
+    .selection-menu button:active { transform: none; }
+  }
 </style>
