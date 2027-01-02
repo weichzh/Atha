@@ -8,7 +8,10 @@
 }
 .reading-view {
   --f7-theme-color: var(--accent);
-  --f7-sheet-bg-color: var(--surface);
+  --f7-sheet-bg-color: var(--panel-surface);
+  --f7-sheet-border-color: transparent;
+  --f7-popover-bg-color: var(--panel-surface);
+  --f7-popover-border-radius: 16px;
   --ink: #202d29;
   --surface: #faf9f5;
   --rule: color-mix(in srgb, var(--ink) 12%, transparent);
@@ -57,7 +60,61 @@
 .overlay { display: flex; flex-direction: column; align-items: center; justify-content: center; }
 .overlay, .reader-tools, .reader-toast { position: absolute; inset-inline: 0; background: var(--surface, #faf9f5); z-index: 2; }
 .overlay { inset: 0; padding: 24px; }
-.reader-toast { width: fit-content; max-width: 85%; margin: auto; bottom: 16%; padding: 10px; overflow-wrap: anywhere; z-index: 13000; pointer-events: none; }
+.reader-toast { width: fit-content; max-width: 85%; margin: auto; bottom: 16%; padding: 10px; overflow-wrap: anywhere; z-index: 14000; pointer-events: none; }
+.reading-view > .sheet-backdrop { z-index: 12400; }
+.reading-view > .sheet-backdrop:not(.backdrop-in),
+.reading-view > .popover-backdrop:not(.backdrop-in),
+.reading-view > .sheet-modal.modal-out,
+.reading-view > .popover.modal-out { pointer-events: none; }
+.reading-view > .sheet-modal.atha-sheet {
+  z-index: 12500;
+  border-radius: 20px 20px 0 0;
+  color: var(--ink);
+  background: var(--panel-surface);
+}
+.reading-view > .popover-backdrop { z-index: 13000; }
+.reading-view > .popover.atha-popover {
+  z-index: 13500;
+  width: auto;
+  min-width: 176px;
+  color: var(--ink);
+  background: var(--panel-surface);
+}
+.atha-popover .popover-inner { padding: 6px; }
+.atha-popover-menu {
+  display: flex;
+  flex-direction: column;
+}
+.atha-popover-menu button {
+  position: relative;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 44px;
+  padding-inline: 14px;
+  border-radius: 10px;
+  color: var(--ink);
+  font-size: 14.5px;
+  text-align: start;
+  width: 100%;
+  background: transparent;
+  border: 0;
+}
+.atha-popover-menu button svg { width: 18px; height: 18px; flex: none; opacity: 0.82; }
+.atha-popover-menu button.danger { color: #b43c2c; }
+.reading-view.dark .atha-popover-menu button.danger { color: #f08a7b; }
+.atha-sheet-body {
+  padding: 8px 16px calc(16px + var(--safe-area-bottom, var(--bottom)));
+  color: var(--ink);
+}
+.atha-sheet-handle {
+  width: 36px;
+  height: 4px;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--ink) 18%, transparent);
+  margin: 2px auto 12px;
+}
 #app .library {
   --f7-page-bg-color: #faf9f5;
   --f7-navbar-bg-color: #faf9f5;

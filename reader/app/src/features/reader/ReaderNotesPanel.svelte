@@ -1,5 +1,8 @@
 <script lang="ts">
+  import { Popover, Sheet } from "framework7-svelte";
   import { onMount, tick } from "svelte";
+  import { Spring } from "svelte/motion";
+  import { fade } from "svelte/transition";
   import Icon from "../../shared/components/Icon.svelte";
   import { getMessageClient } from "../../lib/data/message-adapter.ts";
   import { formatNoteTime } from "../../lib/data/note-composer.ts";
@@ -13,6 +16,13 @@
   import { exportNotesMarkdown } from "../../lib/data/notes-markdown.ts";
   import type { ReaderEngine } from "../../lib/engine/reader-engine.svelte.ts";
   import type { DeletedMessage, MessageSearchHit, NotesHit, RootMessageView } from "../../messages.ts";
+
+  const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const haptic = () => window.AthaSystemBars?.postMessage("haptic:longPress");
+
+  type ActionSheetPayload =
+    | { kind: "note"; note: RootMessageView }
+    | { kind: "search"; hit: MessageSearchHit };
 
   let {
     engine,
@@ -36,9 +46,15 @@
   let scope = $state<Scope>("全部");
   let trashView = $state(false);
   let menuOpen = $state(false);
+  let menuBtnEl = $state<HTMLButtonElement | undefined>();
   let searchOpen = $state(false);
   let query = $state("");
   let searchInputEl: HTMLInputElement | undefined = $state();
+
+  let tabEls = $state<Partial<Record<Scope, HTMLButtonElement>>>({});
+  let indicatorReady = false;
+  const indicatorX = new Spring(0, { stiffness: 0.24, damping: 0.8 });
+  const indicatorW = new Spring(18, { stiffness: 0.24, damping: 0.8 });
 
   let notes = $state.raw<RootMessageView[]>([]);
   let more = $state(false);
@@ -56,10 +72,16 @@
   let trashError = $state("");
   let restoringId = $state<string | null>(null);
 
-  let cardSheet = $state.raw<RootMessageView | null>(null);
-  let searchSheet = $state.raw<MessageSearchHit | null>(null);
-  let draftSheet = $state.raw<NoteDraft | null>(null);
-  let trashConfirm = $state.raw<DeletedMessage | null>(null);
+  let actionSheetOpen = $state(false);
+  let actionSheetContent = $state.raw<ActionSheetPayload | null>(null);
+  let draftSheetOpen = $state(false);
+  let draftSheetContent = $state.raw<NoteDraft | null>(null);
+  let trashConfirmOpen = $state(false);
+  let trashConfirmContent = $state.raw<DeletedMessage | null>(null);
+  let menuPopover: Popover | undefined = $state();
+  let actionSheetRef: Sheet | undefined = $state();
+  let draftSheetRef: Sheet | undefined = $state();
+  let trashSheetRef: Sheet | undefined = $state();
 
   let loadNotesRequest = 0;
   let loadTrashRequest = 0;
@@ -87,6 +109,43 @@
     return groups;
   });
 
+  function syncIndicator(active: Scope, instant = false) {
+    const btn = tabEls[active];
+    if (!btn) return;
+    const width = 18;
+    const x = btn.offsetLeft + (btn.offsetWidth - width) / 2;
+    void indicatorX.set(x, { instant: instant || reducedMotion });
+    void indicatorW.set(width, { instant: instant || reducedMotion });
+  }
+
+  $effect(() => {
+    const current = scope;
+    const visible = !trashView && !searchOpen;
+    if (!visible) {
+      indicatorReady = false;
+      return;
+    }
+    void tick().then(() => {
+      syncIndicator(current, !indicatorReady);
+      indicatorReady = true;
+    });
+  });
+
+  function openActionSheet(payload: ActionSheetPayload) {
+    actionSheetContent = payload;
+    actionSheetOpen = true;
+  }
+
+  function openDraftSheet(draft: NoteDraft) {
+    draftSheetContent = draft;
+    draftSheetOpen = true;
+  }
+
+  function openTrashConfirm(item: DeletedMessage) {
+    trashConfirmContent = item;
+    trashConfirmOpen = true;
+  }
+
   function clearPress() {
     if (pressTimer !== null) {
       clearTimeout(pressTimer);
@@ -104,6 +163,7 @@
       if (pressStart?.key === key) {
         suppressClickKey = key;
         pressStart = null;
+        haptic();
         onLongPress();
       }
     }, 450);
@@ -138,6 +198,7 @@
   function handleCardContextMenu(event: MouseEvent, onLongPress: () => void) {
     event.preventDefault();
     clearPress();
+    haptic();
     onLongPress();
   }
 
@@ -150,7 +211,7 @@
   }
 
   function removeDraft(draft: NoteDraft) {
-    draftSheet = null;
+    draftSheetOpen = false;
     if (!draft.source) return;
     try {
       discardDraft(draftKey(engine.getEditionId(), `source:${draft.source.anchor.canonicalLocator}`));
@@ -197,7 +258,7 @@
 
   async function restore(item: DeletedMessage) {
     if (restoringId) return;
-    trashConfirm = null;
+    trashConfirmOpen = false;
     restoringId = item.id;
     trashError = "";
     try {
@@ -217,14 +278,13 @@
   }
 
   async function deleteNoteFromSheet(note: RootMessageView) {
-    cardSheet = null;
+    actionSheetOpen = false;
     const removed = await engine.deleteRootNote(note.messageId);
     if (removed) await loadNotes(true);
   }
 
   async function copyText(text: string) {
-    cardSheet = null;
-    searchSheet = null;
+    actionSheetOpen = false;
     try {
       const ok = await engine.copyText(text);
       engine.showToast(ok ? "已复制" : "无可复制内容");
@@ -234,7 +294,7 @@
   }
 
   async function exportSingle(conversationId: string) {
-    cardSheet = null;
+    actionSheetOpen = false;
     try {
       const saved = await exportNotesMarkdown(
         getMessageClient(),
@@ -272,10 +332,9 @@
   }
 
   export function back(): boolean {
-    if (cardSheet) { cardSheet = null; return true; }
-    if (searchSheet) { searchSheet = null; return true; }
-    if (draftSheet) { draftSheet = null; return true; }
-    if (trashConfirm) { trashConfirm = null; return true; }
+    if (actionSheetOpen) { actionSheetOpen = false; return true; }
+    if (draftSheetOpen) { draftSheetOpen = false; return true; }
+    if (trashConfirmOpen) { trashConfirmOpen = false; return true; }
     if (menuOpen) { menuOpen = false; return true; }
     if (searchOpen) {
       searchOpen = false;
@@ -309,7 +368,8 @@
   }
 
   function jumpHit(hit: MessageSearchHit) {
-    searchSheet = null;
+    actionSheetOpen = false;
+    actionSheetRef?.instance()?.close(false);
     if (hit.target) {
       return onJump(() => engine.jumpToNote(hit as NotesHit));
     }
@@ -321,7 +381,8 @@
   }
 
   function jumpNote(note: RootMessageView) {
-    cardSheet = null;
+    actionSheetOpen = false;
+    actionSheetRef?.instance()?.close(false);
     return onJump(() => engine.jumpToLocator(note.source.canonicalLocator));
   }
 
@@ -351,14 +412,24 @@
     return () => clearTimeout(timer);
   });
 
+  function onSheetBackdropClick(event: MouseEvent) {
+    if (!(event.target instanceof Element) || !event.target.classList.contains("sheet-backdrop")) return;
+    if (trashConfirmOpen) trashConfirmOpen = false;
+    else if (draftSheetOpen) draftSheetOpen = false;
+    else if (actionSheetOpen) actionSheetOpen = false;
+  }
+
   onMount(() => {
     loadDrafts();
     void loadNotes(true);
+    const host = document.querySelector(".reading-view");
+    host?.addEventListener("click", onSheetBackdropClick as EventListener);
     return () => {
       clearPress();
       loadNotesRequest++;
       loadTrashRequest++;
       searchRequest++;
+      host?.removeEventListener("click", onSheetBackdropClick as EventListener);
     };
   });
 </script>
@@ -376,6 +447,7 @@
       </button>
       <h2>{engine.bookTitle || "笔记"}</h2>
       <button
+        bind:this={menuBtnEl}
         type="button"
         class="icon-btn"
         aria-label="笔记菜单"
@@ -387,25 +459,11 @@
     {/if}
   </header>
 
-  {#if menuOpen}
-    <button type="button" class="menu-dismiss" aria-label="关闭菜单" tabindex="-1" onclick={() => menuOpen = false}></button>
-    <div class="floating-menu" role="menu" aria-label="笔记操作">
-      <button type="button" role="menuitem" onclick={openTrash}>
-        <Icon name="trash" />
-        回收站
-      </button>
-      <button type="button" role="menuitem" onclick={exportMarkdown}>
-        <Icon name="export" />
-        导出 Markdown
-      </button>
-    </div>
-  {/if}
-
   <div class="notes-sheet">
     {#if !trashView}
       <div class="tabs-bar">
         {#if searchOpen}
-          <div class="search-inline">
+          <div class="search-inline" in:fade={{ duration: reducedMotion ? 0 : 140 }}>
             <Icon name="search" />
             <input
               bind:this={searchInputEl}
@@ -419,9 +477,10 @@
             </button>
           </div>
         {:else}
-          <div class="tabs" role="group" aria-label="筛选笔记">
+          <div class="tabs" role="group" aria-label="筛选笔记" in:fade={{ duration: reducedMotion ? 0 : 140 }}>
             {#each scopes as tab}
               <button
+                bind:this={tabEls[tab]}
                 type="button"
                 class="tab"
                 class:active={scope === tab}
@@ -431,6 +490,12 @@
                 {tab}
               </button>
             {/each}
+            <span
+              class="tab-indicator"
+              aria-hidden="true"
+              style:transform={`translateX(${indicatorX.current}px)`}
+              style:width={`${indicatorW.current}px`}
+            ></span>
           </div>
           <button type="button" class="search-circle" aria-label="搜索笔记" onclick={openSearch}>
             <Icon name="search" />
@@ -451,8 +516,8 @@
                 class="excerpt-card"
                 role="button"
                 tabindex="0"
-                onclick={() => trashConfirm = item}
-                onkeydown={e => handleCardKeydown(e, () => trashConfirm = item)}
+                onclick={() => openTrashConfirm(item)}
+                onkeydown={e => handleCardKeydown(e, () => openTrashConfirm(item))}
               >
                 <div class="badge-line">
                   <span class="pill-badge">{item.root ? "对话" : "回复"}</span>
@@ -479,12 +544,12 @@
                 role="button"
                 tabindex="0"
                 aria-disabled={busy}
-                onpointerdown={e => onCardPointerDown(e, key, () => searchSheet = hit)}
+                onpointerdown={e => onCardPointerDown(e, key, () => openActionSheet({ kind: "search", hit }))}
                 onpointermove={onCardPointerMove}
                 onpointerup={onCardPointerEnd}
                 onpointercancel={onCardPointerEnd}
                 onclick={() => handleCardClick(key, () => { if (!busy) onOpenConversation(hit.conversationId, hit.messageId); })}
-                oncontextmenu={e => handleCardContextMenu(e, () => searchSheet = hit)}
+                oncontextmenu={e => handleCardContextMenu(e, () => openActionSheet({ kind: "search", hit }))}
                 onkeydown={e => handleCardKeydown(e, () => { if (!busy) onOpenConversation(hit.conversationId, hit.messageId); })}
               >
                 <small class="card-chapter">{engine.getSectionLabel(hit.section)}</small>
@@ -512,12 +577,12 @@
                   class="excerpt-card draft-card"
                   role="button"
                   tabindex="0"
-                  onpointerdown={e => onCardPointerDown(e, key, () => draftSheet = draft)}
+                  onpointerdown={e => onCardPointerDown(e, key, () => openDraftSheet(draft))}
                   onpointermove={onCardPointerMove}
                   onpointerup={onCardPointerEnd}
                   onpointercancel={onCardPointerEnd}
                   onclick={() => handleCardClick(key, () => { if (draft.source) onResumeDraft(draft.source); })}
-                  oncontextmenu={e => handleCardContextMenu(e, () => draftSheet = draft)}
+                  oncontextmenu={e => handleCardContextMenu(e, () => openDraftSheet(draft))}
                   onkeydown={e => handleCardKeydown(e, () => { if (draft.source) onResumeDraft(draft.source); })}
                 >
                   <div class="badge-line"><span class="pill-badge accent">草稿</span></div>
@@ -545,12 +610,12 @@
                   role="button"
                   tabindex="0"
                   aria-disabled={busy}
-                  onpointerdown={e => onCardPointerDown(e, key, () => cardSheet = note)}
+                  onpointerdown={e => onCardPointerDown(e, key, () => openActionSheet({ kind: "note", note }))}
                   onpointermove={onCardPointerMove}
                   onpointerup={onCardPointerEnd}
                   onpointercancel={onCardPointerEnd}
                   onclick={() => handleCardClick(key, () => { if (!busy) onOpenConversation(note.conversationId); })}
-                  oncontextmenu={e => handleCardContextMenu(e, () => cardSheet = note)}
+                  oncontextmenu={e => handleCardContextMenu(e, () => openActionSheet({ kind: "note", note }))}
                   onkeydown={e => handleCardKeydown(e, () => { if (!busy) onOpenConversation(note.conversationId); })}
                 >
                   <p class="excerpt-quote">{note.source.selectedText}</p>
@@ -578,12 +643,59 @@
       {/if}
     </div>
   </div>
+  {#if menuOpen && !trashView}
+    <button
+      type="button"
+      class="menu-dismiss"
+      aria-label="关闭菜单"
+      tabindex="-1"
+      onclick={() => menuOpen = false}
+    ></button>
+  {/if}
+</div>
 
-  {#if cardSheet}
-    {@const active = cardSheet}
-    <button type="button" class="scrim-dismiss" aria-label="关闭操作" tabindex="-1" onclick={() => cardSheet = null}></button>
-    <div class="bottom-sheet" role="dialog" aria-label="书摘操作">
-      <div class="sheet-handle" aria-hidden="true"></div>
+<Popover
+  bind:this={menuPopover}
+  class="atha-popover"
+  opened={menuOpen && !trashView}
+  targetEl={menuBtnEl}
+  containerEl=".reading-view"
+  backdrop={false}
+  closeByBackdropClick={false}
+  closeByOutsideClick={false}
+  animate={!reducedMotion}
+  onPopoverClose={() => menuOpen = false}
+>
+  <div class="atha-popover-menu" role="menu" aria-label="笔记操作">
+    <button type="button" role="menuitem" onclick={openTrash}>
+      <Icon name="trash" />
+      回收站
+    </button>
+    <button type="button" role="menuitem" onclick={exportMarkdown}>
+      <Icon name="export" />
+      导出 Markdown
+    </button>
+  </div>
+</Popover>
+
+<Sheet
+  bind:this={actionSheetRef}
+  class="atha-sheet"
+  opened={actionSheetOpen}
+  style="height:auto"
+  containerEl=".reading-view"
+  backdrop
+  swipeToClose
+  closeByBackdropClick={false}
+  closeByOutsideClick={false}
+  animate={!reducedMotion}
+  onSheetClose={() => actionSheetOpen = false}
+  onSheetClosed={() => { if (!actionSheetOpen) actionSheetContent = null; }}
+>
+  <div class="atha-sheet-body" role="dialog" aria-label="书摘操作">
+    <div class="atha-sheet-handle" aria-hidden="true"></div>
+    {#if actionSheetContent?.kind === "note"}
+      {@const active = actionSheetContent.note}
       <p class="sheet-quote">{active.source.selectedText}</p>
       <div class="sheet-list">
         <button type="button" onclick={() => jumpNote(active)}>
@@ -603,14 +715,8 @@
           删除
         </button>
       </div>
-    </div>
-  {/if}
-
-  {#if searchSheet}
-    {@const activeHit = searchSheet}
-    <button type="button" class="scrim-dismiss" aria-label="关闭操作" tabindex="-1" onclick={() => searchSheet = null}></button>
-    <div class="bottom-sheet" role="dialog" aria-label="书摘操作">
-      <div class="sheet-handle" aria-hidden="true"></div>
+    {:else if actionSheetContent?.kind === "search"}
+      {@const activeHit = actionSheetContent.hit}
       <p class="sheet-quote">{activeHit.selectedText}</p>
       <div class="sheet-list">
         <button type="button" onclick={() => jumpHit(activeHit)}>
@@ -622,17 +728,31 @@
           复制原文
         </button>
       </div>
-    </div>
-  {/if}
+    {/if}
+  </div>
+</Sheet>
 
-  {#if draftSheet}
-    {@const activeDraft = draftSheet}
-    <button type="button" class="scrim-dismiss" aria-label="关闭操作" tabindex="-1" onclick={() => draftSheet = null}></button>
-    <div class="bottom-sheet" role="dialog" aria-label="草稿操作">
-      <div class="sheet-handle" aria-hidden="true"></div>
+<Sheet
+  bind:this={draftSheetRef}
+  class="atha-sheet"
+  opened={draftSheetOpen}
+  style="height:auto"
+  containerEl=".reading-view"
+  backdrop
+  swipeToClose
+  closeByBackdropClick={false}
+  closeByOutsideClick={false}
+  animate={!reducedMotion}
+  onSheetClose={() => draftSheetOpen = false}
+  onSheetClosed={() => { if (!draftSheetOpen) draftSheetContent = null; }}
+>
+  <div class="atha-sheet-body" role="dialog" aria-label="草稿操作">
+    <div class="atha-sheet-handle" aria-hidden="true"></div>
+    {#if draftSheetContent}
+      {@const activeDraft = draftSheetContent}
       <p class="sheet-quote">{activeDraft.preview || activeDraft.body}</p>
       <div class="sheet-list">
-        <button type="button" onclick={() => { draftSheet = null; if (activeDraft.source) onResumeDraft(activeDraft.source); }}>
+        <button type="button" onclick={() => { draftSheetOpen = false; if (activeDraft.source) onResumeDraft(activeDraft.source); }}>
           <Icon name="edit" />
           继续编辑
         </button>
@@ -641,25 +761,39 @@
           丢弃草稿
         </button>
       </div>
-    </div>
-  {/if}
+    {/if}
+  </div>
+</Sheet>
 
-  {#if trashConfirm}
-    {@const activeItem = trashConfirm}
-    <button type="button" class="scrim-dismiss" aria-label="取消恢复" tabindex="-1" onclick={() => trashConfirm = null}></button>
-    <div class="bottom-sheet" role="alertdialog" aria-label="恢复记录">
-      <div class="sheet-handle" aria-hidden="true"></div>
+<Sheet
+  bind:this={trashSheetRef}
+  class="atha-sheet"
+  opened={trashConfirmOpen}
+  style="height:auto"
+  containerEl=".reading-view"
+  backdrop
+  swipeToClose
+  closeByBackdropClick={false}
+  closeByOutsideClick={false}
+  animate={!reducedMotion}
+  onSheetClose={() => trashConfirmOpen = false}
+  onSheetClosed={() => { if (!trashConfirmOpen) trashConfirmContent = null; }}
+>
+  <div class="atha-sheet-body" role="alertdialog" aria-label="恢复记录">
+    <div class="atha-sheet-handle" aria-hidden="true"></div>
+    {#if trashConfirmContent}
+      {@const activeItem = trashConfirmContent}
       <h3>{activeItem.root ? "恢复这条对话？" : "恢复这条回复？"}</h3>
       <p class="sheet-desc">{activeItem.preview || "（无预览内容）"}</p>
       <div class="sheet-actions">
         <button type="button" class="sheet-btn primary" disabled={restoringId !== null} onclick={() => restore(activeItem)}>
           {restoringId === activeItem.id ? "恢复中…" : "确认恢复"}
         </button>
-        <button type="button" class="sheet-btn" onclick={() => trashConfirm = null}>取消</button>
+        <button type="button" class="sheet-btn" onclick={() => trashConfirmOpen = false}>取消</button>
       </div>
-    </div>
-  {/if}
-</div>
+    {/if}
+  </div>
+</Sheet>
 
 <style>
   .notes-shell {
@@ -673,6 +807,15 @@
   :global(.reading-view.dark) .notes-shell {
     background: color-mix(in srgb, #000 30%, var(--surface));
   }
+  .menu-dismiss {
+    position: fixed;
+    inset: 0;
+    z-index: 13400;
+    background: transparent;
+    border: 0;
+    cursor: default;
+  }
+  .menu-dismiss:active { background: transparent; }
   .notes-header {
     position: relative;
     flex: none;
@@ -693,6 +836,8 @@
     text-overflow: ellipsis;
   }
   .icon-btn {
+    position: relative;
+    overflow: hidden;
     flex: none;
     display: grid;
     place-items: center;
@@ -700,39 +845,9 @@
     min-height: 44px;
     border-radius: 22px;
     color: inherit;
+    transition: transform 120ms ease;
   }
-  .menu-dismiss {
-    position: fixed;
-    inset: 0;
-    z-index: 19;
-    background: transparent;
-    border: 0;
-  }
-  .floating-menu {
-    position: absolute;
-    top: 50px;
-    right: 10px;
-    z-index: 20;
-    min-width: 172px;
-    padding: 6px;
-    border-radius: 16px;
-    background: var(--panel-surface);
-    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.22), 0 0 0 1px color-mix(in srgb, var(--ink) 8%, transparent);
-    display: flex;
-    flex-direction: column;
-  }
-  .floating-menu button {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    min-height: 44px;
-    padding-inline: 14px;
-    border-radius: 10px;
-    color: var(--ink);
-    font-size: 14.5px;
-    text-align: start;
-  }
-  .floating-menu button :global(svg) { width: 18px; height: 18px; opacity: 0.82; }
+  .icon-btn:active { transform: scale(0.92); }
   .notes-sheet {
     flex: 1;
     min-height: 0;
@@ -754,6 +869,7 @@
     border-bottom: 1px solid color-mix(in srgb, var(--ink) 7%, transparent);
   }
   .tabs {
+    position: relative;
     display: flex;
     align-items: center;
     gap: 20px;
@@ -765,23 +881,24 @@
     font-size: 14.5px;
     font-weight: 500;
     color: color-mix(in srgb, var(--ink) 56%, transparent);
+    transition: color 150ms ease;
   }
   .tab.active {
     color: var(--ink);
     font-weight: 600;
   }
-  .tab.active::after {
-    content: "";
+  .tab-indicator {
     position: absolute;
-    left: 50%;
+    left: 0;
     bottom: 2px;
-    width: 18px;
     height: 3px;
     border-radius: 2px;
     background: var(--accent);
-    transform: translateX(-50%);
+    pointer-events: none;
   }
   .search-circle {
+    position: relative;
+    overflow: hidden;
     flex: none;
     display: grid;
     place-items: center;
@@ -791,7 +908,9 @@
     border-radius: 18px;
     background: color-mix(in srgb, var(--ink) 7%, transparent);
     color: var(--ink);
+    transition: transform 120ms ease;
   }
+  .search-circle:active { transform: scale(0.92); }
   .search-circle :global(svg) { width: 18px; height: 18px; }
   .search-inline {
     flex: 1;
@@ -843,12 +962,14 @@
     margin-bottom: 14px;
   }
   .excerpt-card {
+    position: relative;
+    overflow: hidden;
     padding: 14px 16px;
     border-radius: 14px;
     background: var(--panel-surface);
     box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05), inset 0 0 0 1px color-mix(in srgb, var(--ink) 7%, transparent);
     cursor: pointer;
-    transition: transform 120ms ease, background 120ms ease;
+    transition: transform 140ms cubic-bezier(0.22, 1, 0.36, 1), background 120ms ease;
     overflow-wrap: anywhere;
   }
   :global(.reading-view.dark) .excerpt-card {
@@ -856,7 +977,7 @@
     box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.06);
   }
   .excerpt-card:active {
-    transform: scale(0.99);
+    transform: scale(0.985);
     background: color-mix(in srgb, var(--ink) 4%, var(--panel-surface));
   }
   .badge-line { margin-bottom: 6px; }
@@ -931,33 +1052,6 @@
   }
   .error-text { color: #b43c2c; }
   :global(.reading-view.dark) .error-text { color: #f08a7b; }
-  .scrim-dismiss {
-    position: fixed;
-    inset: 0;
-    z-index: 30;
-    background: rgba(0, 0, 0, 0.36);
-    border: 0;
-    cursor: default;
-  }
-  .scrim-dismiss:active { background: rgba(0, 0, 0, 0.36); }
-  .bottom-sheet {
-    position: fixed;
-    inset-inline: 0;
-    bottom: 0;
-    z-index: 31;
-    padding: 8px 16px calc(16px + var(--safe-area-bottom, var(--bottom)));
-    border-radius: 20px 20px 0 0;
-    background: var(--panel-surface);
-    color: var(--ink);
-    box-shadow: 0 -8px 30px rgba(0, 0, 0, 0.22);
-  }
-  .sheet-handle {
-    width: 36px;
-    height: 4px;
-    border-radius: 2px;
-    background: color-mix(in srgb, var(--ink) 18%, transparent);
-    margin: 2px auto 12px;
-  }
   .sheet-quote {
     margin: 0 4px 12px;
     font-size: 13.5px;
@@ -975,6 +1069,8 @@
     gap: 2px;
   }
   .sheet-list button {
+    position: relative;
+    overflow: hidden;
     display: flex;
     align-items: center;
     gap: 14px;
@@ -988,7 +1084,7 @@
   .sheet-list button :global(svg) { width: 20px; height: 20px; opacity: 0.82; }
   .sheet-list button.danger { color: #b43c2c; }
   :global(.reading-view.dark) .sheet-list button.danger { color: #f08a7b; }
-  .bottom-sheet h3 { margin: 0 4px 8px; font-size: 16.5px; font-weight: 600; }
+  h3 { margin: 0 4px 8px; font-size: 16.5px; font-weight: 600; }
   .sheet-desc {
     margin: 0 4px 16px;
     font-size: 14px;
@@ -1011,7 +1107,7 @@
   }
   .sheet-btn.primary { background: var(--accent); color: var(--surface); }
   @media (prefers-reduced-motion: reduce) {
-    .excerpt-card { transition: none; }
+    .excerpt-card, .icon-btn, .search-circle, .tab { transition: none; }
     .excerpt-card:active { transform: none; }
   }
 </style>

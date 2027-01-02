@@ -1,5 +1,9 @@
 <script lang="ts">
+  import { Popover, Sheet } from "framework7-svelte";
   import { onMount, tick } from "svelte";
+  import { backOut, cubicOut, quintOut } from "svelte/easing";
+  import { Spring } from "svelte/motion";
+  import { fade, fly, scale, slide } from "svelte/transition";
   import Icon from "../../shared/components/Icon.svelte";
   import { getMessageClient } from "../../lib/data/message-adapter.ts";
   import { renderSafeMessageHtml } from "../../lib/data/message-doc.ts";
@@ -22,6 +26,9 @@
   export type ConversationTarget =
     | { kind: "new"; draft: SelectionDraft }
     | { kind: "conversation"; conversationId: string; highlightMessageId?: string | null; autoFocus?: boolean };
+
+  const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const haptic = () => window.AthaSystemBars?.postMessage("haptic:longPress");
 
   let {
     engine,
@@ -46,12 +53,17 @@
   let activeConvId = $state<string | null>(null);
   let activeDraft = $state.raw<SelectionDraft | null>(null);
   let highlightId = $state<string | null>(null);
+  let threadSettled = $state(false);
 
   let loading = $state(false);
   let sending = $state(false);
   let error = $state("");
   let refreshWarning = $state("");
   let moreOpen = $state(false);
+  let moreBtnEl = $state<HTMLButtonElement | undefined>();
+  let morePopover: Popover | undefined = $state();
+  let revSheetRef: Sheet | undefined = $state();
+  let delSheetRef: Sheet | undefined = $state();
   let confirmDeleteRoot = $state(false);
 
   let body = $state("");
@@ -70,14 +82,25 @@
   let snapshotCaptures = $state.raw<SourceCaptureView[]>([]);
   let snapshotRequest = 0;
 
-  let menuState = $state<{ message: MessageView; x: number; y: number } | null>(null);
-  let revisionSheet = $state<{
+  let menuState = $state<{
+    message: MessageView;
+    x: number;
+    y: number;
+    originX: string;
+    originY: string;
+  } | null>(null);
+
+  let revisionOpen = $state(false);
+  let revisionContent = $state<{
     message: MessageView;
     items: RevisionView[] | "loading" | "error";
   } | null>(null);
   let revisionRequest = 0;
 
-  let swipeState = $state<{ id: string; offset: number; active: boolean } | null>(null);
+  const swipeSpring = new Spring(0, { stiffness: 0.28, damping: 0.72 });
+  let swipingId = $state<string | null>(null);
+  let swipeDragging = $state(false);
+  let swipeTriggered = $state(false);
   let swipeGesture: {
     id: string;
     message: MessageView;
@@ -85,7 +108,6 @@
     startX: number;
     startY: number;
     locked: "horizontal" | "vertical" | null;
-    offset: number;
     moved: boolean;
   } | null = null;
   let longPressTimer: ReturnType<typeof setTimeout> | null = null;
@@ -303,13 +325,13 @@
         const key = nextDraftKey("conversation", null, null, loadedRoot.id);
         hydrateDraft(key, true);
       }
+      await tick();
+      threadSettled = true;
       if (focusMessageId) {
-        await tick();
         const el = threadEl?.querySelector<HTMLElement>(`[data-message-id="${CSS.escape(focusMessageId)}"]`);
         el?.scrollIntoView({ block: "center" });
       }
       if (autoFocus) {
-        await tick();
         textareaEl?.focus();
       }
     } catch {
@@ -332,11 +354,16 @@
     clearSnapshots();
     clearLongPress();
     menuState = null;
-    revisionSheet = null;
+    revisionOpen = false;
+    revisionContent = null;
     moreOpen = false;
     confirmDeleteRoot = false;
-    swipeState = null;
+    swipingId = null;
+    swipeDragging = false;
+    swipeTriggered = false;
     swipeGesture = null;
+    void swipeSpring.set(0, { instant: true });
+    threadSettled = false;
     error = "";
     refreshWarning = "";
     editTarget = null;
@@ -357,6 +384,7 @@
       highlightId = null;
       loading = false;
       quoteExpanded = true;
+      threadSettled = true;
       const key = nextDraftKey("new", next.draft, null, null);
       hydrateDraft(key, false);
       void tick().then(() => textareaEl?.focus());
@@ -391,11 +419,23 @@
     viewportTop = vv.offsetTop;
   }
 
+  function onSheetBackdropClick(event: MouseEvent) {
+    if (!(event.target instanceof Element) || !event.target.classList.contains("sheet-backdrop")) return;
+    if (confirmDeleteRoot) {
+      confirmDeleteRoot = false;
+    } else if (revisionOpen) {
+      revisionRequest++;
+      revisionOpen = false;
+    }
+  }
+
   onMount(() => {
     updateViewport();
     const vv = window.visualViewport;
+    const host = document.querySelector(".reading-view");
     vv?.addEventListener("resize", updateViewport);
     vv?.addEventListener("scroll", updateViewport);
+    host?.addEventListener("click", onSheetBackdropClick as EventListener);
     return () => {
       loadRequest++;
       revisionRequest++;
@@ -404,6 +444,7 @@
       if (flashTimer !== null) clearTimeout(flashTimer);
       vv?.removeEventListener("resize", updateViewport);
       vv?.removeEventListener("scroll", updateViewport);
+      host?.removeEventListener("click", onSheetBackdropClick as EventListener);
     };
   });
 
@@ -416,9 +457,9 @@
       moreOpen = false;
       return true;
     }
-    if (revisionSheet) {
+    if (revisionOpen) {
       revisionRequest++;
-      revisionSheet = null;
+      revisionOpen = false;
       return true;
     }
     if (confirmDeleteRoot) {
@@ -510,14 +551,15 @@
   async function openRevisions(message: MessageView) {
     menuState = null;
     const request = ++revisionRequest;
-    revisionSheet = { message, items: "loading" };
+    revisionContent = { message, items: "loading" };
+    revisionOpen = true;
     try {
       const items = await getMessageClient().revisions(message.id);
       if (request !== revisionRequest) return;
-      revisionSheet = { message, items };
+      revisionContent = { message, items };
     } catch {
       if (request !== revisionRequest) return;
-      revisionSheet = { message, items: "error" };
+      revisionContent = { message, items: "error" };
     }
   }
 
@@ -558,6 +600,7 @@
     sending = true;
     error = "";
     confirmDeleteRoot = false;
+    delSheetRef?.instance()?.close(false);
     try {
       await getMessageClient().remove(root.id, root.revisionId);
       try {
@@ -594,6 +637,7 @@
 
   async function jumpBackFromMenu() {
     moreOpen = false;
+    morePopover?.instance()?.close(false);
     if (root && onJumpToSource) await onJumpToSource(quoteLocator, root.id);
   }
 
@@ -616,10 +660,14 @@
     const menuH = 236;
     const vw = window.innerWidth;
     const vh = window.innerHeight;
-    const x = Math.max(12, Math.min(vw - menuW - 12, (clickX ?? anchorRect.left + anchorRect.width / 2) - menuW / 2));
-    const preferredY = (clickY ?? anchorRect.top + 12);
-    const y = Math.max(60, Math.min(vh - menuH - 16, preferredY + menuH + 16 > vh ? anchorRect.top - menuH - 6 : preferredY));
-    menuState = { message, x, y };
+    const pivotX = clickX ?? anchorRect.left + anchorRect.width / 2;
+    const pivotY = clickY ?? anchorRect.top + 12;
+    const x = Math.max(12, Math.min(vw - menuW - 12, pivotX - menuW / 2));
+    const placeAbove = pivotY + menuH + 16 > vh;
+    const y = Math.max(60, Math.min(vh - menuH - 16, placeAbove ? anchorRect.top - menuH - 6 : pivotY));
+    const originX = `${Math.max(0, Math.min(menuW, Math.round(pivotX - x)))}px`;
+    const originY = placeAbove ? "100%" : "0%";
+    menuState = { message, x, y, originX, originY };
   }
 
   function onBubblePointerDown(event: PointerEvent, message: MessageView) {
@@ -633,7 +681,6 @@
       startX: event.clientX,
       startY: event.clientY,
       locked: null,
-      offset: 0,
       moved: false,
     };
     const startX = event.clientX;
@@ -642,9 +689,9 @@
       longPressTimer = null;
       if (swipeGesture?.pointerId === event.pointerId && !swipeGesture.moved) {
         suppressNextClickId = message.id;
+        haptic();
         openMessageMenuAt(message, el.getBoundingClientRect(), startX, startY);
         swipeGesture = null;
-        swipeState = null;
       }
     }, 450);
   }
@@ -661,15 +708,24 @@
     if (!g.locked) {
       if (dx < -10 && Math.abs(dx) > Math.abs(dy) * 1.4) {
         g.locked = "horizontal";
+        swipingId = g.id;
+        swipeDragging = true;
+        swipeTriggered = false;
         (event.currentTarget as HTMLElement).setPointerCapture?.(event.pointerId);
       } else if (Math.abs(dy) > 10) {
         g.locked = "vertical";
       }
     }
     if (g.locked === "horizontal") {
-      const clamped = Math.max(-64, Math.min(0, dx * 0.8));
-      g.offset = clamped;
-      swipeState = { id: g.id, offset: clamped, active: true };
+      // Nonlinear rubber-band curve approaching -68px max
+      const elastic = -68 * (1 - Math.exp(-Math.abs(Math.min(0, dx)) / 88));
+      void swipeSpring.set(elastic, { instant: true });
+      if (elastic <= -42 && !swipeTriggered) {
+        swipeTriggered = true;
+        haptic();
+      } else if (elastic > -42 && swipeTriggered) {
+        swipeTriggered = false;
+      }
     }
   }
 
@@ -681,21 +737,22 @@
     if (g.locked === "horizontal") {
       (event.currentTarget as HTMLElement).releasePointerCapture?.(event.pointerId);
       suppressNextClickId = g.id;
-      const shouldReply = g.offset <= -44;
-      swipeState = { id: g.id, offset: 0, active: false };
-      setTimeout(() => {
-        if (swipeState?.id === g.id && !swipeState.active) swipeState = null;
-      }, 220);
+      const shouldReply = swipeTriggered;
+      swipeDragging = false;
+      swipeTriggered = false;
+      void swipeSpring.set(0, { instant: reducedMotion }).then(() => {
+        if (!swipeDragging && swipingId === g.id) swipingId = null;
+      });
       if (shouldReply) startReply(g.message);
-    } else {
-      swipeState = null;
     }
   }
 
   function onBubblePointerCancel() {
     clearLongPress();
     swipeGesture = null;
-    swipeState = null;
+    swipeDragging = false;
+    swipeTriggered = false;
+    void swipeSpring.set(0, { instant: reducedMotion });
   }
 
   function onBubbleClick(event: MouseEvent, message: MessageView) {
@@ -712,6 +769,7 @@
     if (isInnerInteractive(event.target)) return;
     event.preventDefault();
     clearLongPress();
+    haptic();
     const el = event.currentTarget as HTMLElement;
     openMessageMenuAt(message, el.getBoundingClientRect(), event.clientX, event.clientY);
   }
@@ -857,6 +915,8 @@
   aria-label="笔记对话"
   style:top={viewportHeight !== null ? `${viewportTop}px` : undefined}
   style:height={viewportHeight !== null ? `${viewportHeight}px` : undefined}
+  in:fly={{ x: 36, duration: reducedMotion ? 0 : 240, easing: quintOut }}
+  out:fly={{ x: 36, duration: reducedMotion ? 0 : 180, easing: cubicOut }}
 >
   <header class="conv-header">
     <button type="button" class="icon-btn" aria-label="返回" onclick={onClose}>
@@ -868,6 +928,7 @@
     </div>
     {#if activeMode === "conversation" && root}
       <button
+        bind:this={moreBtnEl}
         type="button"
         class="icon-btn"
         aria-label="对话操作"
@@ -899,7 +960,11 @@
         </span>
       </button>
       {#if activeMode === "conversation" && root && quoteExpanded}
-        <div class="snapshot-box" aria-label="原文快照">
+        <div
+          class="snapshot-box"
+          aria-label="原文快照"
+          transition:slide={{ duration: reducedMotion ? 0 : 210, easing: quintOut }}
+        >
           {#if snapshotLoading}
             <p class="muted" role="status">正在读取原文快照…</p>
           {:else if snapshotError}
@@ -917,30 +982,6 @@
         </div>
       {/if}
     </section>
-  {/if}
-
-  {#if moreOpen && root}
-    <button type="button" class="menu-dismiss" aria-label="关闭菜单" tabindex="-1" onclick={() => moreOpen = false}></button>
-    <div class="floating-menu header-menu" role="menu" aria-label="对话菜单">
-      {#if canJumpToSource && onJumpToSource}
-        <button type="button" role="menuitem" onclick={jumpBackFromMenu}>
-          <Icon name="jump" />
-          跳回原文
-        </button>
-      {/if}
-      <button type="button" role="menuitem" onclick={openSnapshotFromMenu}>
-        <Icon name="snapshot" />
-        {quoteExpanded ? "收起原文快照" : "查看原文快照"}
-      </button>
-      <button type="button" role="menuitem" onclick={exportConversation}>
-        <Icon name="export" />
-        导出 Markdown
-      </button>
-      <button type="button" role="menuitem" class="danger" onclick={() => { moreOpen = false; confirmDeleteRoot = true; }}>
-        <Icon name="trash" />
-        删除对话
-      </button>
-    </div>
   {/if}
 
   <div class="conv-scroll" bind:this={threadEl}>
@@ -974,19 +1015,22 @@
           {#each textMessages as message (message.id)}
             {@const replyParent = parentInfo(message.replyToMessageId)}
             {@const replyCount = replyCounts.get(message.id) ?? 0}
-            {@const isSwiping = swipeState?.id === message.id}
-            {@const offset = isSwiping ? swipeState!.offset : 0}
+            {@const isSwiping = swipingId === message.id}
+            {@const offset = isSwiping ? swipeSpring.current : 0}
+            {@const isFocused = menuState?.message.id === message.id}
             <li
               class="msg"
               class:highlighted={message.id === highlightId}
               class:flashed={message.id === flashedId}
+              class:focused-msg={isFocused}
               data-message-id={message.id}
+              in:fly={{ y: 12, duration: threadSettled && !reducedMotion ? 200 : 0, easing: quintOut }}
             >
               <span
                 class="swipe-reply-badge"
-                class:ready={offset <= -44}
-                style:opacity={Math.min(1, Math.abs(offset) / 40)}
-                style:transform={`scale(${0.7 + Math.min(0.35, Math.abs(offset) / 140)})`}
+                class:ready={isSwiping && swipeTriggered}
+                style:opacity={Math.min(1, Math.abs(offset) / 38)}
+                style:transform={`scale(${isSwiping && swipeTriggered ? 1.08 : 0.72 + Math.min(0.3, Math.abs(offset) / 140)})`}
                 aria-hidden="true"
               >
                 <Icon name="reply" />
@@ -994,7 +1038,6 @@
               <div
                 class="msg-bubble"
                 class:root-bubble={message.id === root.id}
-                class:swiping={isSwiping && swipeState!.active}
                 style:transform={offset ? `translateX(${offset}px)` : undefined}
                 role="button"
                 tabindex="0"
@@ -1060,7 +1103,10 @@
   <footer class="composer-wrap">
     <div class="composer-pill">
       {#if editTarget}
-        <div class="context-bar">
+        <div
+          class="context-bar"
+          transition:slide={{ duration: reducedMotion ? 0 : 160, easing: quintOut }}
+        >
           <span class="context-icon"><Icon name="edit" /></span>
           <span class="context-copy">
             <span class="context-title">编辑消息</span>
@@ -1071,7 +1117,10 @@
           </button>
         </div>
       {:else if replyTarget}
-        <div class="context-bar">
+        <div
+          class="context-bar"
+          transition:slide={{ duration: reducedMotion ? 0 : 160, easing: quintOut }}
+        >
           <span class="context-icon"><Icon name="reply" /></span>
           <span class="context-copy">
             <span class="context-title">{replyContextTitle}</span>
@@ -1112,13 +1161,23 @@
 
   {#if menuState}
     {@const activeMsg = menuState.message}
-    <button type="button" class="scrim-dismiss" aria-label="关闭消息菜单" tabindex="-1" onclick={() => menuState = null}></button>
+    <button
+      type="button"
+      class="scrim-dismiss"
+      aria-label="关闭消息菜单"
+      tabindex="-1"
+      onclick={() => menuState = null}
+      transition:fade={{ duration: reducedMotion ? 0 : 160 }}
+    ></button>
     <div
       class="floating-menu msg-menu"
       role="menu"
       aria-label="消息操作"
       style:left={`${menuState.x}px`}
       style:top={`${menuState.y}px`}
+      style:transform-origin={`${menuState.originX} ${menuState.originY}`}
+      in:scale={{ start: 0.86, duration: reducedMotion ? 0 : 180, easing: backOut }}
+      out:scale={{ start: 0.92, duration: reducedMotion ? 0 : 110, easing: cubicOut }}
     >
       <button type="button" role="menuitem" onclick={() => startReply(activeMsg)}>
         <Icon name="reply" />
@@ -1142,42 +1201,110 @@
       </button>
     </div>
   {/if}
-
-  {#if revisionSheet}
-    <button type="button" class="scrim-dismiss" aria-label="关闭修订记录" tabindex="-1" onclick={() => { revisionRequest++; revisionSheet = null; }}></button>
-    <div class="bottom-sheet" role="dialog" aria-label="修订记录">
-      <div class="sheet-handle" aria-hidden="true"></div>
-      <h3>修订记录</h3>
-      <div class="sheet-scroll">
-        {#if revisionSheet.items === "loading"}
-          <p class="muted" role="status">正在读取修订…</p>
-        {:else if revisionSheet.items === "error"}
-          <p class="error-text" role="alert">无法读取修订记录</p>
-        {:else}
-          {#each revisionSheet.items as rev (rev.id)}
-            <div class="rev-item">
-              <small>{formatNoteTime(rev.createdAt)}{rev.id === revisionSheet.message.revisionId ? " · 当前" : ""}</small>
-              <p>{rev.kind === "source-only" ? "（仅划线）" : rev.text}</p>
-            </div>
-          {/each}
-        {/if}
-      </div>
-    </div>
-  {/if}
-
-  {#if confirmDeleteRoot}
-    <button type="button" class="scrim-dismiss" aria-label="取消删除" tabindex="-1" onclick={() => confirmDeleteRoot = false}></button>
-    <div class="bottom-sheet" role="alertdialog" aria-label="删除对话">
-      <div class="sheet-handle" aria-hidden="true"></div>
-      <h3>删除这条对话？</h3>
-      <p class="sheet-desc">标注与全部回复将移入回收站，随时可以恢复。</p>
-      <div class="sheet-actions">
-        <button type="button" class="sheet-btn danger" disabled={sending} onclick={deleteConversation}>确认删除</button>
-        <button type="button" class="sheet-btn" onclick={() => confirmDeleteRoot = false}>取消</button>
-      </div>
-    </div>
+  {#if moreOpen && activeMode === "conversation" && !!root}
+    <button
+      type="button"
+      class="menu-dismiss"
+      aria-label="关闭菜单"
+      tabindex="-1"
+      onclick={() => moreOpen = false}
+    ></button>
   {/if}
 </div>
+
+<Popover
+  bind:this={morePopover}
+  class="atha-popover"
+  opened={moreOpen && activeMode === "conversation" && !!root}
+  targetEl={moreBtnEl}
+  containerEl=".reading-view"
+  backdrop={false}
+  closeByBackdropClick={false}
+  closeByOutsideClick={false}
+  animate={!reducedMotion}
+  onPopoverClose={() => moreOpen = false}
+>
+  <div class="atha-popover-menu" role="menu" aria-label="对话菜单">
+    {#if canJumpToSource && onJumpToSource}
+      <button type="button" role="menuitem" onclick={jumpBackFromMenu}>
+        <Icon name="jump" />
+        跳回原文
+      </button>
+    {/if}
+    <button type="button" role="menuitem" onclick={openSnapshotFromMenu}>
+      <Icon name="snapshot" />
+      {quoteExpanded ? "收起原文快照" : "查看原文快照"}
+    </button>
+    <button type="button" role="menuitem" onclick={exportConversation}>
+      <Icon name="export" />
+      导出 Markdown
+    </button>
+    <button type="button" role="menuitem" class="danger" onclick={() => { moreOpen = false; confirmDeleteRoot = true; }}>
+      <Icon name="trash" />
+      删除对话
+    </button>
+  </div>
+</Popover>
+
+<Sheet
+  bind:this={revSheetRef}
+  class="atha-sheet"
+  opened={revisionOpen}
+  style="height:auto"
+  containerEl=".reading-view"
+  backdrop
+  swipeToClose
+  closeByBackdropClick={false}
+  closeByOutsideClick={false}
+  animate={!reducedMotion}
+  onSheetOpen={instance => { if (!revisionOpen) instance?.close(false); }}
+  onSheetClose={() => { revisionRequest++; revisionOpen = false; }}
+  onSheetClosed={() => { if (!revisionOpen) revisionContent = null; }}
+>
+  <div class="atha-sheet-body" role="dialog" aria-label="修订记录">
+    <div class="atha-sheet-handle" aria-hidden="true"></div>
+    <h3>修订记录</h3>
+    <div class="sheet-scroll">
+      {#if !revisionContent || revisionContent.items === "loading"}
+        <p class="muted" role="status">正在读取修订…</p>
+      {:else if revisionContent.items === "error"}
+        <p class="error-text" role="alert">无法读取修订记录</p>
+      {:else}
+        {#each revisionContent.items as rev (rev.id)}
+          <div class="rev-item">
+            <small>{formatNoteTime(rev.createdAt)}{rev.id === revisionContent.message.revisionId ? " · 当前" : ""}</small>
+            <p>{rev.kind === "source-only" ? "（仅划线）" : rev.text}</p>
+          </div>
+        {/each}
+      {/if}
+    </div>
+  </div>
+</Sheet>
+
+<Sheet
+  bind:this={delSheetRef}
+  class="atha-sheet"
+  opened={confirmDeleteRoot}
+  style="height:auto"
+  containerEl=".reading-view"
+  backdrop
+  swipeToClose
+  closeByBackdropClick={false}
+  closeByOutsideClick={false}
+  animate={!reducedMotion}
+  onSheetOpen={instance => { if (!confirmDeleteRoot) instance?.close(false); }}
+  onSheetClose={() => confirmDeleteRoot = false}
+>
+  <div class="atha-sheet-body" role="alertdialog" aria-label="删除对话">
+    <div class="atha-sheet-handle" aria-hidden="true"></div>
+    <h3>删除这条对话？</h3>
+    <p class="sheet-desc">标注与全部回复将移入回收站，随时可以恢复。</p>
+    <div class="sheet-actions">
+      <button type="button" class="sheet-btn danger" disabled={sending} onclick={deleteConversation}>确认删除</button>
+      <button type="button" class="sheet-btn" onclick={() => confirmDeleteRoot = false}>取消</button>
+    </div>
+  </div>
+</Sheet>
 
 <style>
   .conv-panel {
@@ -1187,6 +1314,7 @@
     display: flex;
     flex-direction: column;
     height: 100%;
+    overflow: hidden;
     background: var(--surface);
     color: var(--ink);
     box-sizing: border-box;
@@ -1205,6 +1333,8 @@
     border-bottom: 1px solid color-mix(in srgb, var(--ink) 8%, transparent);
   }
   .icon-btn {
+    position: relative;
+    overflow: hidden;
     flex: none;
     display: grid;
     place-items: center;
@@ -1212,7 +1342,9 @@
     min-height: 44px;
     border-radius: 22px;
     color: inherit;
+    transition: transform 120ms ease, background 120ms ease;
   }
+  .icon-btn:active { transform: scale(0.92); }
   .title-group {
     flex: 1;
     min-width: 0;
@@ -1238,6 +1370,8 @@
     border-bottom: 1px solid color-mix(in srgb, var(--ink) 10%, transparent);
   }
   .pinned-quote {
+    position: relative;
+    overflow: hidden;
     display: flex;
     align-items: center;
     gap: 10px;
@@ -1288,7 +1422,7 @@
     display: grid;
     place-items: center;
     color: color-mix(in srgb, var(--ink) 48%, transparent);
-    transition: transform 160ms ease;
+    transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
   }
   .pin-chevron.expanded { transform: rotate(180deg); }
   .snapshot-box {
@@ -1357,6 +1491,11 @@
     display: flex;
     align-items: center;
     justify-content: flex-start;
+    transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  .msg.focused-msg {
+    z-index: 26;
+    transform: scale(1.015);
   }
   .swipe-reply-badge {
     position: absolute;
@@ -1378,6 +1517,7 @@
   }
   .msg-bubble {
     position: relative;
+    overflow: hidden;
     width: fit-content;
     min-width: 120px;
     max-width: min(92%, 520px);
@@ -1387,10 +1527,9 @@
     color: var(--ink);
     box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08), inset 0 0 0 1px color-mix(in srgb, var(--ink) 6%, transparent);
     touch-action: pan-y;
-    transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 180ms ease;
     cursor: pointer;
+    will-change: transform;
   }
-  .msg-bubble.swiping { transition: none; }
   .msg-bubble.root-bubble {
     background: color-mix(in srgb, var(--accent) 6%, var(--panel-surface));
   }
@@ -1401,8 +1540,7 @@
     animation: bubbleFlash 1400ms ease-out;
   }
   @keyframes bubbleFlash {
-    0% { background: color-mix(in srgb, var(--accent) 24%, var(--panel-surface)); }
-    20% { background: color-mix(in srgb, var(--accent) 24%, var(--panel-surface)); }
+    0%, 20% { background: color-mix(in srgb, var(--accent) 24%, var(--panel-surface)); }
     100% { background: var(--panel-surface); }
   }
   .msg-bubble:active {
@@ -1604,6 +1742,8 @@
   }
   textarea:focus { outline: none; }
   .send-btn {
+    position: relative;
+    overflow: hidden;
     flex: none;
     display: grid;
     place-items: center;
@@ -1612,7 +1752,9 @@
     border-radius: 21px;
     background: var(--accent);
     color: var(--surface);
+    transition: transform 120ms ease, background 150ms ease;
   }
+  .send-btn:active { transform: scale(0.92); }
   .send-btn :global(svg) { width: 19px; height: 19px; }
   .send-btn:disabled {
     background: var(--control-fill);
@@ -1622,10 +1764,12 @@
   .menu-dismiss {
     position: fixed;
     inset: 0;
-    z-index: 21;
+    z-index: 13400;
     background: transparent;
     border: 0;
+    cursor: default;
   }
+  .menu-dismiss:active { background: transparent; }
   .scrim-dismiss {
     position: fixed;
     inset: 0;
@@ -1637,7 +1781,7 @@
   .scrim-dismiss:active { background: rgba(0, 0, 0, 0.36); }
   .floating-menu {
     position: fixed;
-    z-index: 26;
+    z-index: 27;
     min-width: 184px;
     padding: 6px;
     border-radius: 16px;
@@ -1645,12 +1789,6 @@
     box-shadow: 0 10px 30px rgba(0, 0, 0, 0.24), 0 0 0 1px color-mix(in srgb, var(--ink) 8%, transparent);
     display: flex;
     flex-direction: column;
-  }
-  .header-menu {
-    position: absolute;
-    top: calc(var(--safe-area-top, var(--top)) + 52px);
-    right: 10px;
-    z-index: 22;
   }
   .floating-menu button {
     display: flex;
@@ -1664,31 +1802,9 @@
     text-align: start;
   }
   .floating-menu button :global(svg) { width: 18px; height: 18px; flex: none; opacity: 0.82; }
-  .floating-menu button.danger, .danger { color: #b43c2c; }
-  :global(.reading-view.dark) .floating-menu button.danger,
-  :global(.reading-view.dark) .danger { color: #f08a7b; }
-  .bottom-sheet {
-    position: fixed;
-    inset-inline: 0;
-    bottom: 0;
-    z-index: 26;
-    max-height: 70dvh;
-    display: flex;
-    flex-direction: column;
-    padding: 8px 18px calc(16px + var(--safe-area-bottom, var(--bottom)));
-    border-radius: 20px 20px 0 0;
-    background: var(--panel-surface);
-    color: var(--ink);
-    box-shadow: 0 -8px 30px rgba(0, 0, 0, 0.22);
-  }
-  .sheet-handle {
-    width: 36px;
-    height: 4px;
-    border-radius: 2px;
-    background: color-mix(in srgb, var(--ink) 18%, transparent);
-    margin: 2px auto 12px;
-  }
-  .bottom-sheet h3 {
+  .floating-menu button.danger { color: #b43c2c; }
+  :global(.reading-view.dark) .floating-menu button.danger { color: #f08a7b; }
+  h3 {
     margin: 0 0 10px;
     font-size: 16.5px;
     font-weight: 600;
@@ -1700,6 +1816,7 @@
     color: color-mix(in srgb, var(--ink) 72%, transparent);
   }
   .sheet-scroll {
+    max-height: 55dvh;
     overflow-y: auto;
     overscroll-behavior: contain;
     display: flex;
@@ -1727,7 +1844,7 @@
   .sheet-actions {
     display: flex;
     flex-direction: column;
-    gap: 4px;
+    gap: 6px;
   }
   .sheet-btn {
     min-height: 46px;
@@ -1742,7 +1859,7 @@
     background: #b43c2c;
   }
   @media (prefers-reduced-motion: reduce) {
-    .msg-bubble, .pin-chevron, .swipe-reply-badge { transition: none; }
+    .msg, .pin-chevron, .swipe-reply-badge, .icon-btn, .send-btn { transition: none; }
     .msg.flashed .msg-bubble { animation: none; }
   }
 </style>

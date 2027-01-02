@@ -363,7 +363,7 @@ test("沉浸阅读、目录跳转、进度回跳和排版恢复", async t => {
   assert.equal(await dialog.getByRole("button", { name: "跳回原文" }).count(), 0);
   await dialog.locator(".excerpt-card").first().click({ button: "right" });
   await page.getByRole("dialog", { name: "书摘操作" }).getByRole("button", { name: "跳回原文" }).tap();
-  await dialog.waitFor({ state: "hidden" });
+  await page.getByRole("dialog", { name: "笔记" }).waitFor({ state: "hidden" });
   assert.match(await page.locator(".running-head span").innerText(), /第二章/);
   await button("目录").tap();
   await button("正文").tap();
@@ -445,7 +445,8 @@ test("划线标注、草稿恢复、对话回复修订、快照、回收站恢�
   const selMenu = page.getByRole("group", { name: "正文选区" });
   const storedMenu = page.getByRole("group", { name: "标注操作" });
   const msgMenu = convDialog.getByRole("menu", { name: "消息操作" });
-  const convMenu = convDialog.getByRole("menu", { name: "对话菜单" });
+  const convMenu = page.getByRole("menu", { name: "对话菜单" });
+  const notesMenu = page.getByRole("menu", { name: "笔记操作" });
 
   await page.getByRole("button", { name: /潮汐与纸页/ }).first().tap();
   await page.locator(".folio").waitFor();
@@ -535,7 +536,7 @@ test("划线标注、草稿恢复、对话回复修订、快照、回收站恢�
   await rootBubble.tap();
   await msgMenu.waitFor();
   await msgMenu.getByRole("menuitem", { name: "修订记录" }).tap();
-  const revSheet = convDialog.getByRole("dialog", { name: "修订记录" });
+  const revSheet = page.getByRole("dialog", { name: "修订记录" });
   await revSheet.locator(".rev-item").nth(1).waitFor();
   await page.keyboard.press("Escape");
   await revSheet.waitFor({ state: "hidden" });
@@ -559,9 +560,11 @@ test("划线标注、草稿恢复、对话回复修订、快照、回收站恢�
 
   await convDialog.getByRole("button", { name: "对话操作" }).tap();
   await convMenu.getByRole("menuitem", { name: "删除对话" }).tap();
-  const delSheet = convDialog.getByRole("alertdialog", { name: "删除对话" });
+  const delSheet = page.getByRole("alertdialog", { name: "删除对话" });
   await delSheet.getByRole("button", { name: "确认删除" }).tap();
+  await delSheet.waitFor({ state: "hidden" });
   await convDialog.waitFor({ state: "hidden" });
+  await page.locator(".reading-view > .sheet-backdrop.backdrop-in").waitFor({ state: "hidden" });
 
   // Open 笔记 panel -> header ⋮ -> 回收站 -> restore root then reply via card confirm sheet
   await showReaderTools(page);
@@ -570,8 +573,8 @@ test("划线标注、草稿恢复、对话回复修订、快照、回收站恢�
   await notesDialog.locator(".notes-header h2").waitFor();
   await notesDialog.locator(".chapter-heading").first().waitFor();
   await notesDialog.getByRole("button", { name: "笔记菜单" }).tap();
-  await notesDialog.getByRole("menuitem", { name: "回收站" }).tap();
-  const restoreSheet = notesDialog.getByRole("alertdialog", { name: "恢复记录" });
+  await notesMenu.getByRole("menuitem", { name: "回收站" }).tap();
+  const restoreSheet = page.getByRole("alertdialog", { name: "恢复记录" });
   await notesDialog.locator(".excerpt-card").filter({ hasText: "对话" }).first().tap();
   await restoreSheet.getByRole("button", { name: "确认恢复" }).tap();
   await page.getByText("已恢复对话").waitFor();
@@ -606,7 +609,7 @@ test("划线标注、草稿恢复、对话回复修订、快照、回收站恢�
   await draftCard.waitFor();
   assert.equal(await draftCard.locator("button").count(), 0);
   await draftCard.click({ button: "right" });
-  await notesDialog.getByRole("dialog", { name: "草稿操作" }).getByRole("button", { name: "丢弃草稿" }).tap();
+  await page.getByRole("dialog", { name: "草稿操作" }).getByRole("button", { name: "丢弃草稿" }).tap();
   await notesDialog.locator(".draft-section").waitFor({ state: "hidden" });
 
   // 7. Dark palette & 320px narrow check
